@@ -142,7 +142,7 @@ std::shared_ptr<UnsealJob> unsealWithDeadline(const biopass::SealedBlob& blob,
   return job;
 }
 
-// logind answers in milliseconds; past this, unlock the keyring as before.
+// Past this, unlock the keyring as usual.
 constexpr std::chrono::milliseconds kSessionQueryTimeout{500};
 
 // After a biometric match on a login screen: unseals the password the user
@@ -164,12 +164,6 @@ bool releaseKeyringPassword(const std::string& username, const std::string& serv
   if (!user) {
     return true;
   }
-  // A lock screen (GNOME unlocks through gdm-password as root): the keyring
-  // was unlocked at login, so skip the slow TPM unseal and password hash.
-  if (biopass::hasGraphicalSession(user->uid, kSessionQueryTimeout)) {
-    spdlog::info("Biopass: user already has a desktop session, keyring left as is");
-    return true;
-  }
   std::vector<uint8_t> data;
   const biopass::StoreResult read = biopass::readSealed(biopass::SealedStore{}, user->uid, data);
   if (read != biopass::StoreResult::Ok) {
@@ -181,6 +175,11 @@ bool releaseKeyringPassword(const std::string& username, const std::string& serv
   const std::optional<biopass::SealedBlob> blob = biopass::parseSealed(data.data(), data.size());
   if (!blob || blob->uid != user->uid) {
     spdlog::warn("Biopass: saved keyring password is malformed");
+    return true;
+  }
+  // Lock screen: the keyring is already unlocked, so skip the slow TPM work.
+  if (biopass::hasGraphicalSession(user->uid, kSessionQueryTimeout)) {
+    spdlog::info("Biopass: user already has a desktop session, keyring left as is");
     return true;
   }
 
