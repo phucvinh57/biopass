@@ -1,5 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { Cpu, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { cmd } from "@/commands";
@@ -23,33 +22,22 @@ interface ModelCardProps {
   onDelete: (model: Model) => void;
 }
 
-function ModelFileFolderButton({ path }: { path: string }) {
-  const handleOpenFileFolder = async (path: string) => {
-    try {
-      await revealItemInDir(path);
-    } catch (err) {
-      console.error("Failed to open file location:", err);
-      toast.error(`Failed to open file location: ${err}`);
-    }
-  };
+// The file is /var/lib/biopass/models/<sha256>.onnx, shared by all users.
+function ModelHash({ sha256 }: { sha256: string }) {
   return (
     <TooltipProvider>
       <Tooltip delayDuration={300}>
         <TooltipTrigger asChild>
-          <button
-            type="button"
-            onClick={() => handleOpenFileFolder(path)}
-            className="text-[10px] font-mono text-muted-foreground opacity-60 truncate max-w-37.5 bg-muted/50 px-1.5 py-0.5 rounded hover:opacity-100 hover:bg-primary/10 hover:text-primary transition-all cursor-pointer"
-          >
-            {path.split(/[/]/).pop()}
-          </button>
+          <span className="text-[10px] font-mono text-muted-foreground opacity-60 bg-muted/50 px-1.5 py-0.5 rounded">
+            sha256 {sha256.slice(0, 12)}
+          </span>
         </TooltipTrigger>
         <TooltipContent
           side="bottom"
-          align="end"
+          align="start"
           className="max-w-75 break-all"
         >
-          <p className="font-mono text-xs">{path}</p>
+          <p className="font-mono text-xs">{sha256}</p>
         </TooltipContent>
       </Tooltip>
     </TooltipProvider>
@@ -82,13 +70,15 @@ function ModelCard({ model, status, onRenamed, onDelete }: ModelCardProps) {
                 {isDefault ? " · Default" : ""}
               </p>
             </div>
-            <ModelFileFolderButton path={model.path} />
+            <ModelHash sha256={model.sha256} />
           </div>
         </div>
 
         <div className="flex items-center gap-1">
           <ModelStatus status={status} />
-          <RenameModelDialog model={model} onRenamed={onRenamed} />
+          {!isDefault && (
+            <RenameModelDialog model={model} onRenamed={onRenamed} />
+          )}
           {!isDefault && (
             <TooltipProvider>
               <Tooltip delayDuration={300}>
@@ -134,7 +124,7 @@ function ModelsRouteComponent() {
   async function handleDelete(model: Model) {
     try {
       await cmd.models.remove(model.id);
-      toast.success("Model deleted");
+      toast.success("Model removed. Save in Configuration to keep the change.");
       setModels((prev) => prev.filter((m) => m.id !== model.id));
     } catch (err) {
       toast.error(`Failed to delete model: ${err}`);

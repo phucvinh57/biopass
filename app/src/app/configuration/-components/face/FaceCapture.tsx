@@ -1,9 +1,9 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { Camera, Circle, Square, Trash2 } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { cmd } from "@/commands";
 import { Button } from "@/components/ui/button";
 import type { BiopassConfig, VideoDeviceInfo } from "@/types/config";
 import { activeCameraProfile } from "./selectValue";
@@ -12,6 +12,29 @@ import { usePreviewSession } from "./usePreviewSession";
 
 interface Props {
   videoDevices: VideoDeviceInfo[];
+}
+
+/** A face image, loaded from the store or from memory (not yet saved). */
+function FaceThumbnail({ name }: { name: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    cmd.face
+      .image(name)
+      .then((url) => {
+        if (!cancelled) setSrc(url);
+      })
+      .catch((err) => console.error(`Failed to load face ${name}:`, err));
+    return () => {
+      cancelled = true;
+    };
+  }, [name]);
+
+  if (!src) return null;
+  return (
+    <img src={src} alt="Captured face" className="w-full h-full object-cover" />
+  );
 }
 
 export function FaceCapture({ videoDevices }: Props) {
@@ -117,21 +140,22 @@ export function FaceCapture({ videoDevices }: Props) {
         {faceImages.length > 0 && (
           <div>
             <p className="text-sm text-muted-foreground mb-2">
-              Saved Faces ({faceImages.length})
+              Faces ({faceImages.length})
             </p>
             <div className="grid grid-cols-4 gap-2">
-              {faceImages.map((path) => (
-                <div key={path} className="relative group">
+              {faceImages.map((face) => (
+                <div key={face.name} className="relative group">
                   <div className="aspect-square bg-muted rounded-lg overflow-hidden">
-                    <img
-                      src={convertFileSrc(path)}
-                      alt="Captured face"
-                      className="w-full h-full object-cover"
-                    />
+                    <FaceThumbnail name={face.name} />
                   </div>
+                  {face.pending && (
+                    <span className="absolute bottom-1 left-1 rounded bg-amber-500/90 px-1 text-[10px] font-medium text-white">
+                      Unsaved
+                    </span>
+                  )}
                   <button
                     type="button"
-                    onClick={() => deleteFace(path)}
+                    onClick={() => deleteFace(face)}
                     className="absolute top-1 right-1 p-1 rounded bg-destructive/80 text-destructive-foreground cursor-pointer"
                   >
                     <Trash2 className="w-3 h-3 text-white" />

@@ -6,30 +6,62 @@ import { invoke as __TAURI_INVOKE } from "@tauri-apps/api/core";
 
 /** Commands */
 export const commands = {
-	loadConfig: () => __TAURI_INVOKE<BiopassConfig_Serialize>("load_config"),
-	saveConfig: (config: BiopassConfig_Deserialize) => __TAURI_INVOKE<null>("save_config", { config }),
-	setAppearance: (appearance: string) => __TAURI_INVOKE<null>("set_appearance", { appearance }),
+	loadStore: () => __TAURI_INVOKE<StoreView_Serialize>("load_store"),
+	/**
+	 *  Saves the settings together with the pending faces and models: one
+	 *  request, one password prompt. If the store changed since it was loaded,
+	 *  nothing is written (SAVE_CONFLICT). Pending changes are kept on any
+	 *  failure and cleared on success.
+	 */
+	saveStore: (request: SaveRequest_Deserialize) => __TAURI_INVOKE<null>("save_store", { request }),
+	/**
+	 *  Forgets captured faces, face removals and model list edits that were
+	 *  not saved. Returns whether there was anything.
+	 */
+	discardPending: () => __TAURI_INVOKE<boolean>("discard_pending"),
 	getCurrentUsername: () => __TAURI_INVOKE<string>("get_current_username"),
 	startFacePreview: (camera: string | null) => __TAURI_INVOKE<null>("start_face_preview", { camera }),
 	stopFacePreview: () => __TAURI_INVOKE<null>("stop_face_preview"),
+	/**
+	 *  Captures a face and keeps it in memory until the next Save. Returns the
+	 *  name it will be saved under.
+	 */
 	captureFaceInSession: () => __TAURI_INVOKE<string>("capture_face_in_session"),
-	listFaces: () => __TAURI_INVOKE<string[]>("list_faces"),
+	listFaces: () => __TAURI_INVOKE<FaceEntry[]>("list_faces"),
 	listVideoDevices: () => __TAURI_INVOKE<VideoDeviceInfo[]>("list_video_devices"),
-	deleteFace: (path: string) => __TAURI_INVOKE<null>("delete_face", { path }),
+	deleteFace: (name: string) => __TAURI_INVOKE<null>("delete_face", { name }),
+	/**
+	 *  A face image as a data: URL, from memory (unsaved) or the store. The
+	 *  webview has no file access to either.
+	 */
+	getFaceImage: (name: string) => __TAURI_INVOKE<string>("get_face_image", { name }),
 	enrollFingerprint: (username: string, fingerName: string) => __TAURI_INVOKE<null>("enroll_fingerprint", { username, fingerName }),
 	removeFingerprint: (username: string, fingerName: string) => __TAURI_INVOKE<null>("remove_fingerprint", { username, fingerName }),
 	listEnrolledFingerprints: (username: string) => __TAURI_INVOKE<string[]>("list_enrolled_fingerprints", { username }),
 	listModels: (task: string | null) => __TAURI_INVOKE<Model_Serialize[]>("list_models", { task }),
+	/**
+	 *  Downloads a model, installs it for the computer (administrator prompt)
+	 *  and adds it to the user's model list. The list itself is saved with the
+	 *  next Save.
+	 */
 	addModelFromUrl: (name: string, task: string, architecture: string | null, url: string) => __TAURI_INVOKE<Model_Serialize>("add_model_from_url", { name, task, architecture, url }),
+	/**
+	 *  As add_model_from_url, from a .onnx file the user picked. The file is
+	 *  read where it is; biopass-models hashes what it receives.
+	 */
 	addModelFromFile: (name: string, task: string, architecture: string | null, srcPath: string) => __TAURI_INVOKE<Model_Serialize>("add_model_from_file", { name, task, architecture, srcPath }),
+	/**
+	 *  Takes a custom model off the user's list (saved with the next Save). The
+	 *  file stays in /var/lib/biopass/models: other users may name it.
+	 */
 	deleteModel: (id: string) => __TAURI_INVOKE<null>("delete_model", { id }),
 	renameModel: (id: string, name: string) => __TAURI_INVOKE<Model_Serialize>("rename_model", { id, name }),
 	/**
-	 *  Downloads any built-in model missing from the user's models directory.
-	 *  db::open registers them on the next read. Returns the downloaded names;
-	 *  if any model fails, the others are still tried and all errors returned.
+	 *  Downloads the built-in models that are not installed and installs them
+	 *  with one administrator prompt. Returns the installed names; if a
+	 *  download fails, the others are still installed and the errors returned.
 	 */
-	ensureDefaultModels: () => __TAURI_INVOKE<string[]>("ensure_default_models"),
+	installDefaultModels: () => __TAURI_INVOKE<string[]>("install_default_models"),
 	getKeyringStatus: () => __TAURI_INVOKE<KeyringStatus_Serialize>("get_keyring_status"),
 	saveKeyringPassword: (password: string, bindPcr7: boolean) => __TAURI_INVOKE<null>("save_keyring_password", { password, bindPcr7 }),
 	forgetKeyringPassword: () => __TAURI_INVOKE<null>("forget_keyring_password"),
@@ -39,6 +71,10 @@ export const commands = {
 export const CONFIG_LIMITS = {"face_retries":{"max":10,"min":1},"fingerprint_retries":{"max":5,"min":1},"fingerprint_timeout_ms":{"max":10000,"min":1},"ir_presence_timeout_ms":{"max":10000,"min":0},"ir_warmup_delay_ms":{"max":5000,"min":0},"retry_delay_ms":{"max":5000,"min":0},"threshold":{"max":1.0,"min":0.0}} as const;
 
 export const MAX_KEYRING_PASSWORD_BYTES = 128 as const;
+
+export const SAVE_CANCELLED = "Authentication was cancelled." as const;
+
+export const SAVE_CONFLICT = "Your settings were changed somewhere else. Reload them and try again." as const;
 
 /* Types */
 export type AntiSpoofingConfig = AntiSpoofingConfig_Serialize | AntiSpoofingConfig_Deserialize;
@@ -77,14 +113,12 @@ export type BiopassConfig_Deserialize = {
 	schema_version?: number,
 	strategy?: StrategyConfig_Deserialize,
 	methods?: MethodsConfig_Deserialize,
-	appearance?: string,
 };
 
 export type BiopassConfig_Serialize = {
 	schema_version: number,
 	strategy: StrategyConfig_Serialize,
 	methods: MethodsConfig_Serialize,
-	appearance: string,
 };
 
 /**
@@ -155,6 +189,12 @@ export type DownloadProgress_Serialize = {
  *  the helper reads a scalar (e.g. `1`, `~`) as parallel.
  */
 export type ExecutionMode = "sequential" | "parallel";
+
+export type FaceEntry = {
+	name: string,
+	/**  Captured but not saved yet. */
+	pending: boolean,
+};
 
 export type FaceMethodConfig = FaceMethodConfig_Serialize | FaceMethodConfig_Deserialize;
 
@@ -246,15 +286,9 @@ export type MethodsConfig_Serialize = {
 
 export type Model = Model_Serialize | Model_Deserialize;
 
-/**
- *  Where a model came from (`source` column). The app writes only
- *  "builtin" and "user", but the column has no CHECK constraint, so any
- *  other stored value is kept as `Other`: such a row still lists, renames
- *  and deletes, and keeps its string in the DB and in JSON.
- */
-export type ModelSource = string;
+export type ModelSource = "builtin" | "user";
 
-/**  The model's job in the face pipeline (`task` column). */
+/**  The model's job in the face pipeline. */
 export type ModelTask = "detection" | "recognition" | "anti_spoofing";
 
 export type Model_Deserialize = {
@@ -262,11 +296,11 @@ export type Model_Deserialize = {
 	name: string,
 	task: ModelTask,
 	architecture?: string | null,
-	path: string,
-	version?: string | null,
-	checksum?: string | null,
+	/**  Names the file: /var/lib/biopass/models/<sha256>.onnx. */
+	sha256: string,
 	source: ModelSource,
-	installed_at: number,
+	/**  The file is in /var/lib/biopass/models. */
+	installed: boolean,
 };
 
 export type Model_Serialize = {
@@ -274,11 +308,17 @@ export type Model_Serialize = {
 	name: string,
 	task: ModelTask,
 	architecture: string | null,
-	path: string,
-	version: string | null,
-	checksum: string | null,
+	/**  Names the file: /var/lib/biopass/models/<sha256>.onnx. */
+	sha256: string,
 	source: ModelSource,
-	installed_at: number,
+	/**  The file is in /var/lib/biopass/models. */
+	installed: boolean,
+};
+
+export type PendingSummary = {
+	faces_added: number,
+	faces_removed: number,
+	models_changed: boolean,
 };
 
 export type RecognitionConfig = RecognitionConfig_Serialize | RecognitionConfig_Deserialize;
@@ -291,6 +331,65 @@ export type RecognitionConfig_Deserialize = {
 export type RecognitionConfig_Serialize = {
 	model_id: string,
 	threshold: number,
+};
+
+export type SaveRequest = SaveRequest_Serialize | SaveRequest_Deserialize;
+
+export type SaveRequest_Deserialize = {
+	config: BiopassConfig_Deserialize,
+	/**  The generation load_store gave. */
+	generation: number,
+};
+
+export type SaveRequest_Serialize = {
+	config: BiopassConfig_Serialize,
+	/**  The generation load_store gave. */
+	generation: number,
+};
+
+export type StoreState = 
+/**  Nothing saved yet for this user. */
+"absent" | "ok" | 
+/**  Written for another account name: the uid was given to a new account. */
+"stale" | 
+/**  There, but the app could not read it. */
+"unreadable";
+
+/**  What the configuration page starts from. */
+export type StoreView = StoreView_Serialize | StoreView_Deserialize;
+
+/**  What the configuration page starts from. */
+export type StoreView_Deserialize = {
+	state: StoreState,
+	/**  Pass back to save_store. */
+	generation: number,
+	/**  The saved settings; the defaults when nothing is saved. */
+	config: BiopassConfig_Deserialize,
+	/**
+	 *  Biopass 1.x data is still in the home folder and nothing is saved
+	 *  here: the user has to run `sudo biopass-migrate`.
+	 */
+	legacy_data: boolean,
+	/**  Saved settings that are less safe than the defaults. */
+	warnings: string[],
+	pending: PendingSummary,
+};
+
+/**  What the configuration page starts from. */
+export type StoreView_Serialize = {
+	state: StoreState,
+	/**  Pass back to save_store. */
+	generation: number,
+	/**  The saved settings; the defaults when nothing is saved. */
+	config: BiopassConfig_Serialize,
+	/**
+	 *  Biopass 1.x data is still in the home folder and nothing is saved
+	 *  here: the user has to run `sudo biopass-migrate`.
+	 */
+	legacy_data: boolean,
+	/**  Saved settings that are less safe than the defaults. */
+	warnings: string[],
+	pending: PendingSummary,
 };
 
 export type StrategyConfig = StrategyConfig_Serialize | StrategyConfig_Deserialize;

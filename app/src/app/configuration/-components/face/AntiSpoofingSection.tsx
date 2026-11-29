@@ -8,7 +8,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useModelFileStatus } from "@/hooks/useModelFileStatus";
 import type { BiopassConfig, Model } from "@/types/config";
 import { Threshold } from "../methods/shared/Threshold";
 import { DISABLED_OPTION, selectValueFor } from "./selectValue";
@@ -16,7 +15,6 @@ import { DISABLED_OPTION, selectValueFor } from "./selectValue";
 const UNAVAILABLE_AI_MODEL_OPTION = "__unavailable_ai_model__";
 
 interface Props {
-  /** Memoized: useModelFileStatus rechecks files when its identity changes. */
   antiSpoofModels: Model[];
 }
 
@@ -32,8 +30,6 @@ export function AntiSpoofingSection({ antiSpoofModels }: Props) {
   const antiSpoofing = useWatch<BiopassConfig, "methods.face.anti_spoofing">({
     name: "methods.face.anti_spoofing",
   });
-  const antiSpoofStatusMap = useModelFileStatus(antiSpoofModels);
-
   const aiModelValue = selectValueFor(
     antiSpoofing.enable ? antiSpoofing.model.model_id : null,
     antiSpoofModels.map((model) => model.id),
@@ -88,7 +84,7 @@ export function AntiSpoofingSection({ antiSpoofModels }: Props) {
                     <div className="flex items-center gap-3 pr-6">
                       <span className="truncate">{model.name}</span>
                       <ModelStatus
-                        status={antiSpoofStatusMap[model.id]}
+                        status={model.installed}
                         size="sm"
                         className="h-4"
                       />

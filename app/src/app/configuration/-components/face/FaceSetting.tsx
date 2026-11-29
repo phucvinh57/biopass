@@ -11,8 +11,6 @@ export function FaceSetting() {
   const models = useModels();
   const videoDevices = useVideoDevices();
 
-  // Memoized so useModelFileStatus (in AntiSpoofingSection and ModelSelect)
-  // rechecks files only when the model list changes, not on every render.
   const modelsByTask = useMemo(
     () => ({
       detection: models.filter((m) => m.task === "detection"),

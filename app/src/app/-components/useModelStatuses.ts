@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { cmd } from "@/commands";
-import { useModelFileStatus } from "@/hooks/useModelFileStatus";
 import { referencedModelIds } from "@/lib/models";
 import type { Model } from "@/types/config";
 import type { ModelStatusType } from "./ModelStatus";
 
 /**
- * The registered models and each one's status. Loads on mount and again when
+ * The user's models and each one's status. Loads on mount and again when
  * the default models are updated. `setModels` applies a local add, rename or
  * delete without reloading.
  */
@@ -17,11 +16,10 @@ export function useModelStatuses() {
   // null until the saved config is read; keeps every model "checking" (and
   // undeletable) if that fails.
   const [inUseIds, setInUseIds] = useState<Set<string> | null>(null);
-  const fileStatus = useModelFileStatus(models);
 
   const loadInUseIds = useCallback(async () => {
     try {
-      const config = await cmd.config.load();
+      const { config } = await cmd.config.load();
       setInUseIds(
         new Set(referencedModelIds(config, { includeDisabled: true })),
       );
@@ -31,9 +29,8 @@ export function useModelStatuses() {
   }, []);
 
   function statusOf(model: Model): ModelStatusType {
-    const exists = fileStatus[model.id];
-    if (exists === undefined || inUseIds === null) return "checking";
-    if (!exists) return "missing";
+    if (inUseIds === null) return "checking";
+    if (!model.installed) return "missing";
     return inUseIds.has(model.id) ? "inuse" : "available";
   }
 

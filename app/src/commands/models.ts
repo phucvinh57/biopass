@@ -6,35 +6,51 @@ import type {
   ModelDownloadProgress,
   ModelTask,
 } from "@/types/config";
+import { config } from "./config";
 
 function list(task?: ModelTask): Promise<Model[]> {
   return commands.listModels(task ?? null);
 }
 
-function addFromUrl(
+// Adding, renaming and removing change the user's model list, which is
+// saved with the next save on the Configuration page. Adding also installs
+// the file for the computer (administrator prompt).
+async function addFromUrl(
   name: string,
   task: ModelTask,
   architecture: AntiSpoofArchitecture | null,
   url: string,
 ): Promise<Model> {
-  return commands.addModelFromUrl(name, task, architecture, url);
+  const model = await commands.addModelFromUrl(name, task, architecture, url);
+  config.notifyChanged();
+  return model;
 }
 
-function addFromFile(
+async function addFromFile(
   name: string,
   task: ModelTask,
   architecture: AntiSpoofArchitecture | null,
   srcPath: string,
 ): Promise<Model> {
-  return commands.addModelFromFile(name, task, architecture, srcPath);
+  const model = await commands.addModelFromFile(
+    name,
+    task,
+    architecture,
+    srcPath,
+  );
+  config.notifyChanged();
+  return model;
 }
 
 async function remove(id: string): Promise<void> {
   await commands.deleteModel(id);
+  config.notifyChanged();
 }
 
-function rename(id: string, name: string): Promise<Model> {
-  return commands.renameModel(id, name);
+async function rename(id: string, name: string): Promise<Model> {
+  const model = await commands.renameModel(id, name);
+  config.notifyChanged();
+  return model;
 }
 
 function onDownloadProgress(
@@ -45,9 +61,10 @@ function onDownloadProgress(
   });
 }
 
-// Downloads any missing built-in model. Returns the names it downloaded.
-function ensureDefaults() {
-  return commands.ensureDefaultModels();
+// Downloads the built-in models that are not installed and installs them
+// (one administrator prompt). Returns the names it installed.
+function installDefaults() {
+  return commands.installDefaultModels();
 }
 
 function onDefaultsUpdated(cb: () => void): Promise<UnlistenFn> {
@@ -61,6 +78,6 @@ export const models = {
   remove,
   rename,
   onDownloadProgress,
-  ensureDefaults,
+  installDefaults,
   onDefaultsUpdated,
 };

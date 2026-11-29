@@ -38,7 +38,7 @@ fn csp_is_set_and_strict() {
     );
 
     // Nothing may pull from a remote origin or allow eval.
-    const LOCAL_HTTP: [&str; 2] = ["http://asset.localhost", "http://ipc.localhost"];
+    const LOCAL_HTTP: [&str; 1] = ["http://ipc.localhost"];
     for token in csp.split(|c: char| c == ';' || c.is_whitespace()) {
         let is_http = token.starts_with("http:") || token.starts_with("https:");
         assert!(
@@ -49,11 +49,12 @@ fn csp_is_set_and_strict() {
         assert!(token != "'unsafe-eval'", "unsafe-eval in CSP");
     }
 
-    // Face thumbnails (asset protocol) and the live preview (data: JPEG).
-    let img = csp_directive(csp, "img-src").expect("img-src set");
-    for src in ["asset:", "http://asset.localhost", "data:"] {
-        assert!(img.iter().any(|s| s == src), "img-src lacks {src}");
-    }
+    // Face thumbnails and the live preview both arrive over IPC as data:
+    // URLs; the webview loads no file.
+    assert_eq!(
+        csp_directive(csp, "img-src"),
+        Some(vec!["'self'".into(), "data:".into()])
+    );
     // Tauri IPC.
     let connect = csp_directive(csp, "connect-src").expect("connect-src set");
     for src in ["ipc:", "http://ipc.localhost"] {
@@ -61,11 +62,17 @@ fn csp_is_set_and_strict() {
     }
 }
 
+/// Nothing of Biopass's is in the home folder, so the webview gets no file
+/// access at all: no asset protocol and no fs plugin.
 #[test]
-fn asset_scope_is_only_the_faces_dir() {
+fn webview_has_no_file_access() {
     let conf = tauri_conf();
-    let scope = &conf["app"]["security"]["assetProtocol"]["scope"];
-    assert_eq!(scope, &serde_json::json!(["$APPDATA/faces/**"]));
+    assert!(conf["app"]["security"]["assetProtocol"].is_null());
+    let cap = capability();
+    for p in cap["permissions"].as_array().expect("permissions array") {
+        let id = p.as_str().expect("no scoped permissions");
+        assert!(!id.starts_with("fs:"), "file permission: {id}");
+    }
 }
 
 #[test]

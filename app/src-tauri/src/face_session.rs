@@ -11,9 +11,9 @@ use base64::{engine::general_purpose, Engine as _};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::blocking::run_blocking;
-use crate::config::{load_config, BiopassConfig};
-use crate::db;
-use crate::paths::{ensure_private_dir, get_faces_dir};
+use crate::face::add_pending_face;
+use crate::models;
+use crate::store::{self, PendingState, MAX_FACE_BYTES};
 
 const PREVIEW_EVENT: &str = "face-preview-frame";
 const FRAME_INTERVAL_MS: u64 = 33; // ~30fps ceiling
@@ -283,7 +283,7 @@ fn is_frame_reply(line: &str) -> bool {
 }
 
 fn is_capture_reply(line: &str) -> bool {
-    line == "OK" || line == "NO_FACE" || line.starts_with("ERR")
+    frame_len(line).is_some() || line == "NO_FACE" || line.starts_with("ERR")
 }
 
 /// Waits for the helper's `READY`. `Ok(Err(msg))` is a failure the helper reported.
@@ -291,6 +291,19 @@ fn wait_ready<W: Write>(io: &mut ChildIO<W>, timeout: Duration) -> io::Result<Re
     io.stdout.get_mut().set_timeout(timeout);
     let line = read_reply(&mut io.stdout, is_ready_reply)?;
     Ok(if line == "READY" { Ok(()) } else { Err(line) })
+}
+
+// Reads the `<n bytes>` after an `OK <n>` header.
+fn read_payload<R: Read>(reader: &mut R, len: usize, max: usize) -> io::Result<Vec<u8>> {
+    if len > max {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("reply of {len} bytes exceeds {max}"),
+        ));
+    }
+    let mut buf = vec![0u8; len];
+    reader.read_exact(&mut buf)?;
+    Ok(buf)
 }
 
 /// `FRAME` -> `OK <n>\n<n bytes>` (Some) | `ERR <msg>` (None).
@@ -301,34 +314,26 @@ fn request_frame<W: Write>(io: &mut ChildIO<W>, timeout: Duration) -> io::Result
     let Some(len) = frame_len(&header) else {
         return Ok(None);
     };
-    if len > MAX_FRAME_BYTES {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("frame of {len} bytes exceeds {MAX_FRAME_BYTES}"),
-        ));
-    }
-    let mut buf = vec![0u8; len];
-    io.stdout.read_exact(&mut buf)?;
-    Ok(Some(buf))
+    read_payload(&mut io.stdout, len, MAX_FRAME_BYTES).map(Some)
 }
 
 #[derive(Debug, PartialEq)]
 enum CaptureReply {
-    Saved,
+    /// The cropped face as a JPEG.
+    Face(Vec<u8>),
     NoFace,
     Failed(String),
 }
 
-/// `CAPTURE <path>` -> `OK` | `NO_FACE` | `ERR <msg>`.
-fn request_capture<W: Write>(
-    io: &mut ChildIO<W>,
-    path: &Path,
-    timeout: Duration,
-) -> io::Result<CaptureReply> {
-    io.send(format!("CAPTURE {}\n", path.display()).as_bytes(), timeout)?;
+/// `CAPTURE` -> `OK <n>\n<n bytes>` | `NO_FACE` | `ERR <msg>`. The helper
+/// writes no file: the face comes back over the pipe.
+fn request_capture<W: Write>(io: &mut ChildIO<W>, timeout: Duration) -> io::Result<CaptureReply> {
+    io.send(b"CAPTURE\n", timeout)?;
     let line = read_reply(&mut io.stdout, is_capture_reply)?;
+    if let Some(len) = frame_len(&line) {
+        return read_payload(&mut io.stdout, len, MAX_FACE_BYTES).map(CaptureReply::Face);
+    }
     Ok(match line.as_str() {
-        "OK" => CaptureReply::Saved,
         "NO_FACE" => CaptureReply::NoFace,
         _ => CaptureReply::Failed(line),
     })
@@ -367,7 +372,26 @@ fn lock_slot(slot: &Slot) -> Result<MutexGuard<'_, Option<PreviewSession>>, Stri
     slot.lock().map_err(|e| e.to_string())
 }
 
-fn start(app: &AppHandle, slot: &Slot, camera: Option<String>) -> Result<(), String> {
+/// The installed detection model the saved settings name, by hash.
+fn detection_model_sha256(pending: &PendingState) -> Result<String, String> {
+    let snap = store::snapshot()?;
+    let model_id = snap.config()?.methods.face.detection.model_id;
+    let sha256 = models::resolve_sha256(&pending.lock(), &snap, &model_id)?
+        .ok_or_else(|| format!("Detection model '{model_id}' is not in your model list"))?;
+    if !models::model_file_installed(&sha256) {
+        return Err(format!(
+            "Detection model '{model_id}' is not installed. Install the models first."
+        ));
+    }
+    Ok(sha256)
+}
+
+fn start(
+    app: &AppHandle,
+    slot: &Slot,
+    detect_model: &str,
+    camera: Option<String>,
+) -> Result<(), String> {
     let mut guard = lock_slot(slot)?;
     if guard.as_ref().is_some_and(PreviewSession::is_alive) {
         return Ok(());
@@ -375,16 +399,10 @@ fn start(app: &AppHandle, slot: &Slot, camera: Option<String>) -> Result<(), Str
     // A session whose helper died is dropped here and restarted below.
     *guard = None;
 
-    let config: BiopassConfig = load_config(app.clone())?;
-    let conn = db::open(app)?;
-    let model_id = &config.methods.face.detection.model_id;
-    let detect_model = db::resolve_model_path(&conn, model_id)?
-        .ok_or_else(|| format!("Detection model '{}' not found in registry", model_id))?;
-
     let mut cmd = Command::new(helper_path());
     cmd.arg("preview-session")
-        .arg("--model")
-        .arg(&detect_model)
+        .arg("--model-sha256")
+        .arg(detect_model)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -424,28 +442,17 @@ fn start(app: &AppHandle, slot: &Slot, camera: Option<String>) -> Result<(), Str
     Ok(())
 }
 
-fn capture(app: &AppHandle, slot: &Slot) -> Result<String, String> {
+/// Asks the helper for a face. Ok(None) when it saw none.
+fn capture(slot: &Slot) -> Result<Option<Vec<u8>>, String> {
     let guard = lock_slot(slot)?;
     let sess = guard.as_ref().ok_or("No active preview session")?;
-
-    let faces_dir = get_faces_dir(app)?;
-    ensure_private_dir(&faces_dir).map_err(|e| format!("Failed to create faces directory: {e}"))?;
-
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|e| format!("Failed to get timestamp: {e}"))?
-        .as_millis();
-    let file_path = faces_dir.join(face_file_name(ts));
-
     let reply = {
         let mut io = sess.io.lock().map_err(|e| e.to_string())?;
-        request_capture(&mut io, &file_path, CAPTURE_TIMEOUT)
+        request_capture(&mut io, CAPTURE_TIMEOUT)
     };
     match reply {
-        Ok(CaptureReply::Saved) => Ok(file_path.to_string_lossy().to_string()),
-        Ok(CaptureReply::NoFace) => {
-            Err("No face detected. Please position your face in front of the camera.".into())
-        }
+        Ok(CaptureReply::Face(jpeg)) => Ok(Some(jpeg)),
+        Ok(CaptureReply::NoFace) => Ok(None),
         Ok(CaptureReply::Failed(msg)) => Err(msg),
         Err(e) => {
             // Stuck or out of sync: kill it, which also ends the frame loop.
@@ -463,10 +470,12 @@ const TASK: &str = "Preview";
 pub async fn start_face_preview(
     app: AppHandle,
     state: State<'_, PreviewState>,
+    pending: State<'_, PendingState>,
     camera: Option<String>,
 ) -> Result<(), String> {
     let slot = state.0.clone();
-    run_blocking(TASK, move || start(&app, &slot, camera)).await
+    let detect_model = detection_model_sha256(&pending)?;
+    run_blocking(TASK, move || start(&app, &slot, &detect_model, camera)).await
 }
 
 #[tauri::command]
@@ -482,15 +491,29 @@ pub async fn stop_face_preview(state: State<'_, PreviewState>) -> Result<(), Str
     .await
 }
 
+/// Captures a face and keeps it in memory until the next Save. Returns the
+/// name it will be saved under.
 #[tauri::command]
 #[specta::specta]
 pub async fn capture_face_in_session(
-    app: AppHandle,
     state: State<'_, PreviewState>,
+    pending: State<'_, PendingState>,
 ) -> Result<String, String> {
     let slot = state.0.clone();
-    run_blocking(TASK, move || capture(&app, &slot)).await
+    let jpeg = run_blocking(TASK, move || capture(&slot))
+        .await?
+        .ok_or("No face detected. Please position your face in front of the camera.")?;
+
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| format!("Failed to get timestamp: {e}"))?
+        .as_millis();
+    let name = face_file_name(ts);
+    let saved = store::snapshot()?.faces;
+    add_pending_face(&saved, &mut pending.lock(), name.clone(), jpeg)?;
+    Ok(name)
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -509,7 +532,7 @@ mod tests {
     fn captured_face_name_is_listed_as_a_face() {
         let name = face_file_name(1_700_000_000_123);
         assert_eq!(name, "face_1700000000123.jpg");
-        assert!(crate::face::has_image_extension(name.as_bytes()));
+        assert!(crate::store::is_face_name(&name));
     }
 
     #[test]
@@ -589,20 +612,33 @@ mod tests {
 
     #[test]
     fn request_capture_replies() {
-        let p = std::path::Path::new("/tmp/f.jpg");
+        let mut io = io_with(b"noise\nOK 5\nab\ncdNO_FACE\n");
+        assert_eq!(
+            request_capture(&mut io, T).unwrap(),
+            CaptureReply::Face(b"ab\ncd".to_vec())
+        );
+        // No path is sent: the helper writes no file.
+        assert_eq!(io.stdin, b"CAPTURE\n");
+        // The face bytes did not leak into the next reply.
+        assert_eq!(request_capture(&mut io, T).unwrap(), CaptureReply::NoFace);
+
+        let mut io = io_with(b"ERR jpeg encode failed\n");
+        assert_eq!(
+            request_capture(&mut io, T).unwrap(),
+            CaptureReply::Failed("ERR jpeg encode failed".into())
+        );
+        // A bare OK is not a capture reply any more.
         let mut io = io_with(b"OK\n");
-        assert_eq!(request_capture(&mut io, p, T).unwrap(), CaptureReply::Saved);
-        assert_eq!(io.stdin, b"CAPTURE /tmp/f.jpg\n");
-        let mut io = io_with(b"NO_FACE\n");
-        assert_eq!(
-            request_capture(&mut io, p, T).unwrap(),
-            CaptureReply::NoFace
-        );
-        let mut io = io_with(b"ERR save failed\n");
-        assert_eq!(
-            request_capture(&mut io, p, T).unwrap(),
-            CaptureReply::Failed("ERR save failed".into())
-        );
+        assert!(request_capture(&mut io, T).is_err());
+    }
+
+    #[test]
+    fn request_capture_rejects_oversized_or_short_face() {
+        let header = format!("OK {}\n", MAX_FACE_BYTES + 1);
+        let e = request_capture(&mut io_with(header.as_bytes()), T).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::InvalidData);
+        let e = request_capture(&mut io_with(b"OK 10\nabc"), T).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::UnexpectedEof);
     }
 
     #[test]

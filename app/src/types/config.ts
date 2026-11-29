@@ -5,16 +5,19 @@ import type {
   BiopassConfig_Serialize,
   DownloadProgress_Serialize,
   Model_Serialize,
+  StoreView_Serialize,
 } from "@/bindings";
 
 export type {
   ExecutionMode,
+  FaceEntry,
   ModelTask,
   VideoDeviceInfo,
 } from "@/bindings";
 
 export type BiopassConfig = BiopassConfig_Serialize;
 export type Model = Model_Serialize;
+export type StoreView = StoreView_Serialize;
 export type ModelDownloadProgress = DownloadProgress_Serialize;
 
 // A `strategy.order` entry the helper knows (MethodKind in

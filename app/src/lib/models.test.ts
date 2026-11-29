@@ -43,7 +43,6 @@ function makeConfig(
       },
       fingerprint: { enable: false, retries: 1, timeout: 5000 },
     },
-    appearance: "system",
   };
 }
 

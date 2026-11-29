@@ -1,69 +1,108 @@
-use std::fs;
-use std::os::unix::ffi::OsStrExt;
-use std::path::{Path, PathBuf};
-use tauri::AppHandle;
+//! The user's enrolled faces: the ones saved in the store
+//! (/var/lib/biopass/users/<uid>/faces) and the ones captured or removed
+//! since the last Save, which wait in memory (store::PendingState) and never
+//! touch the disk before biopass-store writes them.
 
-use crate::paths::get_faces_dir;
+use base64::{engine::general_purpose, Engine as _};
+use serde::Serialize;
+use tauri::State;
+
+use crate::store::{self, Pending, PendingState, MAX_FACES};
+
+#[derive(Debug, Serialize, Clone, PartialEq, specta::Type)]
+pub struct FaceEntry {
+    pub name: String,
+    /// Captured but not saved yet.
+    pub pending: bool,
+}
+
+/// Saved faces not marked for removal, then unsaved captures.
+fn merged_faces(saved: &[String], pending: &Pending) -> Vec<FaceEntry> {
+    let saved = saved
+        .iter()
+        .filter(|name| !pending.removed.contains(*name))
+        .map(|name| FaceEntry {
+            name: name.clone(),
+            pending: false,
+        });
+    let added = pending.added.iter().map(|(name, _)| FaceEntry {
+        name: name.clone(),
+        pending: true,
+    });
+    saved.chain(added).collect()
+}
 
 #[tauri::command]
 #[specta::specta]
-pub fn list_faces(app: AppHandle) -> Result<Vec<String>, String> {
-    let faces_dir = get_faces_dir(&app)?;
-
-    if !faces_dir.exists() {
-        return Ok(vec![]);
-    }
-    face_files_in(&faces_dir)
+pub fn list_faces(pending: State<'_, PendingState>) -> Result<Vec<FaceEntry>, String> {
+    let snap = store::snapshot()?;
+    Ok(merged_faces(&snap.faces, &pending.lock()))
 }
 
-fn face_files_in(faces_dir: &Path) -> Result<Vec<String>, String> {
-    let entries =
-        fs::read_dir(faces_dir).map_err(|e| format!("Failed to read faces directory: {}", e))?;
+/// Adds a captured face to the unsaved ones. Errors when the store would
+/// then hold more faces than biopass-store accepts.
+pub fn add_pending_face(
+    saved: &[String],
+    pending: &mut Pending,
+    name: String,
+    jpeg: Vec<u8>,
+) -> Result<(), String> {
+    let faces = merged_faces(saved, pending);
+    if faces.len() >= MAX_FACES {
+        return Err(format!(
+            "You can enroll at most {MAX_FACES} faces. Remove one first."
+        ));
+    }
+    if !store::is_face_name(&name) || faces.iter().any(|f| f.name == name) {
+        return Err(format!("Cannot use the face name {name}"));
+    }
+    pending.added.push((name, jpeg));
+    Ok(())
+}
 
-    let mut files: Vec<String> = entries
-        .filter_map(|e| e.ok())
-        .filter(|e| is_face_file(&e.path()))
-        .map(|e| e.path().to_string_lossy().to_string())
-        .collect();
-
-    files.sort();
-    Ok(files)
+/// Removes a face: an unsaved capture is forgotten, a saved one is removed
+/// from the store by the next Save.
+fn remove_face(saved: &[String], pending: &mut Pending, name: &str) -> Result<(), String> {
+    if let Some(i) = pending.added.iter().position(|(n, _)| n == name) {
+        pending.added.remove(i);
+        return Ok(());
+    }
+    if !saved.iter().any(|n| n == name) {
+        return Err(format!("Not a face image: {name}"));
+    }
+    pending.removed.insert(name.to_string());
+    Ok(())
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn delete_face(app: AppHandle, path: String) -> Result<(), String> {
-    let faces_dir = get_faces_dir(&app)?;
-    let target = resolve_face_file(&faces_dir, Path::new(&path))?;
-    fs::remove_file(&target).map_err(|e| format!("Failed to delete file: {}", e))
+pub fn delete_face(pending: State<'_, PendingState>, name: String) -> Result<(), String> {
+    let snap = store::snapshot()?;
+    remove_face(&snap.faces, &mut pending.lock(), &name)
 }
 
-/// Returns the path to delete only if `path` names a face image (see
-/// `is_face_file`) directly inside `faces_dir` (the same set `list_faces` returns).
-fn resolve_face_file(faces_dir: &Path, path: &Path) -> Result<PathBuf, String> {
-    let invalid = || format!("Not a face image: {}", path.display());
-
-    let name = path.file_name().ok_or_else(invalid)?;
-    let parent = path.parent().ok_or_else(invalid)?;
-    let parent = fs::canonicalize(parent).map_err(|_| invalid())?;
-    let faces_dir = fs::canonicalize(faces_dir).map_err(|_| invalid())?;
-    if parent != faces_dir {
-        return Err(invalid());
-    }
-
-    let target = faces_dir.join(name);
-    if !is_face_file(&target) {
-        return Err(invalid());
-    }
-    Ok(target)
+fn data_url(name: &str, bytes: &[u8]) -> String {
+    let mime = if name.to_ascii_lowercase().ends_with(".png") {
+        "image/png"
+    } else {
+        "image/jpeg"
+    };
+    format!(
+        "data:{mime};base64,{}",
+        general_purpose::STANDARD.encode(bytes)
+    )
 }
 
-/// A face image is a regular (non-symlink) file named as `has_image_extension`
-/// accepts.
-fn is_face_file(path: &Path) -> bool {
-    path.file_name()
-        .is_some_and(|name| has_image_extension(name.as_bytes()))
-        && fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file())
+/// A face image as a data: URL, from memory (unsaved) or the store. The
+/// webview has no file access to either.
+#[tauri::command]
+#[specta::specta]
+pub fn get_face_image(pending: State<'_, PendingState>, name: String) -> Result<String, String> {
+    if let Some((_, bytes)) = pending.lock().added.iter().find(|(n, _)| *n == name) {
+        return Ok(data_url(&name, bytes));
+    }
+    let bytes = store::snapshot()?.read_face(&name)?;
+    Ok(data_url(&name, &bytes))
 }
 
 /// Same rule as auth's biopass::hasImageExtension (core/auth_config.h), so
@@ -86,96 +125,77 @@ pub(crate) fn has_image_extension(name: &[u8]) -> bool {
 mod tests {
     use super::*;
 
-    struct TempDir(PathBuf);
+    fn names(faces: &[FaceEntry]) -> Vec<(&str, bool)> {
+        faces.iter().map(|f| (f.name.as_str(), f.pending)).collect()
+    }
 
-    impl TempDir {
-        fn new(name: &str) -> Self {
-            let dir = std::env::temp_dir().join(format!(
-                "biopass-face-test-{}-{}",
-                name,
-                std::process::id()
-            ));
-            let _ = fs::remove_dir_all(&dir);
-            fs::create_dir_all(dir.join("faces")).unwrap();
-            TempDir(dir)
+    fn saved() -> Vec<String> {
+        vec!["a.jpg".to_string(), "b.png".to_string()]
+    }
+
+    #[test]
+    fn list_is_saved_minus_removed_plus_captured() {
+        let mut pending = Pending::default();
+        assert_eq!(
+            names(&merged_faces(&saved(), &pending)),
+            [("a.jpg", false), ("b.png", false)]
+        );
+
+        add_pending_face(&saved(), &mut pending, "face_1.jpg".into(), vec![1]).unwrap();
+        remove_face(&saved(), &mut pending, "a.jpg").unwrap();
+        assert_eq!(
+            names(&merged_faces(&saved(), &pending)),
+            [("b.png", false), ("face_1.jpg", true)]
+        );
+    }
+
+    #[test]
+    fn removing_a_capture_forgets_it() {
+        let mut pending = Pending::default();
+        add_pending_face(&saved(), &mut pending, "face_1.jpg".into(), vec![1]).unwrap();
+        remove_face(&saved(), &mut pending, "face_1.jpg").unwrap();
+        assert!(pending.added.is_empty());
+        // Nothing to remove from the store for it.
+        assert!(pending.removed.is_empty());
+    }
+
+    #[test]
+    fn only_listed_faces_can_be_removed() {
+        let mut pending = Pending::default();
+        for name in ["missing.jpg", "../config.yaml", "/etc/passwd", ""] {
+            assert!(remove_face(&saved(), &mut pending, name).is_err(), "{name}");
         }
+        assert!(pending.removed.is_empty());
+    }
 
-        fn faces(&self) -> PathBuf {
-            self.0.join("faces")
+    #[test]
+    fn captures_need_a_new_valid_name() {
+        let mut pending = Pending::default();
+        for name in ["a.jpg", "../x.jpg", "x.txt", ".x.jpg"] {
+            assert!(
+                add_pending_face(&saved(), &mut pending, name.into(), vec![1]).is_err(),
+                "{name}"
+            );
         }
-    }
-
-    impl Drop for TempDir {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
+        add_pending_face(&saved(), &mut pending, "c.jpg".into(), vec![1]).unwrap();
+        assert!(add_pending_face(&saved(), &mut pending, "c.jpg".into(), vec![1]).is_err());
     }
 
     #[test]
-    fn accepts_image_directly_in_faces_dir() {
-        let tmp = TempDir::new("ok");
-        let img = tmp.faces().join("a.jpg");
-        fs::write(&img, b"x").unwrap();
-        let resolved = resolve_face_file(&tmp.faces(), &img).unwrap();
-        assert_eq!(resolved, fs::canonicalize(&img).unwrap());
+    fn face_count_is_capped() {
+        let saved: Vec<String> = (0..MAX_FACES - 1).map(|i| format!("f{i}.jpg")).collect();
+        let mut pending = Pending::default();
+        add_pending_face(&saved, &mut pending, "new_1.jpg".into(), vec![1]).unwrap();
+        assert!(add_pending_face(&saved, &mut pending, "new_2.jpg".into(), vec![1]).is_err());
+        // Removing a saved one makes room.
+        remove_face(&saved, &mut pending, "f0.jpg").unwrap();
+        add_pending_face(&saved, &mut pending, "new_2.jpg".into(), vec![1]).unwrap();
     }
 
     #[test]
-    fn rejects_file_outside_faces_dir() {
-        let tmp = TempDir::new("outside");
-        let other = tmp.0.join("secret.jpg");
-        fs::write(&other, b"x").unwrap();
-        assert!(resolve_face_file(&tmp.faces(), &other).is_err());
-    }
-
-    #[test]
-    fn rejects_dot_dot_escape() {
-        let tmp = TempDir::new("dotdot");
-        fs::write(tmp.0.join("secret.jpg"), b"x").unwrap();
-        let escaped = tmp.faces().join("..").join("secret.jpg");
-        assert!(resolve_face_file(&tmp.faces(), &escaped).is_err());
-    }
-
-    #[test]
-    fn rejects_subdirectory() {
-        let tmp = TempDir::new("subdir");
-        fs::create_dir(tmp.faces().join("sub")).unwrap();
-        let nested = tmp.faces().join("sub").join("a.jpg");
-        fs::write(&nested, b"x").unwrap();
-        assert!(resolve_face_file(&tmp.faces(), &nested).is_err());
-    }
-
-    #[test]
-    fn rejects_symlink_in_faces_dir() {
-        let tmp = TempDir::new("symlink");
-        let target = tmp.0.join("secret.jpg");
-        fs::write(&target, b"x").unwrap();
-        let link = tmp.faces().join("link.jpg");
-        std::os::unix::fs::symlink(&target, &link).unwrap();
-        assert!(resolve_face_file(&tmp.faces(), &link).is_err());
-    }
-
-    #[test]
-    fn rejects_non_image_extension() {
-        let tmp = TempDir::new("ext");
-        let txt = tmp.faces().join("a.txt");
-        fs::write(&txt, b"x").unwrap();
-        assert!(resolve_face_file(&tmp.faces(), &txt).is_err());
-    }
-
-    #[test]
-    fn lists_only_regular_image_files() {
-        let tmp = TempDir::new("list");
-        fs::write(tmp.faces().join("a.jpg"), b"x").unwrap();
-        fs::write(tmp.faces().join("b.txt"), b"x").unwrap();
-        fs::create_dir(tmp.faces().join("d.jpg")).unwrap();
-        let outside = tmp.0.join("secret.png");
-        fs::write(&outside, b"x").unwrap();
-        std::os::unix::fs::symlink(&outside, tmp.faces().join("link.png")).unwrap();
-
-        let listed = face_files_in(&tmp.faces()).unwrap();
-        let expected = tmp.faces().join("a.jpg").to_string_lossy().to_string();
-        assert_eq!(listed, vec![expected]);
+    fn data_url_mime_follows_the_extension() {
+        assert_eq!(data_url("a.jpg", b"abc"), "data:image/jpeg;base64,YWJj");
+        assert!(data_url("a.PNG", b"abc").starts_with("data:image/png;base64,"));
     }
 
     /// Same table as auth's face_image_name test, so app and auth list the
@@ -198,13 +218,5 @@ mod tests {
             cases += 1;
         }
         assert!(cases > 0);
-    }
-
-    #[test]
-    fn rejects_directory_and_missing_file() {
-        let tmp = TempDir::new("dir");
-        fs::create_dir(tmp.faces().join("d.jpg")).unwrap();
-        assert!(resolve_face_file(&tmp.faces(), &tmp.faces().join("d.jpg")).is_err());
-        assert!(resolve_face_file(&tmp.faces(), &tmp.faces().join("missing.jpg")).is_err());
     }
 }

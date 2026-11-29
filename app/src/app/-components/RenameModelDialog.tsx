@@ -37,7 +37,7 @@ export function RenameModelDialog({
     setSubmitting(true);
     try {
       const updated = await cmd.models.rename(model.id, name.trim());
-      toast.success("Model renamed");
+      toast.success("Model renamed. Save in Configuration to keep it.");
       onRenamed(updated);
       setOpen(false);
     } catch (err) {

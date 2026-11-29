@@ -117,10 +117,9 @@ export const biopassConfigSchema = z.object({
       timeout: intSchema("Timeout", limits.fingerprint_timeout_ms, " ms"),
     }),
   }),
-  appearance: z.string(),
 });
 
-// Model checks need the live SQLite registry, so they run as a separate
+// Model checks need the live model list, so they run as a separate
 // async pass instead of in the zod schema's synchronous superRefine.
 export async function validateConfig(config: BiopassConfig): Promise<boolean> {
   const models = await cmd.models.list();
@@ -163,27 +162,15 @@ export async function validateConfig(config: BiopassConfig): Promise<boolean> {
     }
   }
 
-  // Only the models authentication would load: a missing file under a
-  // disabled method must not block saving.
+  // Only the models authentication would load: a model that is not
+  // installed under a disabled method must not block saving.
   for (const modelId of referencedModelIds(config, {
     includeDisabled: false,
   })) {
     const model = modelsById.get(modelId);
-    if (!model) continue;
-    try {
-      const exists = await cmd.file.exists(model.path);
-      if (!exists) {
-        toast.error(
-          `Model file not found: ${model.name}. Please check AI Models.`,
-        );
-        return false;
-      }
-    } catch (err) {
-      console.error(`Failed to check model file at ${model.path}:`, err);
+    if (model && !model.installed) {
       toast.error(
-        err instanceof Error
-          ? err.message
-          : "Unknown error occurred while validating models",
+        `Model is not installed: ${model.name}. Install the AI models first.`,
       );
       return false;
     }

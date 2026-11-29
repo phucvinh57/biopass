@@ -1,40 +1,345 @@
+//! The model list and installing model files.
+//!
+//! Model files live in /var/lib/biopass/models/<sha256>.onnx, shared by all
+//! users and writable only by root. The app downloads a model as the user
+//! (into $XDG_RUNTIME_DIR, not the home folder) and streams it to
+//! `pkexec biopass-models install`, which checks the hash and the ONNX file
+//! before it keeps it (auth/models/model_tool.cc).
+//!
+//! The list is the built-in models (KNOWN_MODELS) plus the user's custom
+//! ones, which are entries in the store's models.yaml (auth/core/
+//! user_models.h) and are saved with the rest of the settings.
+
+use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{Read, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
-use rusqlite::TransactionBehavior;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, State};
 
-use crate::config::{load_config, BiopassConfig};
-use crate::db::{self, Model, ModelSource, ModelTask};
-use crate::paths::{ensure_private_dir, get_data_dir};
+use crate::blocking::run_blocking;
+use crate::config::BiopassConfig;
+use crate::paths::ensure_private_dir;
+use crate::pkexec;
+use crate::store::{self, Pending, PendingState, Snapshot, STORE_ROOT};
 
+const MODELS_TOOL: &str = "/usr/libexec/biopass/biopass-models";
+const TASK: &str = "Models";
 const ANTI_SPOOFING_ARCHITECTURES: [&str; 2] = ["mobilenetv3", "minifasv2"];
 const PROGRESS_EVENT: &str = "model-download-progress";
 const DEFAULT_MODELS_EVENT: &str = "default-models-updated";
 const RELEASES_URL: &str = "https://github.com/phucvinh57/biopass/releases";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
-const MAX_USER_MODEL_BYTES: u64 = 1 << 30;
-const STALE_TEMP_AGE: Duration = Duration::from_secs(10 * 60);
 const PROGRESS_THROTTLE_MS: u128 = 150;
-const MAX_NAME_LEN: usize = 200;
+// Same bounds as auth/core/model_store.h and user_models.h.
+const MAX_MODEL_BYTES: u64 = 512 << 20;
+const MAX_NAME_LEN: usize = 128;
+const MAX_ID_LEN: usize = 64;
+const MAX_CUSTOM_MODELS: usize = 64;
+const MODELS_SCHEMA_VERSION: u32 = 1;
+
+/// The model's job in the face pipeline.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelTask {
+    Detection,
+    Recognition,
+    AntiSpoofing,
+}
+
+impl ModelTask {
+    pub const ALL: &'static [ModelTask] = &[
+        ModelTask::Detection,
+        ModelTask::Recognition,
+        ModelTask::AntiSpoofing,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ModelTask::Detection => "detection",
+            ModelTask::Recognition => "recognition",
+            ModelTask::AntiSpoofing => "anti_spoofing",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|t| t.as_str() == text)
+    }
+}
+
+#[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum ModelSource {
+    Builtin,
+    User,
+}
+
+#[derive(Debug, Serialize, Clone, PartialEq, specta::Type)]
+pub struct Model {
+    pub id: String,
+    pub name: String,
+    pub task: ModelTask,
+    pub architecture: Option<String>,
+    /// Names the file: /var/lib/biopass/models/<sha256>.onnx.
+    pub sha256: String,
+    pub source: ModelSource,
+    /// The file is in /var/lib/biopass/models.
+    pub installed: bool,
+}
+
+pub struct KnownModel {
+    pub slug: &'static str,
+    pub filename: &'static str,
+    pub display_name: &'static str,
+    pub task: ModelTask,
+    pub architecture: Option<&'static str>,
+    /// Hex SHA-256 and byte size of the release asset: the Git LFS `oid`
+    /// and `size` of auth/face/models/<filename>. Update them together, and
+    /// with kBuiltinModels in auth/core/builtin_models.h.
+    pub sha256: &'static str,
+    pub size: u64,
+}
+
+/// Built-in models. Every user has them in their list; the files are
+/// installed once for the computer (install_default_models).
+pub const KNOWN_MODELS: &[KnownModel] = &[
+    KnownModel {
+        slug: "yolov8n-face",
+        filename: "yolov8n-face.onnx",
+        display_name: "YOLOv8n Face",
+        task: ModelTask::Detection,
+        architecture: None,
+        sha256: "3e81709ceaae911db2dd23bed39aa1fc980b6320e8a8bbf8b587b2a8feaa5a5a",
+        size: 12667296,
+    },
+    KnownModel {
+        slug: "edgeface-s-gamma-05",
+        filename: "edgeface_s_gamma_05.onnx",
+        display_name: "EdgeFace S (gamma 0.5)",
+        task: ModelTask::Recognition,
+        architecture: None,
+        sha256: "cdc2ced431b4bf071c92f2fe8bb6ed4b5017be4175b4375eaa6e14b255f831ce",
+        size: 14847458,
+    },
+    KnownModel {
+        slug: "edgeface-xs-gamma-06",
+        filename: "edgeface_xs_gamma_06.onnx",
+        display_name: "EdgeFace XS (gamma 0.6)",
+        task: ModelTask::Recognition,
+        architecture: None,
+        sha256: "619ffe6f9df592e250e900ed135c2de3d620f6bc0a913f7d0432fa0735073a53",
+        size: 7319208,
+    },
+    KnownModel {
+        slug: "mobilenetv3-antispoof",
+        filename: "mobilenetv3_antispoof.onnx",
+        display_name: "MobileNetV3 Anti-Spoof",
+        task: ModelTask::AntiSpoofing,
+        architecture: Some("mobilenetv3"),
+        sha256: "a90d32b1f217658d1eb1ea05d9248d07fbd05c8ee41b4baa4c36b5cde30d40f4",
+        size: 12152984,
+    },
+    KnownModel {
+        slug: "minifas-v2",
+        filename: "minifas_v2.onnx",
+        display_name: "MiniFASNet V2",
+        task: ModelTask::AntiSpoofing,
+        architecture: Some("minifasv2"),
+        sha256: "af2381b88f38769222ed93379e12444e2a50814575de1c46170de570c55a42b6",
+        size: 1912594,
+    },
+];
+
+fn known_model(id: &str) -> Option<&'static KnownModel> {
+    KNOWN_MODELS.iter().find(|m| m.slug == id)
+}
+
+/// One entry of the store's models.yaml.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct CustomModel {
+    pub name: String,
+    pub task: ModelTask,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub architecture: Option<String>,
+    pub sha256: String,
+}
+
+/// Custom models by id.
+pub type CustomModels = BTreeMap<String, CustomModel>;
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ModelsFile {
+    schema_version: u32,
+    #[serde(default)]
+    models: Option<CustomModels>,
+}
+
+fn is_sha256_hex(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// 1-64 characters of [a-z0-9-], as auth's isModelId.
+fn is_model_id(id: &str) -> bool {
+    (1..=MAX_ID_LEN).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn check_custom_model(id: &str, model: &CustomModel) -> Result<(), String> {
+    if !is_model_id(id) || known_model(id).is_some() {
+        return Err(format!("'{id}' is not a valid custom model id"));
+    }
+    validate_name(&model.name)?;
+    validate_task(model.task.as_str(), model.architecture.as_deref())?;
+    if !is_sha256_hex(&model.sha256) {
+        return Err(format!("model '{id}' has an invalid sha256"));
+    }
+    Ok(())
+}
+
+/// Parses models.yaml with the rules biopass-store and the helper apply
+/// (UserModels::parse in auth/core/user_models.cc). Empty text is no models.
+pub fn parse_models_yaml(text: &str) -> Result<CustomModels, String> {
+    if text.is_empty() {
+        return Ok(CustomModels::new());
+    }
+    let file: ModelsFile =
+        yaml_serde::from_str(text).map_err(|e| format!("models.yaml is not valid: {e}"))?;
+    if file.schema_version != MODELS_SCHEMA_VERSION {
+        return Err(format!(
+            "models.yaml has schema_version {}, not {MODELS_SCHEMA_VERSION}; update Biopass",
+            file.schema_version
+        ));
+    }
+    let models = file.models.unwrap_or_default();
+    if models.len() > MAX_CUSTOM_MODELS {
+        return Err("models.yaml has too many models".to_string());
+    }
+    for (id, model) in &models {
+        check_custom_model(id, model)?;
+    }
+    Ok(models)
+}
+
+pub fn models_yaml(models: &CustomModels) -> Result<String, String> {
+    yaml_serde::to_string(&ModelsFile {
+        schema_version: MODELS_SCHEMA_VERSION,
+        models: Some(models.clone()),
+    })
+    .map_err(|e| format!("Failed to serialize models: {e}"))
+}
+
+fn store_model_path(root: &Path, sha256: &str) -> PathBuf {
+    root.join("models").join(format!("{sha256}.onnx"))
+}
+
+/// The file is named by its hash and only root can put it there (after
+/// hashing it), so being there is enough.
+fn is_installed_in(root: &Path, sha256: &str) -> bool {
+    is_sha256_hex(sha256)
+        && std::fs::symlink_metadata(store_model_path(root, sha256))
+            .is_ok_and(|m| m.file_type().is_file())
+}
+
+fn is_installed(sha256: &str) -> bool {
+    is_installed_in(Path::new(STORE_ROOT), sha256)
+}
+
+/// The custom models as the user last edited them: unsaved edits, else the
+/// saved list.
+fn current_custom(pending: &Pending, snap: &Snapshot) -> Result<CustomModels, String> {
+    match &pending.models {
+        Some(models) => Ok(models.clone()),
+        None => snap.custom_models(),
+    }
+}
+
+/// Keeps `models` as the unsaved list, or nothing when it is what is saved.
+fn set_custom(pending: &mut Pending, snap: &Snapshot, models: CustomModels) {
+    let saved = snap.custom_models().ok();
+    pending.models = (saved.as_ref() != Some(&models)).then_some(models);
+}
+
+fn builtin_entry(known: &KnownModel, installed: bool) -> Model {
+    Model {
+        id: known.slug.to_string(),
+        name: known.display_name.to_string(),
+        task: known.task,
+        architecture: known.architecture.map(str::to_string),
+        sha256: known.sha256.to_string(),
+        source: ModelSource::Builtin,
+        installed,
+    }
+}
+
+fn custom_entry(id: &str, model: &CustomModel, installed: bool) -> Model {
+    Model {
+        id: id.to_string(),
+        name: model.name.clone(),
+        task: model.task,
+        architecture: model.architecture.clone(),
+        sha256: model.sha256.clone(),
+        source: ModelSource::User,
+        installed,
+    }
+}
+
+fn all_models(custom: &CustomModels, installed: impl Fn(&str) -> bool) -> Vec<Model> {
+    let builtin = KNOWN_MODELS
+        .iter()
+        .map(|k| builtin_entry(k, installed(k.sha256)));
+    let custom = custom
+        .iter()
+        .map(|(id, m)| custom_entry(id, m, installed(&m.sha256)));
+    builtin.chain(custom).collect()
+}
+
+/// The hash of the model `id` names for this user, unsaved edits included.
+pub fn resolve_sha256(
+    pending: &Pending,
+    snap: &Snapshot,
+    id: &str,
+) -> Result<Option<String>, String> {
+    if let Some(known) = known_model(id) {
+        return Ok(Some(known.sha256.to_string()));
+    }
+    Ok(current_custom(pending, snap)?
+        .get(id)
+        .map(|m| m.sha256.clone()))
+}
+
+/// Whether the model with this hash can be loaded.
+pub fn model_file_installed(sha256: &str) -> bool {
+    is_installed(sha256)
+}
 
 #[tauri::command]
 #[specta::specta]
-pub fn list_models(app: AppHandle, task: Option<String>) -> Result<Vec<Model>, String> {
+pub fn list_models(
+    pending: State<'_, PendingState>,
+    task: Option<String>,
+) -> Result<Vec<Model>, String> {
     let task = match task.as_deref().map(ModelTask::parse) {
         None => None,
         Some(Some(task)) => Some(task),
-        // No row has an unknown task.
+        // No model has an unknown task.
         Some(None) => return Ok(Vec::new()),
     };
-    let conn = db::open(&app)?;
-    db::list_models(&conn, task)
+    let custom = current_custom(&pending.lock(), &store::snapshot()?)?;
+    let mut models = all_models(&custom, is_installed);
+    models.retain(|m| task.is_none_or(|t| m.task == t));
+    Ok(models)
 }
 
 /// Payload of the "model-download-progress" event.
@@ -46,12 +351,6 @@ pub struct DownloadProgress {
     downloaded: u64,
     #[specta(type = Option<specta_typescript::Number>)]
     total: Option<u64>,
-}
-
-fn models_dir(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = get_data_dir(app)?.join("models");
-    ensure_private_dir(&dir).map_err(|e| format!("Failed to create models directory: {}", e))?;
-    Ok(dir)
 }
 
 /// Only anti-spoofing models take an architecture; auth picks preprocessing
@@ -74,6 +373,7 @@ fn validate_task(task: &str, architecture: Option<&str>) -> Result<ModelTask, St
     }
 }
 
+/// 1-128 bytes without control characters, as models.yaml allows.
 fn validate_name(name: &str) -> Result<String, String> {
     let name = name.trim().to_string();
     if name.is_empty() {
@@ -81,6 +381,9 @@ fn validate_name(name: &str) -> Result<String, String> {
     }
     if name.len() > MAX_NAME_LEN {
         return Err("Model name is too long".to_string());
+    }
+    if name.chars().any(char::is_control) {
+        return Err("Model name cannot contain control characters".to_string());
     }
     Ok(name)
 }
@@ -103,66 +406,27 @@ fn slugify(name: &str) -> String {
     }
 }
 
-fn model_path(dir: &Path, id: &str) -> PathBuf {
-    dir.join(format!("{id}.onnx"))
-}
-
-/// Claims an id, moves `tmp` to `<id>.onnx` and inserts the row in one
-/// write transaction, so concurrent adds never share an id or a file and a
-/// failed move leaves no row behind.
-fn register_user_model(
-    app: &AppHandle,
-    dir: &Path,
-    tmp: tempfile::NamedTempFile,
-    name: &str,
-    task: ModelTask,
-    architecture: Option<&str>,
-    checksum: &str,
-) -> Result<Model, String> {
-    let mut conn = db::open(app)?;
-    let tx = conn
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|e| format!("Failed to start database transaction: {}", e))?;
-    let new = db::NewModel {
-        name,
-        task,
-        architecture,
-        checksum: Some(checksum),
-        source: ModelSource::User,
-    };
-    let id = db::insert_with_unique_id(&tx, &slugify(name), &new, |id| {
-        model_path(dir, id).to_string_lossy().into_owned()
-    })?;
-    install_file(tmp, &model_path(dir, &id))?;
-    tx.commit()
-        .map_err(|e| format!("Failed to save model: {}", e))?;
-    db::get_model(&conn, &id)?.ok_or_else(|| "Model vanished after insert".to_string())
+/// An id for a model called `name` that `taken` does not hold: the slug,
+/// else the slug with -2, -3, ... Always passes is_model_id.
+fn unique_id(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    // Room for a "-NN" suffix.
+    let mut base = slugify(name);
+    base.truncate(MAX_ID_LEN - 4);
+    let base = base.trim_matches('-');
+    if !taken(base) {
+        return base.to_string();
+    }
+    (2..)
+        .map(|n| format!("{base}-{n}"))
+        .find(|id| !taken(id))
+        .expect("an unbounded range")
 }
 
 /// Heuristic, not a parse: a serialized ModelProto starts with ir_version
 /// (field 1, varint), i.e. byte 0x08. Rejects HTML error pages, JSON, etc.
+/// biopass-models does the real check.
 fn looks_like_onnx(bytes: &[u8]) -> bool {
     matches!(bytes.first(), Some(0x08))
-}
-
-fn validate_onnx_file(path: &Path) -> Result<(), String> {
-    if path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase())
-        != Some("onnx".to_string())
-    {
-        return Err("Selected file must have a .onnx extension".to_string());
-    }
-    let mut file = File::open(path).map_err(|e| format!("Failed to open model file: {}", e))?;
-    let mut header = [0u8; 16];
-    let n = file
-        .read(&mut header)
-        .map_err(|e| format!("Failed to read model file: {}", e))?;
-    if n == 0 || !looks_like_onnx(&header[..n]) {
-        return Err("File does not look like a valid ONNX model".to_string());
-    }
-    Ok(())
 }
 
 fn hex_encode(bytes: impl AsRef<[u8]>) -> String {
@@ -171,26 +435,6 @@ fn hex_encode(bytes: impl AsRef<[u8]>) -> String {
         .iter()
         .map(|b| format!("{:02x}", b))
         .collect()
-}
-
-fn sha256_hex(path: &Path) -> Result<String, String> {
-    let mut file = File::open(path).map_err(|e| format!("Failed to open model file: {}", e))?;
-    let mut hasher = Sha256::new();
-    let mut buf = [0u8; 8192];
-    loop {
-        let n = file
-            .read(&mut buf)
-            .map_err(|e| format!("Failed to hash model file: {}", e))?;
-        if n == 0 {
-            break;
-        }
-        hasher.update(&buf[..n]);
-    }
-    Ok(hex_encode(hasher.finalize()))
-}
-
-fn sha256_file(path: &Path) -> Result<String, String> {
-    Ok(format!("sha256:{}", sha256_hex(path)?))
 }
 
 fn verify_sha256(actual_hex: &str, expected_hex: &str) -> Result<(), String> {
@@ -204,59 +448,122 @@ fn verify_sha256(actual_hex: &str, expected_hex: &str) -> Result<(), String> {
     }
 }
 
-/// A built-in model counts as installed only if it has its pinned size and
-/// hash; anything else (missing, 0-byte, partial, different) is downloaded
-/// again.
-fn is_installed(path: &Path, expected_sha256: &str, expected_size: u64) -> bool {
-    if !std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() == expected_size) {
-        return false;
-    }
-    sha256_hex(path).is_ok_and(|h| verify_sha256(&h, expected_sha256).is_ok())
-}
-
-/// Renames an already-synced temp file (same directory) over `dest`, then
-/// fsyncs the directory so the rename survives a crash. The data sync
-/// happens earlier so callers holding a DB write lock only pay for this.
-fn install_file(tmp: tempfile::NamedTempFile, dest: &Path) -> Result<(), String> {
-    tmp.persist(dest)
-        .map_err(|e| format!("Failed to save model file: {}", e))?;
-    if let Some(dir) = dest.parent() {
-        File::open(dir)
-            .and_then(|d| d.sync_all())
-            .map_err(|e| format!("Failed to sync models directory: {}", e))?;
+fn check_size(bytes: u64, max_bytes: u64) -> Result<(), String> {
+    if bytes > max_bytes {
+        return Err(format!("Model is larger than the {} byte limit", max_bytes));
     }
     Ok(())
 }
 
-fn sync_temp(tmp: &tempfile::NamedTempFile) -> Result<(), String> {
-    tmp.as_file()
-        .sync_all()
-        .map_err(|e| format!("Failed to sync model file: {}", e))
+/// A model file ready to hand to biopass-models: its hash, its size and the
+/// open file. A download's file is already unlinked, so it is gone when
+/// this is dropped.
+#[derive(Debug)]
+struct ToInstall {
+    sha256: String,
+    len: u64,
+    file: File,
 }
 
-/// Deletes `.tmp*` files a crashed download left in the models directory.
-/// Best effort. Only regular files (symlinks are not followed) untouched for
-/// STALE_TEMP_AGE, so a download still in progress keeps its file.
-fn sweep_stale_temps(dir: &Path, now: SystemTime) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        if !entry.file_name().to_string_lossy().starts_with(".tmp") {
-            continue;
+/// Hashes an open file from its start. Errors on a file over `max_bytes`
+/// or one that does not start like an ONNX model.
+fn hash_model_file(mut file: File, max_bytes: u64) -> Result<ToInstall, String> {
+    let fail = |e: io::Error| format!("Failed to read model file: {e}");
+    file.seek(SeekFrom::Start(0)).map_err(fail)?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut len: u64 = 0;
+    loop {
+        let n = file.read(&mut buf).map_err(fail)?;
+        if n == 0 {
+            break;
         }
-        // DirEntry::file_type/metadata do not follow symlinks.
-        if !entry.file_type().is_ok_and(|t| t.is_file()) {
-            continue;
+        if len == 0 && !looks_like_onnx(&buf[..n]) {
+            return Err("File does not look like a valid ONNX model".to_string());
         }
-        let stale = entry
-            .metadata()
-            .and_then(|m| m.modified())
-            .is_ok_and(|t| now.duration_since(t).is_ok_and(|age| age >= STALE_TEMP_AGE));
-        if stale {
-            let _ = std::fs::remove_file(entry.path());
+        len += n as u64;
+        check_size(len, max_bytes)?;
+        hasher.update(&buf[..n]);
+    }
+    if len == 0 {
+        return Err("File does not look like a valid ONNX model".to_string());
+    }
+    Ok(ToInstall {
+        sha256: hex_encode(hasher.finalize()),
+        len,
+        file,
+    })
+}
+
+/// The `biopass-models install` request (auth/core/store_request.h): each
+/// file follows its record line directly.
+fn write_install_request(out: &mut impl Write, models: &mut [ToInstall]) -> io::Result<()> {
+    out.write_all(b"BIOPASS-MODELS 1\n")?;
+    for model in models {
+        out.write_all(format!("model {} {}\n", model.sha256, model.len).as_bytes())?;
+        model.file.seek(SeekFrom::Start(0))?;
+        let copied = io::copy(&mut (&mut model.file).take(model.len), out)?;
+        if copied != model.len {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "model file changed while it was being installed",
+            ));
         }
     }
+    out.write_all(b"end\n")
+}
+
+/// The message for biopass-models' exit code (auth/models/models_exit.h) or
+/// pkexec's own. None on success.
+fn exit_message(code: Option<i32>) -> Option<String> {
+    let msg = match code {
+        Some(0) => return None,
+        Some(pkexec::EXIT_CANCELLED) => pkexec::CANCELLED,
+        Some(pkexec::EXIT_NOT_AUTHORIZED) => {
+            "Not authorized. Installing models needs an administrator's password."
+        }
+        Some(2) => "Internal error: biopass-models was called with bad arguments.",
+        Some(3) => "biopass-models must be started through pkexec.",
+        Some(4) => "The model could not be sent to biopass-models (too large, or it took too long).",
+        Some(5) => "The model file changed while it was being installed.",
+        Some(6) => "Not a usable ONNX model. Models that keep their weights in a separate file are not supported.",
+        Some(7) => "/var/lib/biopass/models has unsafe ownership or permissions.",
+        Some(8) => "Could not write to /var/lib/biopass/models.",
+        Some(other) => return Some(format!("biopass-models failed (exit code {other}).")),
+        None => "biopass-models was killed.",
+    };
+    Some(msg.to_string())
+}
+
+/// Installs the files that are not in the store yet: one request, one
+/// administrator prompt. Blocks until the tool exits.
+fn install(mut models: Vec<ToInstall>) -> Result<(), String> {
+    models.retain(|m| !is_installed(&m.sha256));
+    if models.is_empty() {
+        return Ok(());
+    }
+    let code = pkexec::run(MODELS_TOOL, &["install"], |stdin| {
+        write_install_request(stdin, &mut models)
+    })?;
+    match exit_message(code) {
+        None => Ok(()),
+        Some(msg) => Err(msg),
+    }
+}
+
+/// Where downloads wait until they are installed: the user's runtime
+/// directory (tmpfs, 0700, emptied at logout), never the home folder.
+fn download_dir() -> Result<PathBuf, String> {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute());
+    let Some(runtime) = runtime else {
+        // Files there are created 0600 with O_EXCL and unlinked at once.
+        return Ok(std::env::temp_dir());
+    };
+    let dir = runtime.join("biopass");
+    ensure_private_dir(&dir).map_err(|e| format!("Failed to create {}: {e}", dir.display()))?;
+    Ok(dir)
 }
 
 /// https only, redirects included, so an unpinned user model can't be
@@ -269,13 +576,6 @@ fn http_client() -> Result<reqwest::Client, String> {
         .read_timeout(READ_TIMEOUT)
         .build()
         .map_err(|e| format!("Failed to create HTTP client: {}", e))
-}
-
-fn check_size(bytes: u64, max_bytes: u64) -> Result<(), String> {
-    if bytes > max_bytes {
-        return Err(format!("Model is larger than the {} byte limit", max_bytes));
-    }
-    Ok(())
 }
 
 enum DownloadError {
@@ -292,17 +592,16 @@ impl From<DownloadError> for String {
     }
 }
 
-/// Streams `url` into a temp file in `dir`, hashing as it goes, and fsyncs
-/// it. Rejects bodies over `max_bytes`, empty bodies and anything that does
-/// not start like an ONNX model. The temp file is deleted on any error
-/// (dropped), so nothing partial is left.
-async fn download_to_temp(
+/// Streams `url` into an unlinked temp file in `dir`, hashing as it goes.
+/// Rejects bodies over `max_bytes`, empty bodies and anything that does not
+/// start like an ONNX model.
+async fn download(
     client: &reqwest::Client,
     url: &str,
     dir: &Path,
     max_bytes: u64,
     mut on_progress: impl FnMut(u64, Option<u64>),
-) -> Result<(tempfile::NamedTempFile, String), DownloadError> {
+) -> Result<ToInstall, DownloadError> {
     let fail = DownloadError::Failed;
     let response = client
         .get(url)
@@ -323,8 +622,8 @@ async fn download_to_temp(
         check_size(total, max_bytes).map_err(fail)?;
     }
 
-    let mut tmp = tempfile::NamedTempFile::new_in(dir)
-        .map_err(|e| fail(format!("Failed to create temp file: {}", e)))?;
+    let mut file =
+        tempfile::tempfile_in(dir).map_err(|e| fail(format!("Failed to create temp file: {e}")))?;
     let mut hasher = Sha256::new();
     let mut downloaded: u64 = 0;
     let mut last_emit = Instant::now();
@@ -343,7 +642,7 @@ async fn download_to_temp(
         }
         downloaded += chunk.len() as u64;
         check_size(downloaded, max_bytes).map_err(fail)?;
-        tmp.write_all(&chunk)
+        file.write_all(&chunk)
             .map_err(|e| fail(format!("Failed to write model file: {}", e)))?;
         hasher.update(&chunk);
 
@@ -357,8 +656,11 @@ async fn download_to_temp(
     if !header_checked {
         return Err(fail("Downloaded file is empty".to_string()));
     }
-    sync_temp(&tmp).map_err(fail)?;
-    Ok((tmp, hex_encode(hasher.finalize())))
+    Ok(ToInstall {
+        sha256: hex_encode(hasher.finalize()),
+        len: downloaded,
+        file,
+    })
 }
 
 /// Built-ins come from this app version's own release first, so the pins
@@ -380,10 +682,46 @@ fn require_https(url: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Adds an installed file to the user's (unsaved) model list.
+fn add_custom(
+    pending: &PendingState,
+    name: String,
+    task: ModelTask,
+    architecture: Option<String>,
+    sha256: String,
+) -> Result<Model, String> {
+    let snap = store::snapshot()?;
+    let mut pending = pending.lock();
+    let mut models = current_custom(&pending, &snap)?;
+    if models.len() >= MAX_CUSTOM_MODELS {
+        return Err(format!(
+            "You can have at most {MAX_CUSTOM_MODELS} custom models. Delete one first."
+        ));
+    }
+    let id = unique_id(&name, |id| {
+        known_model(id).is_some() || models.contains_key(id)
+    });
+    let model = CustomModel {
+        name,
+        task,
+        architecture,
+        sha256,
+    };
+    check_custom_model(&id, &model)?;
+    let entry = custom_entry(&id, &model, is_installed(&model.sha256));
+    models.insert(id, model);
+    set_custom(&mut pending, &snap, models);
+    Ok(entry)
+}
+
+/// Downloads a model, installs it for the computer (administrator prompt)
+/// and adds it to the user's model list. The list itself is saved with the
+/// next Save.
 #[tauri::command]
 #[specta::specta]
 pub async fn add_model_from_url(
     app: AppHandle,
+    pending: State<'_, PendingState>,
     name: String,
     task: String,
     architecture: Option<String>,
@@ -393,16 +731,14 @@ pub async fn add_model_from_url(
     let name = validate_name(&name)?;
     require_https(&url)?;
 
-    let dir = models_dir(&app)?;
-    // Progress only: the real id is claimed after the download.
+    // Progress only: the real id is claimed after the install.
     let id = slugify(&name);
-
     let client = http_client()?;
-    let (tmp, sha256) = download_to_temp(
+    let model = download(
         &client,
         &url,
-        &dir,
-        MAX_USER_MODEL_BYTES,
+        &download_dir()?,
+        MAX_MODEL_BYTES,
         |downloaded, total| {
             let _ = app.emit(
                 PROGRESS_EVENT,
@@ -416,110 +752,17 @@ pub async fn add_model_from_url(
     )
     .await?;
 
-    register_user_model(
-        &app,
-        &dir,
-        tmp,
-        &name,
-        task,
-        architecture.as_deref(),
-        &format!("sha256:{sha256}"),
-    )
+    let sha256 = model.sha256.clone();
+    run_blocking(TASK, move || install(vec![model])).await?;
+    add_custom(&pending, name, task, architecture, sha256)
 }
 
-/// Downloads `known` unless it is already installed. Returns whether it
-/// downloaded.
-async fn ensure_builtin(
-    client: &reqwest::Client,
-    dir: &Path,
-    known: &'static db::KnownModel,
-) -> Result<bool, String> {
-    let dest = dir.join(known.filename);
-    let check = dest.clone();
-    let installed = tauri::async_runtime::spawn_blocking(move || {
-        is_installed(&check, known.sha256, known.size)
-    })
-    .await
-    .unwrap_or(false);
-    if installed {
-        return Ok(false);
-    }
-
-    let fail = |e: String| format!("Failed to download {}: {}", known.display_name, e);
-    let mut fetched = None;
-    for url in default_model_urls(env!("CARGO_PKG_VERSION"), known.filename) {
-        match download_to_temp(client, &url, dir, known.size, |_, _| {}).await {
-            Ok(r) => {
-                fetched = Some(r);
-                break;
-            }
-            Err(DownloadError::NotFound) => continue,
-            Err(e) => return Err(fail(e.into())),
-        }
-    }
-    let (tmp, sha256) = fetched.ok_or_else(|| fail(DownloadError::NotFound.into()))?;
-    // On mismatch `tmp` is dropped, which deletes it.
-    verify_sha256(&sha256, known.sha256).map_err(fail)?;
-    install_file(tmp, &dest)?;
-    Ok(true)
-}
-
-/// Downloads any built-in model missing from the user's models directory.
-/// db::open registers them on the next read. Returns the downloaded names;
-/// if any model fails, the others are still tried and all errors returned.
+/// As add_model_from_url, from a .onnx file the user picked. The file is
+/// read where it is; biopass-models hashes what it receives.
 #[tauri::command]
 #[specta::specta]
-pub async fn ensure_default_models(app: AppHandle) -> Result<Vec<String>, String> {
-    let dir = models_dir(&app)?;
-    let sweep_dir = dir.clone();
-    let _ = tauri::async_runtime::spawn_blocking(move || {
-        sweep_stale_temps(&sweep_dir, SystemTime::now())
-    })
-    .await;
-
-    let held_by_user: Vec<&str> = {
-        let conn = db::open(&app)?;
-        let mut held = Vec::new();
-        for known in db::KNOWN_MODELS {
-            if db::is_user_model(&conn, known.slug)? {
-                held.push(known.slug);
-            }
-        }
-        held
-    };
-    let client = http_client()?;
-    let mut downloaded = Vec::new();
-    let mut errors = Vec::new();
-
-    for known in db::KNOWN_MODELS {
-        if held_by_user.contains(&known.slug) {
-            eprintln!(
-                "models: skipping built-in {}: id '{}' belongs to a user model",
-                known.display_name, known.slug
-            );
-            continue;
-        }
-        match ensure_builtin(&client, &dir, known).await {
-            Ok(true) => {
-                downloaded.push(known.display_name.to_string());
-                let _ = app.emit(DEFAULT_MODELS_EVENT, ());
-            }
-            Ok(false) => {}
-            Err(e) => errors.push(e),
-        }
-    }
-
-    if errors.is_empty() {
-        Ok(downloaded)
-    } else {
-        Err(errors.join("; "))
-    }
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn add_model_from_file(
-    app: AppHandle,
+pub async fn add_model_from_file(
+    pending: State<'_, PendingState>,
     name: String,
     task: String,
     architecture: Option<String>,
@@ -528,28 +771,87 @@ pub fn add_model_from_file(
     let task = validate_task(&task, architecture.as_deref())?;
     let name = validate_name(&name)?;
 
-    let src = PathBuf::from(&src_path);
-    validate_onnx_file(&src)?;
+    let sha256 = run_blocking(TASK, move || {
+        let src = Path::new(&src_path);
+        let is_onnx = src
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("onnx"));
+        if !is_onnx {
+            return Err("Selected file must have a .onnx extension".to_string());
+        }
+        let file = File::open(src).map_err(|e| format!("Failed to open model file: {e}"))?;
+        let model = hash_model_file(file, MAX_MODEL_BYTES)?;
+        let sha256 = model.sha256.clone();
+        install(vec![model])?;
+        Ok(sha256)
+    })
+    .await?;
+    add_custom(&pending, name, task, architecture, sha256)
+}
 
-    let dir = models_dir(&app)?;
-    let mut tmp = tempfile::NamedTempFile::new_in(&dir)
-        .map_err(|e| format!("Failed to create temp file: {}", e))?;
-    let mut src_file =
-        File::open(&src).map_err(|e| format!("Failed to open source file: {}", e))?;
-    std::io::copy(&mut src_file, tmp.as_file_mut())
-        .map_err(|e| format!("Failed to copy model file: {}", e))?;
-    sync_temp(&tmp)?;
+/// Downloads `known` and checks it against its pin.
+async fn download_builtin(
+    client: &reqwest::Client,
+    dir: &Path,
+    known: &'static KnownModel,
+) -> Result<ToInstall, String> {
+    let fail = |e: String| format!("Failed to download {}: {}", known.display_name, e);
+    for url in default_model_urls(env!("CARGO_PKG_VERSION"), known.filename) {
+        match download(client, &url, dir, known.size, |_, _| {}).await {
+            Ok(model) => {
+                verify_sha256(&model.sha256, known.sha256).map_err(fail)?;
+                return Ok(model);
+            }
+            Err(DownloadError::NotFound) => continue,
+            Err(e) => return Err(fail(e.into())),
+        }
+    }
+    Err(fail(DownloadError::NotFound.into()))
+}
 
-    let checksum = sha256_file(tmp.path())?;
-    register_user_model(
-        &app,
-        &dir,
-        tmp,
-        &name,
-        task,
-        architecture.as_deref(),
-        &checksum,
-    )
+/// Downloads the built-in models that are not installed and installs them
+/// with one administrator prompt. Returns the installed names; if a
+/// download fails, the others are still installed and the errors returned.
+#[tauri::command]
+#[specta::specta]
+pub async fn install_default_models(app: AppHandle) -> Result<Vec<String>, String> {
+    let dir = download_dir()?;
+    let client = http_client()?;
+    let mut names = Vec::new();
+    let mut models = Vec::new();
+    let mut errors = Vec::new();
+
+    for known in KNOWN_MODELS {
+        if is_installed(known.sha256) {
+            continue;
+        }
+        match download_builtin(&client, &dir, known).await {
+            Ok(model) => {
+                names.push(known.display_name.to_string());
+                models.push(model);
+            }
+            Err(e) => errors.push(e),
+        }
+    }
+
+    if !models.is_empty() {
+        match run_blocking(TASK, move || install(models)).await {
+            Ok(()) => {
+                let _ = app.emit(DEFAULT_MODELS_EVENT, ());
+            }
+            Err(e) => {
+                names.clear();
+                errors.push(e);
+            }
+        }
+    }
+
+    if errors.is_empty() {
+        Ok(names)
+    } else {
+        Err(errors.join("; "))
+    }
 }
 
 /// Delete protection: a model stays referenced while a disabled method (or
@@ -568,46 +870,64 @@ fn is_model_referenced(config: &BiopassConfig, id: &str) -> bool {
         .any(|m| m.as_str() == id)
 }
 
+/// Takes a custom model off the user's list (saved with the next Save). The
+/// file stays in /var/lib/biopass/models: other users may name it.
 #[tauri::command]
 #[specta::specta]
-pub fn delete_model(app: AppHandle, id: String) -> Result<(), String> {
-    let conn = db::open(&app)?;
-    let model = db::get_model(&conn, &id)?.ok_or_else(|| format!("Model '{}' not found", id))?;
-
-    if model.source == ModelSource::Builtin {
+pub fn delete_model(pending: State<'_, PendingState>, id: String) -> Result<(), String> {
+    if known_model(&id).is_some() {
         return Err("Default models cannot be deleted".to_string());
     }
-
-    let config = load_config(app.clone())?;
-    if is_model_referenced(&config, &id) {
+    let snap = store::snapshot()?;
+    let mut pending = pending.lock();
+    let mut models = current_custom(&pending, &snap)?;
+    if models.remove(&id).is_none() {
+        return Err(format!("Model '{}' not found", id));
+    }
+    if is_model_referenced(&snap.config()?, &id) {
         return Err("Model is currently in use and cannot be deleted".to_string());
     }
-
-    let dir = models_dir(&app)?;
-    let path = PathBuf::from(&model.path);
-    if path.starts_with(&dir) {
-        match std::fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(format!("Failed to delete model file: {}", e)),
-        }
-    }
-
-    db::delete_model(&conn, &id)
+    set_custom(&mut pending, &snap, models);
+    Ok(())
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn rename_model(app: AppHandle, id: String, name: String) -> Result<Model, String> {
+pub fn rename_model(
+    pending: State<'_, PendingState>,
+    id: String,
+    name: String,
+) -> Result<Model, String> {
     let name = validate_name(&name)?;
-    let conn = db::open(&app)?;
-    db::update_model_name(&conn, &id, &name)?;
-    db::get_model(&conn, &id)?.ok_or_else(|| format!("Model '{}' not found", id))
+    if known_model(&id).is_some() {
+        return Err("Default models cannot be renamed".to_string());
+    }
+    let snap = store::snapshot()?;
+    let mut pending = pending.lock();
+    let mut models = current_custom(&pending, &snap)?;
+    let model = models
+        .get_mut(&id)
+        .ok_or_else(|| format!("Model '{}' not found", id))?;
+    model.name = name;
+    let entry = custom_entry(&id, model, is_installed(&model.sha256));
+    set_custom(&mut pending, &snap, models);
+    Ok(entry)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const ABC_SHA256: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+    fn custom(name: &str, task: ModelTask, architecture: Option<&str>) -> CustomModel {
+        CustomModel {
+            name: name.to_string(),
+            task,
+            architecture: architecture.map(str::to_string),
+            sha256: ABC_SHA256.to_string(),
+        }
+    }
 
     #[test]
     fn task_and_architecture_are_checked_together() {
@@ -668,6 +988,291 @@ mod tests {
     }
 
     #[test]
+    fn task_json_is_the_yaml_string() {
+        for task in ModelTask::ALL {
+            assert_eq!(
+                serde_json::to_value(task).unwrap(),
+                serde_json::Value::from(task.as_str())
+            );
+        }
+    }
+
+    /// The builtin_models ctest (auth/test/builtin_models) checks
+    /// kBuiltinModels in auth/core/builtin_models.h against this file.
+    #[test]
+    fn builtin_models_yaml_is_up_to_date() {
+        #[derive(Serialize)]
+        struct Pin {
+            id: &'static str,
+            task: ModelTask,
+            architecture: Option<&'static str>,
+            sha256: &'static str,
+        }
+        let pins: Vec<Pin> = KNOWN_MODELS
+            .iter()
+            .map(|k| Pin {
+                id: k.slug,
+                task: k.task,
+                architecture: k.architecture,
+                sha256: k.sha256,
+            })
+            .collect();
+        crate::golden::check(
+            "auth/test/config/builtin_models.yaml",
+            &format!(
+                "# Generated by builtin_models_yaml_is_up_to_date in app/src-tauri/src/models.rs. Do not edit.\n{}",
+                yaml_serde::to_string(&pins).unwrap()
+            ),
+        );
+    }
+
+    #[test]
+    fn builtin_ids_and_pins_are_well_formed() {
+        for known in KNOWN_MODELS {
+            assert!(is_model_id(known.slug), "{}", known.slug);
+            assert!(is_sha256_hex(known.sha256), "{}", known.filename);
+            assert!(
+                validate_task(known.task.as_str(), known.architecture).is_ok(),
+                "{}",
+                known.slug
+            );
+            assert!(validate_name(known.display_name).is_ok());
+        }
+    }
+
+    #[test]
+    fn models_yaml_round_trips() {
+        let mut models = CustomModels::new();
+        models.insert(
+            "my-detector".to_string(),
+            custom("My detector", ModelTask::Detection, None),
+        );
+        models.insert(
+            "spoof-2".to_string(),
+            custom("Spoof: #2", ModelTask::AntiSpoofing, Some("minifasv2")),
+        );
+        let yaml = models_yaml(&models).unwrap();
+        assert!(yaml.starts_with("schema_version: 1\n"), "{yaml}");
+        // No architecture key for tasks that take none.
+        assert_eq!(yaml.matches("architecture").count(), 1, "{yaml}");
+        assert_eq!(parse_models_yaml(&yaml).unwrap(), models);
+
+        let empty = models_yaml(&CustomModels::new()).unwrap();
+        assert!(parse_models_yaml(&empty).unwrap().is_empty());
+        assert!(parse_models_yaml("").unwrap().is_empty());
+        assert!(parse_models_yaml("schema_version: 1\n").unwrap().is_empty());
+        assert!(parse_models_yaml("schema_version: 1\nmodels: ~\n")
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn models_yaml_is_strict() {
+        let entry = |id: &str, body: &str| format!("schema_version: 1\nmodels:\n  {id}: {body}\n");
+        let good = format!("{{name: A, task: detection, sha256: {ABC_SHA256}}}");
+        assert!(parse_models_yaml(&entry("a", &good)).is_ok());
+        for (what, yaml) in [
+            ("not a mapping", "[]".to_string()),
+            ("no schema_version", "models: {}\n".to_string()),
+            ("newer schema", "schema_version: 2\n".to_string()),
+            ("unknown key", "schema_version: 1\nextra: 1\n".to_string()),
+            ("built-in id", entry("yolov8n-face", &good)),
+            ("bad id", entry("My_Model", &good)),
+            (
+                "unknown field",
+                entry(
+                    "a",
+                    &format!("{{name: A, task: detection, sha256: {ABC_SHA256}, path: /x}}"),
+                ),
+            ),
+            (
+                "bad task",
+                entry("a", &format!("{{name: A, task: bogus, sha256: {ABC_SHA256}}}")),
+            ),
+            (
+                "anti-spoofing without architecture",
+                entry(
+                    "a",
+                    &format!("{{name: A, task: anti_spoofing, sha256: {ABC_SHA256}}}"),
+                ),
+            ),
+            (
+                "architecture on detection",
+                entry(
+                    "a",
+                    &format!(
+                        "{{name: A, task: detection, architecture: minifasv2, sha256: {ABC_SHA256}}}"
+                    ),
+                ),
+            ),
+            (
+                "uppercase hash",
+                entry(
+                    "a",
+                    &format!(
+                        "{{name: A, task: detection, sha256: {}}}",
+                        ABC_SHA256.to_uppercase()
+                    ),
+                ),
+            ),
+            ("short hash", entry("a", "{name: A, task: detection, sha256: abc}")),
+            (
+                "empty name",
+                entry("a", &format!("{{name: '', task: detection, sha256: {ABC_SHA256}}}")),
+            ),
+        ] {
+            assert!(parse_models_yaml(&yaml).is_err(), "{what}");
+        }
+    }
+
+    #[test]
+    fn list_is_builtins_then_custom_with_install_state() {
+        let mut models = CustomModels::new();
+        models.insert(
+            "mine".to_string(),
+            custom("Mine", ModelTask::Recognition, None),
+        );
+        let list = all_models(&models, |sha| sha == ABC_SHA256);
+        assert_eq!(list.len(), KNOWN_MODELS.len() + 1);
+        for (model, known) in list.iter().zip(KNOWN_MODELS) {
+            assert_eq!(model.id, known.slug);
+            assert_eq!(model.source, ModelSource::Builtin);
+            assert!(!model.installed);
+        }
+        let mine = list.last().unwrap();
+        assert_eq!(
+            (mine.id.as_str(), mine.source, mine.installed),
+            ("mine", ModelSource::User, true)
+        );
+    }
+
+    #[test]
+    fn installed_means_a_regular_file_named_by_the_hash() {
+        let root = tempfile::tempdir().unwrap();
+        let models = root.path().join("models");
+        std::fs::create_dir(&models).unwrap();
+        assert!(!is_installed_in(root.path(), ABC_SHA256));
+
+        let other = "0".repeat(64);
+        std::fs::write(models.join(format!("{other}.onnx")), b"x").unwrap();
+        std::os::unix::fs::symlink(
+            models.join(format!("{other}.onnx")),
+            models.join(format!("{ABC_SHA256}.onnx")),
+        )
+        .unwrap();
+        assert!(is_installed_in(root.path(), &other));
+        assert!(!is_installed_in(root.path(), ABC_SHA256), "symlink");
+        assert!(!is_installed_in(root.path(), "../x"), "not a hash");
+    }
+
+    #[test]
+    fn ids_are_unique_and_valid() {
+        assert_eq!(unique_id("My Model", |_| false), "my-model");
+        assert_eq!(unique_id("My Model", |id| id == "my-model"), "my-model-2");
+        assert_eq!(
+            unique_id("My Model", |id| id == "my-model" || id == "my-model-2"),
+            "my-model-3"
+        );
+        // A name that slugs to a built-in id does not take it.
+        assert_eq!(
+            unique_id("YOLOv8n Face", |id| known_model(id).is_some()),
+            "yolov8n-face-2"
+        );
+        let long = unique_id(&"a-".repeat(100), |id| !id.ends_with("-12"));
+        assert!(is_model_id(&long), "{long}");
+        assert!(is_model_id(&unique_id("\u{4e2d}\u{6587}", |_| false)));
+    }
+
+    #[test]
+    fn unsaved_list_is_dropped_when_it_equals_the_saved_one() {
+        let root = tempfile::tempdir().unwrap();
+        let snap = store::read_store(root.path(), 1000, "alice");
+        let mut pending = Pending::default();
+        let mut models = CustomModels::new();
+        models.insert(
+            "mine".to_string(),
+            custom("Mine", ModelTask::Detection, None),
+        );
+
+        set_custom(&mut pending, &snap, models.clone());
+        assert_eq!(pending.models.as_ref(), Some(&models));
+        assert_eq!(
+            resolve_sha256(&pending, &snap, "mine").unwrap().as_deref(),
+            Some(ABC_SHA256)
+        );
+        assert_eq!(
+            resolve_sha256(&pending, &snap, "minifas-v2")
+                .unwrap()
+                .as_deref(),
+            Some(known_model("minifas-v2").unwrap().sha256)
+        );
+        assert_eq!(resolve_sha256(&pending, &snap, "other").unwrap(), None);
+
+        set_custom(&mut pending, &snap, CustomModels::new());
+        assert!(pending.models.is_none());
+    }
+
+    fn temp_model(bytes: &[u8]) -> File {
+        let mut file = tempfile::tempfile().unwrap();
+        file.write_all(bytes).unwrap();
+        file
+    }
+
+    #[test]
+    fn model_file_is_hashed_and_checked() {
+        let model = hash_model_file(temp_model(b"\x08abc"), 16).unwrap();
+        assert_eq!(model.len, 4);
+        assert_eq!(model.sha256, hex_encode(Sha256::digest(b"\x08abc")));
+
+        assert!(hash_model_file(temp_model(b""), 16).is_err(), "empty");
+        assert!(hash_model_file(temp_model(b"<html>"), 16).is_err(), "html");
+        assert!(
+            hash_model_file(temp_model(b"\x08abc"), 3).is_err(),
+            "too large"
+        );
+    }
+
+    #[test]
+    fn install_request_frames_each_file() {
+        let mut models = vec![
+            hash_model_file(temp_model(b"\x08\n\0end\n"), 64).unwrap(),
+            hash_model_file(temp_model(b"\x08"), 64).unwrap(),
+        ];
+        let mut out = Vec::new();
+        write_install_request(&mut out, &mut models).unwrap();
+        let expected = [
+            b"BIOPASS-MODELS 1\n".to_vec(),
+            format!("model {} 7\n", models[0].sha256).into_bytes(),
+            b"\x08\n\0end\n".to_vec(),
+            format!("model {} 1\n", models[1].sha256).into_bytes(),
+            b"\x08".to_vec(),
+            b"end\n".to_vec(),
+        ]
+        .concat();
+        assert_eq!(out, expected);
+
+        // A file that shrank since it was hashed is not sent short.
+        models[0].file.set_len(2).unwrap();
+        assert!(write_install_request(&mut Vec::new(), &mut models).is_err());
+    }
+
+    #[test]
+    fn every_known_code_has_its_own_message() {
+        assert_eq!(exit_message(Some(0)), None);
+        let codes = [126, 127, 2, 3, 4, 5, 6, 7, 8];
+        let messages: Vec<String> = codes
+            .iter()
+            .map(|c| exit_message(Some(*c)).unwrap())
+            .collect();
+        for (i, m) in messages.iter().enumerate() {
+            assert!(!m.contains("exit code"), "code {} is unmapped", codes[i]);
+            assert_eq!(messages.iter().filter(|o| *o == m).count(), 1, "{m}");
+        }
+        assert!(exit_message(Some(42)).unwrap().contains("exit code 42"));
+        assert!(exit_message(None).is_some());
+    }
+
+    #[test]
     fn delete_protection_counts_disabled_methods() {
         let mut config = crate::config::BiopassConfig::default();
         config.methods.face.enable = false;
@@ -694,8 +1299,6 @@ mod tests {
         assert!(require_https("https://").is_err());
     }
 
-    const ABC_SHA256: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-
     #[test]
     fn sha256_must_match_pin() {
         assert!(verify_sha256(ABC_SHA256, ABC_SHA256).is_ok());
@@ -705,34 +1308,12 @@ mod tests {
     }
 
     #[test]
-    fn installed_requires_pinned_size_and_hash() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("m.onnx");
-        let installed = |p: &Path| is_installed(p, ABC_SHA256, 3);
-        assert!(!installed(&path), "missing file");
-
-        std::fs::write(&path, b"").unwrap();
-        assert!(!installed(&path), "0-byte file");
-
-        std::fs::write(&path, b"ab").unwrap();
-        assert!(!installed(&path), "partial file");
-
-        std::fs::write(&path, b"abd").unwrap();
-        assert!(!installed(&path), "same size, other content");
-
-        std::fs::write(&path, b"abc").unwrap();
-        assert!(installed(&path));
-
-        assert!(!installed(dir.path()), "directory");
-    }
-
-    #[test]
     fn size_cap_allows_up_to_the_limit() {
         assert!(check_size(0, 3).is_ok());
         assert!(check_size(3, 3).is_ok());
         assert!(check_size(4, 3).is_err());
-        assert!(check_size(MAX_USER_MODEL_BYTES, MAX_USER_MODEL_BYTES).is_ok());
-        assert!(check_size(MAX_USER_MODEL_BYTES + 1, MAX_USER_MODEL_BYTES).is_err());
+        assert!(check_size(MAX_MODEL_BYTES, MAX_MODEL_BYTES).is_ok());
+        assert!(check_size(MAX_MODEL_BYTES + 1, MAX_MODEL_BYTES).is_err());
     }
 
     #[test]
@@ -749,96 +1330,21 @@ mod tests {
         }
     }
 
-    #[test]
-    fn sweep_removes_only_stale_regular_temp_files() {
-        let dir = tempfile::tempdir().unwrap();
-        let outside = tempfile::tempdir().unwrap();
-        let old = SystemTime::now() - STALE_TEMP_AGE - Duration::from_secs(60);
-        let make = |name: &str, mtime: Option<SystemTime>| {
-            let path = dir.path().join(name);
-            let f = File::create(&path).unwrap();
-            if let Some(t) = mtime {
-                f.set_modified(t).unwrap();
-            }
-            path
-        };
-        let stale = make(".tmpAbC123", Some(old));
-        let fresh = make(".tmpXyZ789", None);
-        let model = make("old-model.onnx", Some(old));
-        let target = outside.path().join("target");
-        File::create(&target).unwrap().set_modified(old).unwrap();
-        let link = dir.path().join(".tmpLink00");
-        std::os::unix::fs::symlink(&target, &link).unwrap();
-        std::fs::create_dir(dir.path().join(".tmpDir000")).unwrap();
-
-        sweep_stale_temps(dir.path(), SystemTime::now());
-
-        assert!(!stale.exists(), "stale temp file");
-        assert!(fresh.exists(), "in-progress temp file");
-        assert!(model.exists(), "model file");
-        assert!(link.symlink_metadata().is_ok(), "symlink");
-        assert!(target.exists(), "symlink target");
-        assert!(dir.path().join(".tmpDir000").is_dir(), "directory");
-    }
-
-    #[test]
-    fn install_file_replaces_dest_and_leaves_no_temp() {
-        let dir = tempfile::tempdir().unwrap();
-        let dest = dir.path().join("m.onnx");
-        std::fs::write(&dest, b"").unwrap();
-
-        let mut tmp = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
-        tmp.write_all(b"abc").unwrap();
-        install_file(tmp, &dest).unwrap();
-
-        assert_eq!(std::fs::read(&dest).unwrap(), b"abc");
-        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
-    }
-
-    #[test]
-    fn builtin_pins_are_sha256_hex() {
-        for known in db::KNOWN_MODELS {
-            assert_eq!(known.sha256.len(), 64, "{}", known.filename);
-            assert!(
-                known
-                    .sha256
-                    .chars()
-                    .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c)),
-                "{}",
-                known.filename
-            );
-        }
-    }
-
     /// The release ships auth/face/models/*.onnx; when the real files are
     /// checked out (not LFS pointers), the pins must match them.
     #[test]
     fn builtin_pins_match_repo_models() {
         let repo_models = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../auth/face/models");
-        for known in db::KNOWN_MODELS {
-            let path = repo_models.join(known.filename);
-            let mut head = [0u8; 1];
-            if File::open(&path)
-                .and_then(|mut f| f.read_exact(&mut head))
-                .is_err()
-            {
+        for known in KNOWN_MODELS {
+            let Ok(file) = File::open(repo_models.join(known.filename)) else {
                 continue;
-            }
-            if !looks_like_onnx(&head) {
-                continue; // LFS pointer
-            }
-            assert_eq!(
-                sha256_hex(&path).unwrap(),
-                known.sha256,
-                "{}",
-                known.filename
-            );
-            assert_eq!(
-                std::fs::metadata(&path).unwrap().len(),
-                known.size,
-                "{}",
-                known.filename
-            );
+            };
+            // An LFS pointer does not start like a model.
+            let Ok(model) = hash_model_file(file, MAX_MODEL_BYTES) else {
+                continue;
+            };
+            assert_eq!(model.sha256, known.sha256, "{}", known.filename);
+            assert_eq!(model.len, known.size, "{}", known.filename);
         }
     }
 
@@ -857,11 +1363,13 @@ mod tests {
             validate_name(&"a".repeat(MAX_NAME_LEN + 1)).unwrap_err(),
             "Model name is too long"
         );
-        // The limit is in bytes: 67 three-byte characters are 201 bytes.
+        // The limit is in bytes: 43 three-byte characters are 129 bytes.
         assert_eq!(
-            validate_name(&"\u{20ac}".repeat(67)).unwrap_err(),
+            validate_name(&"\u{20ac}".repeat(43)).unwrap_err(),
             "Model name is too long"
         );
+        assert!(validate_name("a\nb").is_err());
+        assert!(validate_name("a\u{7f}b").is_err());
     }
 
     #[test]
