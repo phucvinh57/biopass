@@ -219,7 +219,7 @@ bool updateSavedPassword(const char* username, const char* password) {
 }  // namespace
 
 PAM_EXTERN int pam_sm_authenticate(pam_handle_t* pamh, int flags, int argc, const char** argv) {
-  // Status messages ("looking for your face", "camera appears covered", ...)
+  // Status messages ("Looking for you...", "Couldn't recognize you", ...)
   // are suppressed by PAM_SILENT or the "quiet" module option.
   bool quiet = (flags & PAM_SILENT) != 0;
   // "authtok": after a match, hand the password saved in the app to the
