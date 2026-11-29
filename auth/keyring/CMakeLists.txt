@@ -1,3 +1,5 @@
+pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0)
+
 # Sealed login password for keyring unlock (docs/Keyring.md). Linked only by
 # biopass-helper and biopass-keyring: libbiopass_pam.so (loaded into gdm, sudo,
 # ...) and the Tauri app never pull in tpm2-tss or libcrypt.
@@ -6,6 +8,7 @@ add_library(biopass_keyring STATIC
     sealed_store.cc
     shadow_check.cc
     tpm_seal.cc
+    user_session.cc
 )
 
 set_target_properties(biopass_keyring PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -18,6 +21,7 @@ target_link_libraries(biopass_keyring PUBLIC
     biopass_core
     PkgConfig::TSS2
     PkgConfig::LIBCRYPT
+    PkgConfig::GIO
 )
 
 # Run as root through pkexec (com.ticklab.biopass.policy). Shipped as
