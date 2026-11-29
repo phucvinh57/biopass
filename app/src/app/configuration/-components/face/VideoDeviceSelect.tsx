@@ -61,7 +61,7 @@ export function VideoDeviceSelect({
           placeholder={placeholder ?? offLabel}
         >
           {selected && (
-            <span className="truncate" title={selected.path}>
+            <span className="min-w-0 truncate" title={selected.path}>
               {selected.label} — {selected.node}
             </span>
           )}
