@@ -89,6 +89,7 @@ class FaceAuth : public IAuthMethod {
   bool scan_announced_ = false;
   uint32_t frames_captured_ = 0;
   uint32_t covered_frames_ = 0;
+  bool face_detected_ = false;
   std::atomic<bool>* cancel_signal_ = nullptr;
 };
 

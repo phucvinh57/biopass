@@ -422,7 +422,7 @@ AuthResult FingerprintAuth::authenticate(const std::string& username, const Auth
   // Announce once per session, only once the reader is actually listening.
   if (!scan_announced_) {
     scan_announced_ = true;
-    reportInfo("Biopass: place your finger on the fingerprint reader");
+    reportInfo("Touch the fingerprint sensor");
   }
 
   cancel_poll_source_id = g_timeout_add(50, on_cancel_timeout, &ctx);

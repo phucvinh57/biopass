@@ -377,7 +377,14 @@ biopass::HelperExit authenticate(const std::string& username, const std::string&
     return HelperExit::Ignore;
   }
 
-  return biopass::toHelperExit(manager.authenticate(pUsername));
+  const biopass::AuthOutcome outcome = manager.authenticate(pUsername);
+  // Windows Hello-style closing line; Ignore (nothing ran) stays silent.
+  if (outcome == biopass::AuthOutcome::Success) {
+    biopass::reportInfo("Hello, " + username + "!");
+  } else if (outcome == biopass::AuthOutcome::Failure) {
+    biopass::reportError("Couldn't recognize you");
+  }
+  return biopass::toHelperExit(outcome);
 }
 
 int main(int argc, char** argv) {

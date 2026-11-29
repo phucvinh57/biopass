@@ -57,7 +57,7 @@ Arch uses neither `pam-auth-update` nor `authselect` by default; configure PAM m
 
 | Option | Effect |
 | :--- | :--- |
-| `quiet` | No status messages ("looking for your face", ...). |
+| `quiet` | No status messages ("Looking for you...", ...). |
 | `authtok` | After a face or fingerprint match on a login screen, set `PAM_AUTHTOK` to the password saved in the app, so the keyring unlocks. See [Keyring.md](Keyring.md). The Debian/Ubuntu profile sets it. |
 
 Before adding `authtok` to a manual setup:
