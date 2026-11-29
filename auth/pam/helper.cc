@@ -244,7 +244,8 @@ bool releaseKeyringPassword(const std::string& username, const std::string& serv
 }  // namespace
 
 // Streams JPEG frames over stdout, reads commands on stdin:
-//   FRAME          -> OK <byte_count>\n<bytes> | ERR <msg>\n
+//   FRAME          -> OK <byte_count> <w> <h> <n> [<x1> <y1> <x2> <y2>]*n\n<bytes>
+//                     | ERR <msg>\n  (n face boxes, largest first; 0 without a model)
 //   CAPTURE        -> detect + crop the face, as a JPEG:
 //                     OK <byte_count>\n<bytes> | NO_FACE\n | ERR <msg>\n
 //   QUIT           -> exit
@@ -306,7 +307,18 @@ int previewSession(const std::string& cameraPath, const std::string& modelSha256
         std::cout << "ERR jpeg encode failed\n" << std::flush;
         continue;
       }
-      std::cout << "OK " << jpegBuf.size() << "\n";
+      // Face boxes ride on the header, largest first (the one CAPTURE takes).
+      std::vector<Detection> faces;
+      if (faceDetector) {
+        faces = faceDetector->inference(img);
+      }
+      std::cout << "OK " << jpegBuf.size() << " " << img.width << " " << img.height << " "
+                << faces.size();
+      for (const auto& face : faces) {
+        std::cout << " " << face.box.x1 << " " << face.box.y1 << " " << face.box.x2 << " "
+                  << face.box.y2;
+      }
+      std::cout << "\n";
       std::cout.write(reinterpret_cast<const char*>(jpegBuf.data()),
                       static_cast<std::streamsize>(jpegBuf.size()));
       std::cout.flush();

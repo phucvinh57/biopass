@@ -14,6 +14,100 @@ interface Props {
   videoDevices: VideoDeviceInfo[];
 }
 
+/** Payload of the backend's `face-preview-frame` event. */
+interface PreviewFrame {
+  /** Base64 JPEG. */
+  jpeg: string;
+  width: number;
+  height: number;
+  /** `[x1, y1, x2, y2]` in frame pixels, largest first. */
+  faces: [number, number, number, number][];
+}
+
+type FrameFaces = Omit<PreviewFrame, "jpeg">;
+
+/** Calls `onFrame` for each preview frame while mounted. */
+function usePreviewFrames(onFrame: (frame: PreviewFrame) => void) {
+  const callback = useRef(onFrame);
+  callback.current = onFrame;
+
+  useEffect(() => {
+    let unlisten: UnlistenFn | undefined;
+    let cancelled = false;
+
+    listen<PreviewFrame>("face-preview-frame", (event) =>
+      callback.current(event.payload),
+    ).then((u) => {
+      if (cancelled) {
+        u();
+      } else {
+        unlisten = u;
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      unlisten?.();
+    };
+  }, []);
+}
+
+/**
+ * Shows each preview frame: the JPEG goes straight into `target` and the face
+ * boxes are drawn over it, so only this overlay re-renders per frame. `slice`
+ * scales the boxes the same way `object-cover` scales the image under them.
+ * The first (largest) box is the face Capture takes.
+ */
+function PreviewOverlay({
+  target,
+}: {
+  target: React.RefObject<HTMLImageElement | null>;
+}) {
+  const [frame, setFrame] = useState<FrameFaces | null>(null);
+  usePreviewFrames(({ jpeg, width, height, faces }) => {
+    if (target.current) {
+      target.current.src = `data:image/jpeg;base64,${jpeg}`;
+    }
+    // Skip the re-render while nothing changes, e.g. no face in view.
+    setFrame((prev) =>
+      prev &&
+      prev.width === width &&
+      prev.height === height &&
+      JSON.stringify(prev.faces) === JSON.stringify(faces)
+        ? prev
+        : { width, height, faces },
+    );
+  });
+
+  if (!frame) return null;
+  const { width, height, faces } = frame;
+  if (width === 0 || height === 0 || faces.length === 0) return null;
+  return (
+    <svg
+      className="absolute inset-0 w-full h-full pointer-events-none"
+      viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio="xMidYMid slice"
+      aria-hidden="true"
+    >
+      {faces.map(([x1, y1, x2, y2], i) => (
+        <rect
+          // Ordered largest first, and the style depends on the position.
+          key={i}
+          x={x1}
+          y={y1}
+          width={x2 - x1}
+          height={y2 - y1}
+          rx={8}
+          fill="none"
+          strokeWidth={3}
+          vectorEffect="non-scaling-stroke"
+          className={i === 0 ? "stroke-emerald-400" : "stroke-white/60"}
+        />
+      ))}
+    </svg>
+  );
+}
+
 /** A face image, loaded from the store or from memory (not yet saved). */
 function FaceThumbnail({ name }: { name: string }) {
   const [src, setSrc] = useState<string | null>(null);
@@ -66,30 +160,6 @@ export function FaceCapture({ videoDevices }: Props) {
     remove: deleteFace,
   } = useFaceImages();
 
-  useEffect(() => {
-    if (!capturing) return;
-
-    let unlisten: UnlistenFn | undefined;
-    let cancelled = false;
-
-    listen<string>("face-preview-frame", (event) => {
-      if (previewRef.current) {
-        previewRef.current.src = `data:image/jpeg;base64,${event.payload}`;
-      }
-    }).then((u) => {
-      if (cancelled) {
-        u();
-      } else {
-        unlisten = u;
-      }
-    });
-
-    return () => {
-      cancelled = true;
-      unlisten?.();
-    };
-  }, [capturing]);
-
   return (
     <div className="p-4 rounded-lg bg-muted/50 border border-border/50">
       <h4 className="font-medium mb-3 flex items-center gap-2">
@@ -104,6 +174,10 @@ export function FaceCapture({ videoDevices }: Props) {
             alt="Camera preview"
             className={`w-full h-full object-cover ${capturing ? "" : "hidden"}`}
           />
+          {/* Remounted per camera so a switch drops the old boxes. */}
+          {capturing && (
+            <PreviewOverlay key={camera ?? ""} target={previewRef} />
+          )}
           {!capturing && (
             <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
               <Camera className="w-12 h-12 opacity-50" />
