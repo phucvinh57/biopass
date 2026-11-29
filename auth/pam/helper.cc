@@ -42,6 +42,7 @@
 #include "user_data.h"
 #include "user_log.h"
 #include "user_paths.h"
+#include "user_session.h"
 
 using biopass::Detection;
 using biopass::FaceDetection;
@@ -141,6 +142,9 @@ std::shared_ptr<UnsealJob> unsealWithDeadline(const biopass::SealedBlob& blob,
   return job;
 }
 
+// Past this, unlock the keyring as usual.
+constexpr std::chrono::milliseconds kSessionQueryTimeout{500};
+
 // After a biometric match on a login screen: unseals the password the user
 // saved in the app and writes it to `fd`, from where pam.cc sets PAM_AUTHTOK
 // so pam_gnome_keyring / pam_kwallet unlock the keyring (docs/Keyring.md).
@@ -171,6 +175,11 @@ bool releaseKeyringPassword(const std::string& username, const std::string& serv
   const std::optional<biopass::SealedBlob> blob = biopass::parseSealed(data.data(), data.size());
   if (!blob || blob->uid != user->uid) {
     spdlog::warn("Biopass: saved keyring password is malformed");
+    return true;
+  }
+  // Lock screen: the keyring is already unlocked, so skip the slow TPM work.
+  if (biopass::hasGraphicalSession(user->uid, kSessionQueryTimeout)) {
+    spdlog::info("Biopass: user already has a desktop session, keyring left as is");
     return true;
   }
 
