@@ -21,8 +21,8 @@ This dialog is handled by [Polkit](https://github.com/polkit-org/polkit). Its st
     DeviceAllow=char-drm rw
     DeviceAllow=/dev/uinput rw
 
-    # To write logs to `~/.local/share/com.ticklab.biopass/logs/`
-    ProtectHome=no
+    # Only for Debug Mode: lets the helper write its log
+    ReadWritePaths=-/var/log/biopass
     ```
 3. Reload systemd and restart polkit
     ```bash
@@ -32,3 +32,15 @@ This dialog is handled by [Polkit](https://github.com/polkit-org/polkit). Its st
 4. In Biopass's UI, remove `pkexec` and `polkit-1` from the ignored services list. ![Ignore services](images/ignore-services.png)
 5. Run `pkexec id`. If the override works, the camera opens and the polkit password window does not appear.
 
+
+## What Biopass itself asks polkit for
+
+The app changes root-owned data ([Data.md](Data.md)) through `pkexec`, with three actions (`/usr/share/polkit-1/actions/com.ticklab.biopass.policy`):
+
+| Action | Tool | Asks for |
+| --- | --- | --- |
+| `com.ticklab.biopass.store` | `biopass-store`: your settings and faces | your own password, every time |
+| `com.ticklab.biopass.models` | `biopass-models`: AI models shared by all users | an administrator's password |
+| `com.ticklab.biopass.keyring` | `biopass-keyring`: saved login password | your own password, every time |
+
+Keep `pkexec` and `polkit-1` in the ignored services list unless you need Biopass there: with them removed, a face match answers these prompts too, so whoever can show your face to the camera can change your Biopass settings.

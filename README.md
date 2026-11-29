@@ -52,7 +52,10 @@ That is why I adopt AI to help maintain this project. If you do not want to use 
 - Debian and RPM packages: https://github.com/phucvinh57/biopass/releases
 - AUR: https://aur.archlinux.org/packages/biopass-bin
 
+**Upgrading from 1.x:** 2.0.0 keeps settings, faces and models in `/var/lib/biopass` instead of your home folder. Biopass login (face and fingerprint) is off after the upgrade until you run `sudo biopass-migrate` (or set Biopass up again). See [docs/Data.md](docs/Data.md#upgrading-from-1x).
+
 Setup guides:
+- Where your data is, and the 1.x migration: [docs/Data.md](docs/Data.md)
 - PAM (system sign-in, `pam-auth-update` on Debian/Ubuntu): [docs/PAM.md](docs/PAM.md)
 - Polkit (interactive authentication): [docs/Polkit.md](docs/Polkit.md)
 - IR camera: [docs/IR camera.md](docs/IR%20camera.md)

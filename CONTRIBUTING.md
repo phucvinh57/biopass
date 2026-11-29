@@ -149,7 +149,7 @@ sequenceDiagram
     ReactUI->>TauriBackend: Update Config/Register Biometrics
     TauriBackend->>Sensors: Capture Biometrics
     Sensors-->>TauriBackend: Return Reference Data
-    TauriBackend-->>ReactUI: Save to ~/.../config.yaml
+    TauriBackend-->>ReactUI: Save through pkexec biopass-store (/var/lib/biopass)
     end
 ```
 
@@ -162,13 +162,16 @@ biopass/
 │   └── src-tauri/        # Rust backend; tauri.conf.json bundle config
 │
 ├── auth/                 # The C++ Backend Authentication Module
-│   ├── core/             # Shared classes (logging, config parsing)
+│   ├── core/             # Shared classes (config parsing, the root-owned data store)
 │   ├── face/             # Face auth (detection, recognition, anti-spoofing)
 │   ├── fingerprint/      # Fingerprint auth
+│   ├── keyring/          # biopass-keyring (pkexec): TPM-sealed login password
+│   ├── models/           # biopass-models (pkexec): installs AI models
+│   ├── store/            # biopass-store (pkexec): saves settings and faces
 │   ├── pam/              # libbiopass_pam.so and biopass-helper
 │   └── CMakeLists.txt
 │
-├── docs/                 # PAM, Polkit, IR camera, keyring guides
+├── docs/                 # Data layout, PAM, Polkit, IR camera, keyring guides
 └── Makefile              # Root build (CMake + Tauri)
 ```
 
@@ -178,10 +181,17 @@ biopass/
 
 - `app/src/bindings.ts`: TypeScript types, typed commands and `CONFIG_LIMITS` (specta, tauri-specta). Don't edit it by hand.
 - `auth/test/config/defaults.yaml` and `limits.yaml`: the `config_golden` ctest checks the helper reads the same defaults and ranges (`auth/core/auth_config.h`). The C++ structs are still hand-written; change both sides.
+- `auth/test/config/builtin_models.yaml`: the built-in models and their SHA-256 pins (`KNOWN_MODELS` in `app/src-tauri/src/models.rs`). The `builtin_models` ctest checks `auth/core/builtin_models.h` against it.
+
+### Where data lives
+
+All user data is in the root-owned store `/var/lib/biopass` ([docs/Data.md](docs/Data.md)); nothing is read from the home folder. The helper reads it as root after checking that every path component is root-owned and not group/other-writable (`auth/core/secure_dir.h`). The app reads it directly (a per-user ACL entry lets the account read its own files) and changes it only through `pkexec biopass-store` / `pkexec biopass-models`, sending the request on stdin (`auth/core/store_request.h`). The app has no SQLite database any more.
+
+The app runs the installed tools (`/usr/libexec/biopass/`), so saving from `bun run tauri dev` needs the package installed (or the two tools copied there) and the polkit policy in place. Do this in a VM.
 
 ## 4. Development Warnings and Debugging
 
-When changing C++ auth logic, enable **Debug Mode** in the app (or the `debug` flag in `~/.config/com.ticklab.biopass/config.yaml`). It prints detailed logs and saves failed or spoof-flagged face captures as `.bmp` to `~/.local/share/com.ticklab.biopass/debugs/`.
+When changing C++ auth logic, enable **Debug Mode** in the app (the `debug` flag in `/var/lib/biopass/users/<uid>/config.yaml`). It writes detailed logs to `/var/log/biopass/<uid>/` and saves failed or spoof-flagged face captures as `.jpg` to `/var/log/biopass/<uid>/debugs/`.
 
 ### ⚠️ System Lockout Warnings
 

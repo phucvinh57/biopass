@@ -25,7 +25,7 @@ In your system flake:
 }
 ```
 
-Rebuild, then open **Biopass** to enroll your face or fingerprint. Keep a root shell open the first time you test `sudo`.
+Rebuild, then open **Biopass**, press **Install models** and enroll your face or fingerprint. Coming from 1.x, run `sudo biopass-migrate` first ([Data.md](Data.md#upgrading-from-1x)). Keep a root shell open the first time you test `sudo`.
 
 ## What the module does
 
@@ -33,6 +33,7 @@ Rebuild, then open **Biopass** to enroll your face or fingerprint. Keep a root s
 - Adds `auth sufficient libbiopass_pam.so` before the password rules of each listed service, and turns off `pam_fprintd` there (Biopass reads fingerprints itself). A failed or cancelled match falls through to the password.
 - Refuses a service that also uses Google Authenticator or Duo: a Biopass match would skip that second factor.
 - Links `/usr/bin/biopass-helper`, `/usr/libexec/biopass`, `/usr/lib/biopass`, `/usr/share/biopass` and `/usr/bin/pkexec` into place: Biopass runs them by these absolute paths.
+- Creates `/var/lib/biopass` (settings, faces, models; [Data.md](Data.md)) and `/var/log/biopass`. They are state, not part of the Nix store: models are installed from the app, not by the rebuild.
 
 ## Limitations
 

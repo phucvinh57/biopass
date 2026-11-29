@@ -81,8 +81,8 @@ body:
       label: Logs
       description: |
         Turn on Debug Mode in the app, reproduce, then paste today's log from
-        `~/.local/share/com.ticklab.biopass/logs/`. For PAM issues also add `journalctl -b | grep -i biopass`.
-        Failed face captures are saved in `~/.local/share/com.ticklab.biopass/debugs/` (attach only if you are fine sharing them).
+        `/var/log/biopass/<your uid>/` (`id -u` prints it). For PAM issues also add `journalctl -b | grep -i biopass`.
+        Failed face captures are saved in `/var/log/biopass/<your uid>/debugs/` (attach only if you are fine sharing them).
       render: text
     validations:
       required: true
