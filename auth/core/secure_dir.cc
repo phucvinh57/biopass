@@ -55,7 +55,10 @@ bool makeReadableBy(int fd, uid_t owner, uid_t reader, bool is_dir) {
     std::memcpy(acl + at, &le, sizeof(le));
     at += sizeof(le);
   }
-  return fchown(fd, owner, static_cast<gid_t>(-1)) == 0 && fchmod(fd, is_dir ? 0700 : 0600) == 0 &&
+  // Group root when the owner is: the creating process's group may be the
+  // user's (a display manager runs PAM with it).
+  const gid_t group = owner == 0 ? 0 : static_cast<gid_t>(-1);
+  return fchown(fd, owner, group) == 0 && fchmod(fd, is_dir ? 0700 : 0600) == 0 &&
          fsetxattr(fd, "system.posix_acl_access", acl, sizeof(acl), 0) == 0;
 }
 
@@ -67,9 +70,13 @@ int openDirAt(int parent, const std::string& name, bool create, mode_t mode, uid
       return -1;
     }
     fd = openat(parent, name.c_str(), kFlags);
-    // mkdir applies the umask; set the intended mode on what we created.
+    // mkdir applies the umask and the caller's group (under a display
+    // manager, the user's); set the intended mode and group.
     if (fd >= 0 && isSafeDir(fd, owner)) {
       fchmod(fd, mode);
+      if (owner == 0) {
+        fchown(fd, static_cast<uid_t>(-1), 0);
+      }
     }
   }
   if (fd < 0) {
