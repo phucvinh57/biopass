@@ -59,7 +59,9 @@ done
 
 [ "$(id -u)" = 0 ] || die "run it with sudo"
 [ -n "$user" ] || die "name the account with --user NAME"
-[ -x "$STORE_TOOL" ] && [ -x "$MODELS_TOOL" ] || die "Biopass 2.x is not installed"
+if [ ! -x "$STORE_TOOL" ] || [ ! -x "$MODELS_TOOL" ]; then
+    die "Biopass 2.x is not installed"
+fi
 
 entry=$(getent passwd -- "$user") || die "unknown account: $user"
 uid=$(printf '%s\n' "$entry" | cut -d: -f3)
