@@ -181,9 +181,12 @@ void FaceAuth::finishSessionFeedback() {
   const bool cancelled = cancel_signal_ && cancel_signal_->load();
   if (!cancelled && frames_captured_ > 0 && covered_frames_ == frames_captured_) {
     spdlog::warn("FaceAuth: All {} frames were dark, camera appears covered", frames_captured_);
-    reportError("Biopass: camera appears covered or the shutter is closed");
+    reportError("Couldn't see you. Make sure the camera isn't covered.");
+  } else if (!cancelled && frames_captured_ > 0 && !face_detected_) {
+    reportInfo("Make sure your face is centered, lit, and facing the camera");
   }
   scan_announced_ = false;
+  face_detected_ = false;
   frames_captured_ = 0;
   covered_frames_ = 0;
   cancel_signal_ = nullptr;
@@ -252,7 +255,7 @@ AuthResult FaceAuth::attempt(const std::string& username, const AuthConfig& conf
   // (camera open, faces enrolled, models loaded).
   if (!scan_announced_) {
     scan_announced_ = true;
-    reportInfo("Biopass: looking for your face...");
+    reportInfo("Looking for you...");
   }
 
   ImageRGB loginFace = camera_session_->capture();
@@ -276,6 +279,7 @@ AuthResult FaceAuth::attempt(const std::string& username, const AuthConfig& conf
     return AuthResult::Retry;
   }
 
+  face_detected_ = true;
   ImageRGB face = detectedImages[0].image;
 
   // The capture may have run past a sibling's success or the time budget;
