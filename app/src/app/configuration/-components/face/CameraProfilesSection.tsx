@@ -60,68 +60,71 @@ export function CameraProfilesSection({ videoDevices }: Props) {
         const cameraError = profilesError?.[index]?.camera?.message;
         const irError = profilesError?.[index]?.ir_camera?.message;
         return (
-          <div key={field.id} className="space-y-2">
+          <div key={field.id} className="@container space-y-2">
             <div className="flex items-end gap-2">
-              <div className="grid min-w-0 flex-1 gap-1">
-                <Label
-                  htmlFor={`profile-camera-${index}`}
-                  className="text-xs text-muted-foreground"
-                >
-                  {index + 1}. Camera
-                </Label>
-                <VideoDeviceSelect
-                  id={`profile-camera-${index}`}
-                  value={profile?.camera}
-                  onChange={(value) =>
-                    setValue(
-                      `methods.face.camera_profiles.${index}.camera`,
-                      value,
-                      OPTIONS,
-                    )
-                  }
-                  videoDevices={videoDevices}
-                  unavailableLabel="Camera not connected"
-                  placeholder="Select camera"
-                />
-                {cameraError && (
-                  <p className="text-xs text-destructive">{cameraError}</p>
-                )}
-              </div>
-              <div className="grid min-w-0 flex-1 gap-1">
-                <Label
-                  htmlFor={`profile-ir-${index}`}
-                  className="text-xs text-muted-foreground"
-                >
-                  IR Camera
-                </Label>
-                <VideoDeviceSelect
-                  id={`profile-ir-${index}`}
-                  value={profile?.ir_camera}
-                  onChange={(value) => {
-                    if (!value) {
-                      setConfirmNoIr(index);
-                      return;
+              {/* Side by side when wide, one select per line when tight. */}
+              <div className="flex min-w-0 flex-1 flex-col gap-2 @xl:flex-row">
+                <div className="grid min-w-0 flex-1 grid-cols-1 gap-1">
+                  <Label
+                    htmlFor={`profile-camera-${index}`}
+                    className="text-xs text-muted-foreground"
+                  >
+                    {index + 1}. Camera
+                  </Label>
+                  <VideoDeviceSelect
+                    id={`profile-camera-${index}`}
+                    value={profile?.camera}
+                    onChange={(value) =>
+                      setValue(
+                        `methods.face.camera_profiles.${index}.camera`,
+                        value,
+                        OPTIONS,
+                      )
                     }
-                    setValue(
-                      `methods.face.camera_profiles.${index}.ir_camera`,
-                      value,
-                      OPTIONS,
-                    );
-                    setValue(
-                      `methods.face.camera_profiles.${index}.allow_without_ir`,
-                      false,
-                      OPTIONS,
-                    );
-                  }}
-                  videoDevices={videoDevices}
-                  offLabel="None"
-                  unavailableLabel="IR camera not connected"
-                  placeholder="Select IR camera"
-                  unset={!profile?.allow_without_ir}
-                />
-                {irError && (
-                  <p className="text-xs text-destructive">{irError}</p>
-                )}
+                    videoDevices={videoDevices}
+                    unavailableLabel="Camera not connected"
+                    placeholder="Select camera"
+                  />
+                  {cameraError && (
+                    <p className="text-xs text-destructive">{cameraError}</p>
+                  )}
+                </div>
+                <div className="grid min-w-0 flex-1 grid-cols-1 gap-1">
+                  <Label
+                    htmlFor={`profile-ir-${index}`}
+                    className="text-xs text-muted-foreground"
+                  >
+                    IR Camera
+                  </Label>
+                  <VideoDeviceSelect
+                    id={`profile-ir-${index}`}
+                    value={profile?.ir_camera}
+                    onChange={(value) => {
+                      if (!value) {
+                        setConfirmNoIr(index);
+                        return;
+                      }
+                      setValue(
+                        `methods.face.camera_profiles.${index}.ir_camera`,
+                        value,
+                        OPTIONS,
+                      );
+                      setValue(
+                        `methods.face.camera_profiles.${index}.allow_without_ir`,
+                        false,
+                        OPTIONS,
+                      );
+                    }}
+                    videoDevices={videoDevices}
+                    offLabel="None"
+                    unavailableLabel="IR camera not connected"
+                    placeholder="Select IR camera"
+                    unset={!profile?.allow_without_ir}
+                  />
+                  {irError && (
+                    <p className="text-xs text-destructive">{irError}</p>
+                  )}
+                </div>
               </div>
               <Button
                 type="button"
