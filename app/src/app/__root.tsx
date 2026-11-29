@@ -16,7 +16,6 @@ import {
   User,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
 import logo from "@/assets/logo.svg";
 import { cmd } from "@/commands";
 import { Button } from "@/components/ui/button";
@@ -27,6 +26,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { type Appearance, useThemeSync } from "@/hooks/useThemeSync";
+import { StoreNotices } from "./-components/StoreNotices";
 
 interface NavLinkProps {
   to: "/configuration" | "/models";
@@ -121,18 +121,6 @@ function App() {
     loadVersion();
   }, []);
 
-  useEffect(() => {
-    cmd.models
-      .ensureDefaults()
-      .then((downloaded) => {
-        if (downloaded.length > 0)
-          toast.success("Downloaded default AI models");
-      })
-      .catch((err) =>
-        toast.error(`${err}. Check your network and restart Biopass.`),
-      );
-  }, []);
-
   return (
     <div className="min-h-screen bg-background text-foreground">
       <nav className="sticky top-0 z-50 backdrop-blur-lg bg-background/80 border-b border-border">
@@ -176,6 +164,7 @@ function App() {
       </nav>
 
       <main className="max-w-6xl mx-auto">
+        <StoreNotices />
         <Outlet />
       </main>
     </div>

@@ -36,8 +36,6 @@ std::optional<UserPaths> resolveUser(const std::string& username) {
   paths.uid = pw.pw_uid;
   paths.gid = pw.pw_gid;
   paths.home = pw.pw_dir;
-  paths.config_dir = paths.home + "/.config/com.ticklab.biopass";
-  paths.data_dir = paths.home + "/.local/share/com.ticklab.biopass";
   return paths;
 }
 

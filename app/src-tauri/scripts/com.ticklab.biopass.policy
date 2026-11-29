@@ -3,9 +3,15 @@
  "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <!--
-  Lets the Biopass app save or forget the user's own login password for
-  keyring unlock (docs/Keyring.md). The user authenticates as themselves;
-  biopass-keyring only acts on the uid that ran pkexec (PKEXEC_UID).
+  What the Biopass app does as root, through pkexec (docs/Polkit.md).
+
+  keyring, store: the user authenticates as themselves, and the tool only
+  acts on the uid that ran pkexec (PKEXEC_UID). No "_keep": every save asks.
+  allow_inactive is "no", so a remote (SSH) session cannot save; an
+  administrator runs biopass-store with sudo and names the account there.
+
+  models: the files in /var/lib/biopass/models are shared by every user of
+  the computer, so installing one takes an administrator.
 -->
 <policyconfig>
   <vendor>Biopass</vendor>
@@ -20,5 +26,27 @@
       <allow_active>auth_self</allow_active>
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/biopass/biopass-keyring</annotate>
+  </action>
+
+  <action id="com.ticklab.biopass.store">
+    <description>Save your Biopass settings and faces</description>
+    <message>Authentication is required to change your Biopass settings and enrolled faces</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_self</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/biopass/biopass-store</annotate>
+  </action>
+
+  <action id="com.ticklab.biopass.models">
+    <description>Install AI models for Biopass</description>
+    <message>Authentication is required to install an AI model that face login on this computer will run</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/libexec/biopass/biopass-models</annotate>
   </action>
 </policyconfig>

@@ -1,11 +1,5 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use std::fs;
-use std::io::Write;
-use std::path::Path;
-use tauri::AppHandle;
-
-use crate::paths::{ensure_private_dir, get_config_dir, get_config_path};
 
 /// Bump on incompatible config.yaml changes. Keep in sync with
 /// CURRENT_SCHEMA_VERSION in auth/core/auth_config.h.
@@ -17,7 +11,6 @@ pub struct BiopassConfig {
     pub schema_version: u32,
     pub strategy: StrategyConfig,
     pub methods: MethodsConfig,
-    pub appearance: String,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Type)]
@@ -177,13 +170,12 @@ fn get_default_config() -> BiopassConfig {
                 timeout: 5000,
             },
         },
-        appearance: "system".to_string(),
     }
 }
 
 // Missing fields take these defaults (#[serde(default)] on each struct), so a
 // config that lacks a field keeps the rest of the user's values. Unknown
-// fields are ignored on load and dropped by save_config.
+// fields are ignored on load and dropped on save.
 impl Default for BiopassConfig {
     fn default() -> Self {
         get_default_config()
@@ -282,9 +274,9 @@ fn clamp_limits(methods: &mut MethodsConfig) {
 /// - schema_version newer than ours: error, so an older app can't downgrade
 ///   a config written by a newer helper.
 /// - schema_version older than ours or missing (pre-v2): defaults. The helper
-///   ignores such a config ("only the app migrates"), and the v2 migration
-///   drops the old settings. Nothing is written until the user saves.
-fn parse_config(content: &str) -> Result<BiopassConfig, String> {
+///   ignores such a config, and the v2 migration drops the old settings.
+///   Nothing is written until the user saves.
+pub(crate) fn parse_config(content: &str) -> Result<BiopassConfig, String> {
     let value: yaml_serde::Value = yaml_serde::from_str(content)
         .map_err(|e| format!("config.yaml is not valid YAML: {}", e))?;
     if value.is_null() {
@@ -312,13 +304,7 @@ fn parse_config(content: &str) -> Result<BiopassConfig, String> {
             "Warning: config.yaml schema_version {} is older than {}; using defaults",
             schema_version, current
         );
-        let mut config = get_default_config();
-        // Kept so a theme saved by set_appearance before any config exists
-        // still applies.
-        if let Some(appearance) = value.get("appearance").and_then(|v| v.as_str()) {
-            config.appearance = appearance.to_string();
-        }
-        return Ok(config);
+        return Ok(get_default_config());
     }
 
     let mut config: BiopassConfig = yaml_serde::from_value(value)
@@ -327,112 +313,52 @@ fn parse_config(content: &str) -> Result<BiopassConfig, String> {
     Ok(config)
 }
 
-#[tauri::command]
-#[specta::specta]
-pub fn load_config(app: AppHandle) -> Result<BiopassConfig, String> {
-    read_config_file(&get_config_path(&app)?)
+/// config.yaml as the store keeps it (see store::save_store).
+pub(crate) fn to_yaml(config: &BiopassConfig) -> Result<String, String> {
+    yaml_serde::to_string(config).map_err(|e| format!("Failed to serialize config: {}", e))
 }
 
-/// Errors name the file, so the user knows what to fix.
-fn read_config_file(path: &Path) -> Result<BiopassConfig, String> {
-    if !path.exists() {
-        return Ok(get_default_config());
+/// Settings that make face login easier to fool than the defaults. A config
+/// imported from Biopass 1.x keeps its values, so the app points them out
+/// (as `biopass-store import` does).
+pub(crate) fn weaker_than_defaults(config: &BiopassConfig) -> Vec<String> {
+    let face = &config.methods.face;
+    if !face.enable {
+        return Vec::new();
     }
-
-    let content = fs::read_to_string(path)
-        .map_err(|e| format!("Failed to read {}: {}", path.display(), e))?;
-
-    parse_config(&content).map_err(|e| format!("{}: {}", path.display(), e))
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn save_config(app: AppHandle, config: BiopassConfig) -> Result<(), String> {
-    let yaml_content =
-        yaml_serde::to_string(&config).map_err(|e| format!("Failed to serialize config: {}", e))?;
-    write_config_file(&app, &yaml_content)
-}
-
-/// Returns `content` (None: no config yet) with only `appearance` changed.
-/// Works on the raw YAML so the user's other values, including fields this
-/// app doesn't know, are kept. Errors instead of replacing a config it can't
-/// parse.
-///
-/// With no config (missing, empty or only comments) it writes `appearance`
-/// alone, with no schema_version: the helper keeps ignoring the file, so
-/// picking a theme doesn't turn on face login with default settings.
-fn with_appearance(content: Option<&str>, appearance: &str) -> Result<String, String> {
-    let mut value = match content {
-        Some(text) => yaml_serde::from_str::<yaml_serde::Value>(text)
-            .map_err(|e| format!("config.yaml is not valid YAML: {}", e))?,
-        None => yaml_serde::Value::Null,
+    let defaults = get_default_config().methods.face;
+    let mut out = Vec::new();
+    let mut low = |what: &str, value: f32, default: f32| {
+        if value < default {
+            out.push(format!(
+                "{what} threshold is {value}, lower than the default {default}"
+            ));
+        }
     };
-    if value.is_null() {
-        value = yaml_serde::Value::Mapping(yaml_serde::Mapping::new());
+    low(
+        "Face detection",
+        face.detection.threshold,
+        defaults.detection.threshold,
+    );
+    low(
+        "Face recognition",
+        face.recognition.threshold,
+        defaults.recognition.threshold,
+    );
+    if face.anti_spoofing.enable {
+        low(
+            "Anti-spoofing",
+            face.anti_spoofing.model.threshold,
+            defaults.anti_spoofing.model.threshold,
+        );
     }
-    let map = value
-        .as_mapping_mut()
-        .ok_or_else(|| "config.yaml is not a YAML mapping".to_string())?;
-    map.insert("appearance".into(), appearance.into());
-    yaml_serde::to_string(&value).map_err(|e| format!("Failed to serialize config: {}", e))
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn set_appearance(app: AppHandle, appearance: String) -> Result<(), String> {
-    let config_path = get_config_path(&app)?;
-    let content = if config_path.exists() {
-        Some(
-            fs::read_to_string(&config_path)
-                .map_err(|e| format!("Failed to read config file: {}", e))?,
-        )
-    } else {
-        None
-    };
-    let yaml_content = with_appearance(content.as_deref(), &appearance)
-        .map_err(|e| format!("{}: {}", config_path.display(), e))?;
-    write_config_file(&app, &yaml_content)
-}
-
-fn write_config_file(app: &AppHandle, yaml_content: &str) -> Result<(), String> {
-    let config_dir = get_config_dir(app)?;
-    let config_path = get_config_path(app)?;
-
-    ensure_private_dir(&config_dir)
-        .map_err(|e| format!("Failed to create config directory: {}", e))?;
-
-    // Temp file in the same dir so the rename is atomic: a crash mid-write
-    // can't truncate config.yaml.
-    let mut tmp_file = tempfile::NamedTempFile::new_in(&config_dir)
-        .map_err(|e| format!("Failed to create temporary config file: {}", e))?;
-    tmp_file
-        .write_all(yaml_content.as_bytes())
-        .map_err(|e| format!("Failed to write temporary config file: {}", e))?;
-    tmp_file
-        .as_file()
-        .sync_all()
-        .map_err(|e| format!("Failed to sync temporary config file: {}", e))?;
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        tmp_file
-            .as_file()
-            .set_permissions(std::fs::Permissions::from_mode(0o600))
-            .map_err(|e| format!("Failed to set config file permissions: {}", e))?;
-    }
-
-    tmp_file
-        .persist(&config_path)
-        .map_err(|e| format!("Failed to save config file: {}", e))?;
-
-    Ok(())
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::db::{KnownModel, ModelTask, KNOWN_MODELS};
+    use crate::models::{KnownModel, ModelTask, KNOWN_MODELS};
 
     fn known_model(slug: &str) -> &'static KnownModel {
         KNOWN_MODELS
@@ -667,7 +593,6 @@ mod tests {
         config.strategy.debug = true;
         config.methods.face.enable = false;
         config.methods.face.retries = 3;
-        config.appearance = "dark".to_string();
         config
     }
 
@@ -690,7 +615,6 @@ mod tests {
         // Everything else keeps the user's values.
         assert!(!loaded.methods.face.enable);
         assert!(loaded.strategy.debug);
-        assert_eq!(loaded.appearance, "dark");
     }
 
     #[test]
@@ -723,24 +647,46 @@ mod tests {
 
     #[test]
     fn older_schema_is_replaced_by_defaults() {
-        // Only the theme carries over.
-        let mut dark_defaults = get_default_config();
-        dark_defaults.appearance = "dark".to_string();
-
         let mut config = custom_config();
         config.schema_version = CURRENT_SCHEMA_VERSION - 1;
         let yaml = yaml_serde::to_string(&config).unwrap();
-        assert_eq!(parse_config(&yaml).unwrap(), dark_defaults);
+        assert_eq!(parse_config(&yaml).unwrap(), get_default_config());
 
         // No schema_version: a pre-v2 config, which the helper also ignores.
         let unversioned = "appearance: dark\nmodels: []\n";
-        assert_eq!(parse_config(unversioned).unwrap(), dark_defaults);
-        let bad_appearance = "appearance: [1]\n";
-        assert_eq!(parse_config(bad_appearance).unwrap(), get_default_config());
+        assert_eq!(parse_config(unversioned).unwrap(), get_default_config());
         assert_eq!(parse_config("").unwrap(), get_default_config());
     }
 
-    /// The execution_mode save_config writes back after loading `value`.
+    /// Biopass 1.x kept the theme in config.yaml; it is now the webview's.
+    #[test]
+    fn saved_config_has_no_appearance() {
+        let yaml = format!("schema_version: {CURRENT_SCHEMA_VERSION}\nappearance: dark\n");
+        let saved = to_yaml(&parse_config(&yaml).unwrap()).unwrap();
+        assert!(!saved.contains("appearance"), "{saved}");
+    }
+
+    #[test]
+    fn low_thresholds_are_pointed_out() {
+        let mut config = get_default_config();
+        assert!(weaker_than_defaults(&config).is_empty());
+
+        config.methods.face.recognition.threshold = 0.1;
+        config.methods.face.anti_spoofing.model.threshold = 0.1;
+        let warnings = weaker_than_defaults(&config);
+        // AI anti-spoofing is off: its threshold does not apply.
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].starts_with("Face recognition"), "{warnings:?}");
+
+        config.methods.face.anti_spoofing.enable = true;
+        config.methods.face.detection.threshold = 0.0;
+        assert_eq!(weaker_than_defaults(&config).len(), 3);
+
+        config.methods.face.enable = false;
+        assert!(weaker_than_defaults(&config).is_empty());
+    }
+
+    /// The execution_mode a save writes back after loading `value`.
     fn reloaded_execution_mode(value: &str) -> Result<String, String> {
         let yaml = format!(
             "schema_version: {CURRENT_SCHEMA_VERSION}\nstrategy:\n  execution_mode: {value}\n"
@@ -789,56 +735,6 @@ mod tests {
     fn non_string_execution_mode_is_an_error() {
         for mode in ["[sequential]", "~", "1"] {
             assert!(reloaded_execution_mode(mode).is_err(), "{mode}");
-        }
-    }
-
-    #[test]
-    fn load_error_names_the_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.yaml");
-
-        assert_eq!(read_config_file(&path).unwrap(), get_default_config());
-
-        fs::write(&path, "not: [valid").unwrap();
-        let err = read_config_file(&path).unwrap_err();
-        assert!(err.contains(&path.display().to_string()), "{err}");
-    }
-
-    #[test]
-    fn set_appearance_changes_only_appearance() {
-        let yaml = yaml_serde::to_string(&custom_config()).unwrap() + "added_later: 1\n";
-        let updated = with_appearance(Some(&yaml), "light").unwrap();
-
-        let mut expected: yaml_serde::Value = yaml_serde::from_str(&yaml).unwrap();
-        expected["appearance"] = "light".into();
-        assert_eq!(
-            yaml_serde::from_str::<yaml_serde::Value>(&updated).unwrap(),
-            expected
-        );
-    }
-
-    #[test]
-    fn set_appearance_leaves_an_unparseable_config_alone() {
-        assert!(with_appearance(Some("not: [valid"), "dark").is_err());
-        assert!(with_appearance(Some("just a string"), "dark").is_err());
-    }
-
-    /// Picking a theme must not create a config the helper would act on: with
-    /// no schema_version the helper keeps ignoring it.
-    #[test]
-    fn set_appearance_without_a_config_writes_only_appearance() {
-        let only_appearance: yaml_serde::Value = yaml_serde::from_str("appearance: dark").unwrap();
-        for content in [None, Some(""), Some("# just a comment\n")] {
-            let written = with_appearance(content, "dark").unwrap();
-            assert_eq!(
-                yaml_serde::from_str::<yaml_serde::Value>(&written).unwrap(),
-                only_appearance,
-                "content: {content:?}"
-            );
-
-            let mut expected = get_default_config();
-            expected.appearance = "dark".to_string();
-            assert_eq!(parse_config(&written).unwrap(), expected);
         }
     }
 }

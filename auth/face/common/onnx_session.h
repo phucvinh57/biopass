@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "fs_user.h"
+#include "model_store.h"
 
 namespace biopass {
 
@@ -18,9 +19,6 @@ namespace biopass {
 struct ModelBytes {
   std::string data;
 };
-
-// Larger than any face model; only stops absurd files.
-inline constexpr size_t kMaxModelBytes = 512u << 20;
 
 // Reads a regular model file the caller may open directly (see
 // core/user_file.h). Throws std::runtime_error on failure.
@@ -51,21 +49,27 @@ class OnnxSession {
 // lines; logs keep only the first.
 inline std::string firstLine(const std::string& text) { return text.substr(0, text.find('\n')); }
 
-// Builds an engine (OnnxSession, or a class taking ModelBytes first) from a
-// model path the user controls, such as one from the user's registry in the
-// root helper. Reading the model and building the session both run as the
-// user (fs_user.h): ONNX Runtime opens an initializer's external data file
-// by itself while building, so that path gets the user's permissions too.
-// Pool threads started here keep the user's filesystem ids, which only takes
-// privileges away. Throws on any failure.
+// Builds an engine (OnnxSession, or a class taking ModelBytes first) from the
+// model named by `sha256` in the root-owned model store (core/model_store.h).
+// readStoreModel() checks the store's ownership and refuses a model that
+// keeps tensor data in another file, so ONNX Runtime has nothing to open by
+// itself. Reading the model and building the session still run as the user
+// (fs_user.h): the store is world-readable, and a file ONNX Runtime did open
+// would get the user's permissions, not root's. Pool threads started here
+// keep the user's filesystem ids, which only takes privileges away. Throws on
+// any failure.
 template <typename Engine, typename... Args>
-std::unique_ptr<Engine> makeEngineAsUser(const std::string& username, const std::string& path,
-                                         Args&&... args) {
+std::unique_ptr<Engine> makeEngineFromStore(const std::string& username, const StoreRoot& root,
+                                            const std::string& sha256, Args&&... args) {
   ScopedFsUser as_user(username);
   if (!as_user.ok()) {
-    throw std::runtime_error("cannot switch to user " + username + " to load " + path);
+    throw std::runtime_error("cannot switch to user " + username + " to load a model");
   }
-  return std::make_unique<Engine>(loadModelFile(path), std::forward<Args>(args)...);
+  ModelBytes model;
+  if (readStoreModel(root, sha256, model.data) != StoreRead::Ok) {
+    throw std::runtime_error("model " + sha256 + " is not installed or not usable");
+  }
+  return std::make_unique<Engine>(model, std::forward<Args>(args)...);
 }
 
 }  // namespace biopass

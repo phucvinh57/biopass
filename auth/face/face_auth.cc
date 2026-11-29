@@ -18,7 +18,6 @@
 #include "image_io.h"
 #include "onnx_session.h"
 #include "status_reporter.h"
-#include "user_file.h"
 
 namespace biopass {
 
@@ -31,13 +30,14 @@ static_assert(kAuthBudget + std::chrono::milliseconds(kColorCaptureTimeoutMs) + 
 
 namespace {
 
-// Builds a face engine from the user's model file, as the user. nullptr,
-// logged, if that throws.
+// Builds a face engine from a model in the store. nullptr, logged, if that
+// throws.
 template <typename Engine, typename... Args>
 std::unique_ptr<Engine> loadModel(const char* what, const std::string& username,
-                                  const std::string& path, Args&&... args) {
+                                  const StoreRoot& root, const std::string& sha256,
+                                  Args&&... args) {
   try {
-    return makeEngineAsUser<Engine>(username, path, std::forward<Args>(args)...);
+    return makeEngineFromStore<Engine>(username, root, sha256, std::forward<Args>(args)...);
   } catch (const std::exception& e) {
     spdlog::error("FaceAuth: Failed to load {} model: {}, skipping", what, firstLine(e.what()));
     return nullptr;
@@ -58,11 +58,11 @@ bool sameCameraDevice(const std::string& a, const std::string& b) {
 
 }  // namespace
 
-FaceAuth::FaceAuth(const FaceMethodConfig& config, const std::string& username,
+FaceAuth::FaceAuth(const FaceMethodConfig& config, const std::string& username, UserData data,
                    CameraOpener open_camera, CameraShareProbe share_camera)
     : face_config_(withCameraProfile(config)),
       username_(username),
-      model_registry_(username),
+      data_(std::move(data)),
       open_camera_(open_camera ? std::move(open_camera) : CameraOpener(openCameraSession)) {
   const auto& ir_camera = face_config_.anti_spoofing.ir_camera;
   sequential_ir_ = ir_camera && !ir_camera->empty() && !irIsMainCamera() &&
@@ -136,15 +136,14 @@ bool FaceAuth::ensureModelsLoaded() {
     return true;
   }
 
-  const auto detectModel = model_registry_.resolveModel(face_config_.detection.model_id);
-  const auto recogModel = model_registry_.resolveModel(face_config_.recognition.model_id);
+  const auto detectModel = data_.resolveModel(face_config_.detection.model_id);
+  const auto recogModel = data_.resolveModel(face_config_.recognition.model_id);
   if (!detectModel || !recogModel) {
-    spdlog::error("FaceAuth: Models not found in the registry");
+    spdlog::error("FaceAuth: Detection or recognition model id is not known");
     return false;
   }
 
-  // Model paths come from the user's registry: load them as the user.
-  detector_ = loadModel<FaceDetection>("detection", username_, detectModel->path, 640,
+  detector_ = loadModel<FaceDetection>("detection", username_, data_.root, detectModel->sha256, 640,
                                        face_config_.detection.threshold);
   if (!detector_) {
     return false;
@@ -152,8 +151,8 @@ bool FaceAuth::ensureModelsLoaded() {
   spdlog::debug("FaceAuth: Detection model loaded | threshold={:.3f}",
                 face_config_.detection.threshold);
 
-  recognizer_ = loadModel<FaceRecognition>("recognition", username_, recogModel->path, 112,
-                                           face_config_.recognition.threshold);
+  recognizer_ = loadModel<FaceRecognition>("recognition", username_, data_.root, recogModel->sha256,
+                                           112, face_config_.recognition.threshold);
   if (!recognizer_) {
     detector_.reset();
     return false;
@@ -235,7 +234,8 @@ AuthResult FaceAuth::attempt(const std::string& username, const AuthConfig& conf
     return AuthResult::Retry;
   }
 
-  std::vector<std::string> enrolledFaces = biopass::listFaces(username);
+  const std::vector<std::string> enrolledFaces =
+      data_.store ? data_.store->faceNames() : std::vector<std::string>{};
   if (enrolledFaces.empty()) {
     spdlog::error("FaceAuth: No face enrolled for user {}, skipping", username);
     return AuthResult::Unavailable;
@@ -293,8 +293,8 @@ AuthResult FaceAuth::attempt(const std::string& username, const AuthConfig& conf
     return AuthResult::Failure;
   }
   const bool anti_spoof_passed = checkAntiSpoof(
-      face_config_, username, loginFace, detectedImages[0].box, config, model_registry_,
-      antispoof_model_, detector_.get(), ir_session, cancel_signal, irIsMainCamera());
+      face_config_, username, loginFace, detectedImages[0].box, config, data_, antispoof_model_,
+      detector_.get(), ir_session, cancel_signal, irIsMainCamera());
   if (sequential_ir_) {
     // The next recognition attempt may need to reopen RGB on the same device.
     ir_camera_session_.reset();
@@ -324,11 +324,11 @@ AuthResult FaceAuth::attempt(const std::string& username, const AuthConfig& conf
 
 // Unreadable enrolled images are skipped, never matched.
 bool FaceAuth::matchAgainstEnrolled(const std::string& username, const ImageRGB& face,
-                                    const std::vector<std::string>& enrolled_paths) {
+                                    const std::vector<std::string>& enrolled_names) {
   spdlog::debug("FaceAuth: Recognition | threshold={:.3f} enrolled_count={}",
-                face_config_.recognition.threshold, enrolled_paths.size());
-  for (const auto& facePath : enrolled_paths) {
-    const auto faceBytes = readUserFile(username, facePath, kMaxImageFileBytes);
+                face_config_.recognition.threshold, enrolled_names.size());
+  for (const auto& facePath : enrolled_names) {
+    const auto faceBytes = data_.store->readFace(facePath);
     ImageRGB preparedFace = faceBytes ? decodeImage(*faceBytes) : ImageRGB{};
     if (preparedFace.empty()) {
       spdlog::warn("FaceAuth: Recognition | could not load enrolled image: {}", facePath);

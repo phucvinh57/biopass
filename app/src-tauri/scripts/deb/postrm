@@ -2,10 +2,11 @@
 
 set -e
 
-# Saved keyring passwords (TPM-sealed, docs/Keyring.md) go with a purge, like
-# other package state. A plain remove keeps them for a reinstall.
+# Every user's settings, faces, saved keyring passwords and the installed
+# models (docs/Data.md), and the helper's logs, go with a purge, like other
+# package state. A plain remove keeps them for a reinstall.
 if [ "$1" = purge ]; then
-    rm -rf /var/lib/biopass
+    rm -rf /var/lib/biopass /var/log/biopass
 fi
 
 exit 0

@@ -5,7 +5,7 @@
 # section of .github/PULL_REQUEST_TEMPLATE.md.
 set -euo pipefail
 
-high='^(auth/pam/|auth/core/|auth/keyring/|app/src-tauri/scripts/|app/src-tauri/capabilities/|\.github/|\.claude/)'
+high='^(auth/pam/|auth/core/|auth/keyring/|auth/store/|auth/models/|app/src-tauri/scripts/|app/src-tauri/capabilities/|\.github/|\.claude/)'
 high+='|^(app/src-tauri/tauri\.conf\.json|Makefile|CLAUDE\.md|REVIEW\.md|lefthook\.yml|app/bun\.lock)$'
 high+='|^auth/[^/]+\.cmake$'
 high+='|(^|/)(package\.json|Cargo\.toml|Cargo\.lock)$'

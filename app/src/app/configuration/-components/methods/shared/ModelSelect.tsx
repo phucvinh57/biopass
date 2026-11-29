@@ -7,7 +7,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useModelFileStatus } from "@/hooks/useModelFileStatus";
 import { cn } from "@/lib/utils";
 import type { Model } from "@/types/config";
 
@@ -29,9 +28,7 @@ export function ModelSelect({
   onChange,
 }: Props) {
   const selectedModel = models.find((m) => m.id === value);
-  const statusMap = useModelFileStatus(models);
-
-  const isValid = selectedModel && statusMap[selectedModel.id];
+  const isValid = selectedModel?.installed;
 
   return (
     <div className="grid gap-2">
@@ -54,7 +51,7 @@ export function ModelSelect({
                 <div className="flex items-center gap-3 pr-6">
                   <span className="truncate">{model.name}</span>
                   <ModelStatus
-                    status={statusMap[model.id]}
+                    status={model.installed}
                     size="sm"
                     className="h-4"
                   />

@@ -1,54 +1,17 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useTheme } from "next-themes";
-import { useCallback, useEffect, useRef } from "react";
-import { toast } from "sonner";
-import { cmd } from "@/commands";
-import type { BiopassConfig } from "@/types/config";
+import { useEffect } from "react";
 
 export const APPEARANCES = ["light", "dark", "system"] as const;
 export type Appearance = (typeof APPEARANCES)[number];
 
-/** The theme to apply for a stored `appearance`, or null to keep the current one. */
-export function parseAppearance(value: unknown): Appearance | null {
-  return APPEARANCES.find((a) => a === value) ?? null;
-}
-
 /**
- * A copy of `config` whose `appearance` is the theme in use, so saving a form
- * loaded before the user changed the theme doesn't revert it.
- */
-export function withCurrentAppearance(
-  config: BiopassConfig,
-  theme: string | undefined,
-): BiopassConfig {
-  const copy = structuredClone(config);
-  copy.appearance = parseAppearance(theme) ?? copy.appearance;
-  return copy;
-}
-
-/**
- * Applies the theme saved in config.yaml on start, and saves the user's
- * choice when they pick one. Only `appearance` is written (set_appearance),
- * and nothing is written on load, so a config the app can't read is never
- * overwritten.
+ * The theme is the webview's own setting: next-themes keeps the user's
+ * choice in localStorage, so picking one needs no password and writes no
+ * Biopass file. (Biopass 1.x kept it in config.yaml.)
  */
 export function useThemeSync() {
   const { theme, setTheme } = useTheme();
-  const userChose = useRef(false);
-
-  useEffect(() => {
-    let canceled = false;
-    cmd.config
-      .load()
-      .then((config) => {
-        const appearance = parseAppearance(config.appearance);
-        if (!canceled && !userChose.current && appearance) setTheme(appearance);
-      })
-      .catch((err) => console.error("Failed to load theme from config:", err));
-    return () => {
-      canceled = true;
-    };
-  }, [setTheme]);
 
   useEffect(() => {
     // Follow the OS theme through Tauri (more reliable on Linux).
@@ -69,16 +32,6 @@ export function useThemeSync() {
     };
   }, [theme]);
 
-  const chooseTheme = useCallback(
-    (appearance: Appearance) => {
-      userChose.current = true;
-      setTheme(appearance);
-      cmd.config
-        .setAppearance(appearance)
-        .catch((err) => toast.error(`Failed to save theme: ${err}`));
-    },
-    [setTheme],
-  );
-
+  const chooseTheme: (appearance: Appearance) => void = setTheme;
   return { theme, chooseTheme };
 }

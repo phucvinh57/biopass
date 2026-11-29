@@ -7,7 +7,6 @@
 // Uses fake cameras and a tiny constant ONNX model; no hardware or user data is needed.
 // Exits non-zero on any failure.
 
-#include <sqlite3.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -23,7 +22,11 @@
 
 #include "camera_capture.h"
 #include "face_auth.h"
+#include "model_store.h"
+#include "sha256.h"
+#include "user_data.h"
 #include "user_paths.h"
+#include "user_store.h"
 
 namespace {
 
@@ -105,7 +108,8 @@ biopass::FaceAuth::CameraOpener fakeOpener(CameraLog& log) {
 void checkAvailabilitySessionIsReused() {
   CameraLog log;
   {
-    biopass::FaceAuth face(biopass::FaceMethodConfig{}, kUser, fakeOpener(log));
+    biopass::FaceAuth face(biopass::FaceMethodConfig{}, kUser, biopass::UserData{},
+                           fakeOpener(log));
     expect(face.isAvailable(), "camera present: available");
     expect(log.opens == 1, "availability check opens the camera once");
     expect(log.closes == 0, "availability check keeps the session open");
@@ -123,7 +127,7 @@ void checkAvailabilitySessionIsReused() {
 void checkMissingCamera() {
   CameraLog log;
   log.results = {Open::Fail};
-  biopass::FaceAuth face(biopass::FaceMethodConfig{}, kUser, fakeOpener(log));
+  biopass::FaceAuth face(biopass::FaceMethodConfig{}, kUser, biopass::UserData{}, fakeOpener(log));
   expect(!face.isAvailable(), "camera missing: not available");
   expect(log.opens == 1, "camera missing: one open attempt");
 }
@@ -133,7 +137,7 @@ void checkMissingCamera() {
 void checkAttemptOpenFailsTwice() {
   CameraLog log;
   log.results = {Open::Fail, Open::Fail};
-  biopass::FaceAuth face(biopass::FaceMethodConfig{}, kUser, fakeOpener(log));
+  biopass::FaceAuth face(biopass::FaceMethodConfig{}, kUser, biopass::UserData{}, fakeOpener(log));
   const auto result = face.authenticate(kUser, biopass::AuthConfig{});
   expect(result == biopass::AuthResult::Unavailable, "both opens fail: Unavailable");
   expect(log.opens == 2, "both opens fail: two open attempts");
@@ -144,7 +148,7 @@ void checkAttemptOpenFailsTwice() {
 void checkAttemptOpenRecovers() {
   CameraLog log;
   log.results = {Open::Fail, Open::Ok};
-  biopass::FaceAuth face(biopass::FaceMethodConfig{}, kUser, fakeOpener(log));
+  biopass::FaceAuth face(biopass::FaceMethodConfig{}, kUser, biopass::UserData{}, fakeOpener(log));
   auto result = face.authenticate(kUser, biopass::AuthConfig{});
   expect(result == biopass::AuthResult::Retry, "first open fails, second works: Retry");
   expect(log.opens == 2, "first open fails, second works: two opens");
@@ -163,7 +167,7 @@ void checkAttemptOpenRecovers() {
 void checkDeadSessionFreedBeforeReopen() {
   CameraLog log;
   log.results = {Open::Dead, Open::Dead};
-  biopass::FaceAuth face(biopass::FaceMethodConfig{}, kUser, fakeOpener(log));
+  biopass::FaceAuth face(biopass::FaceMethodConfig{}, kUser, biopass::UserData{}, fakeOpener(log));
   expect(!face.isAvailable(), "dead session: not available");
   expect(log.live == 0, "dead session from the availability check is freed");
 
@@ -187,7 +191,7 @@ void checkNoIrCamera() {
   CameraLog log;
   biopass::FaceMethodConfig config;
   config.camera = "/dev/fake-rgb";
-  biopass::FaceAuth face(config, kUser, fakeOpener(log));
+  biopass::FaceAuth face(config, kUser, biopass::UserData{}, fakeOpener(log));
   expect(face.isAvailable(), "no IR camera: available");
   expect(face.irPresenceSession() == nullptr, "no IR camera: no presence session");
   expect(log.opens == 1 && log.formats[0] == biopass::CameraCaptureFormat::Default,
@@ -199,7 +203,8 @@ void checkNoIrCamera() {
 void checkIrIsMainCameraReused(const std::string& camera, const std::string& ir_camera,
                                const std::string& label) {
   CameraLog log;
-  biopass::FaceAuth face(withCameras(camera, ir_camera), kUser, fakeOpener(log));
+  biopass::FaceAuth face(withCameras(camera, ir_camera), kUser, biopass::UserData{},
+                         fakeOpener(log));
   expect(face.isAvailable(), label + ": available");
   biopass::ICameraCaptureSession* main_session = log.last;
   expect(log.opens == 1 && log.formats[0] == biopass::CameraCaptureFormat::V4L2Grey,
@@ -221,7 +226,8 @@ void checkIrIsMainCameraReused(const std::string& camera, const std::string& ir_
 // and reused while it stays open.
 void checkSeparateIrCamera() {
   CameraLog log;
-  biopass::FaceAuth face(withCameras("/dev/fake-rgb", "/dev/fake-ir"), kUser, fakeOpener(log));
+  biopass::FaceAuth face(withCameras("/dev/fake-rgb", "/dev/fake-ir"), kUser, biopass::UserData{},
+                         fakeOpener(log));
   expect(face.isAvailable(), "separate IR camera: available");
   biopass::ICameraCaptureSession* main_session = log.last;
   expect(log.formats[0] == biopass::CameraCaptureFormat::Default,
@@ -247,8 +253,8 @@ void checkSharedCameraClosesRgbBeforeIr(Open ir_result) {
   const auto shared = [](const std::optional<std::string>& main, const std::string& ir) {
     return main == "/dev/fake-rgb" && ir == "/dev/fake-ir";
   };
-  biopass::FaceAuth face(withCameras("/dev/fake-rgb", "/dev/fake-ir"), kUser, fakeOpener(log),
-                         shared);
+  biopass::FaceAuth face(withCameras("/dev/fake-rgb", "/dev/fake-ir"), kUser, biopass::UserData{},
+                         fakeOpener(log), shared);
   expect(face.isAvailable(), "shared camera: RGB is available");
   const auto* ir = face.irPresenceSession();
   expect((ir != nullptr) == (ir_result == Open::Ok), "shared camera: IR open result is preserved");
@@ -280,23 +286,22 @@ void checkSharedIrOpenFailureAbortsAuthentication() {
     return;
   }
   g_test_home = dir;
-  const auto config_dir = g_test_home + "/.config/com.ticklab.biopass";
-  const auto faces_dir = g_test_home + "/.local/share/com.ticklab.biopass/faces";
-  std::filesystem::create_directories(config_dir);
-  std::filesystem::create_directories(faces_dir);
-  const auto model_path = g_test_home + "/face.onnx";
-  std::ofstream(model_path, std::ios::binary).write(kFaceModel, sizeof(kFaceModel) - 1);
-  std::ofstream(faces_dir + "/enrolled.jpg") << "not read before the IR check";
-
-  sqlite3* db = nullptr;
-  const auto sql =
-      "CREATE TABLE models (id TEXT, path TEXT, architecture TEXT);"
-      "INSERT INTO models VALUES ('fixture', '" +
-      model_path + "', NULL);";
-  const bool ready = sqlite3_open((config_dir + "/biopass.db").c_str(), &db) == SQLITE_OK &&
-                     sqlite3_exec(db, sql.c_str(), nullptr, nullptr, nullptr) == SQLITE_OK;
-  sqlite3_close(db);
-  expect(ready, "IR failure: create model registry");
+  // A store with the model, a config naming it and one enrolled face.
+  const biopass::StoreRoot root{g_test_home, "store", geteuid()};
+  const std::string model(kFaceModel, sizeof(kFaceModel) - 1);
+  const std::string sha256 = biopass::sha256Hex(model);
+  biopass::StoreChange change;
+  change.config = "schema_version: 2\n";
+  change.models =
+      "schema_version: 1\nmodels:\n  fixture:\n    name: Fixture\n"
+      "    task: detection\n    sha256: " +
+      sha256 + "\n";
+  change.add_faces = {{"enrolled.jpg", "not read before the IR check"}};
+  const bool ready =
+      biopass::installStoreModel(root, sha256, model) == biopass::StoreWrite::Ok &&
+      biopass::applyStoreChange(root, biopass::StoreUser{geteuid(), getegid(), kUser}, change) ==
+          biopass::ApplyResult::Ok;
+  expect(ready, "IR failure: create the model and user stores");
   if (ready) {
     CameraLog log;
     log.results = {Open::Ok, Open::Fail};
@@ -306,7 +311,10 @@ void checkSharedIrOpenFailureAbortsAuthentication() {
     config.anti_spoofing.enable = false;
     config.anti_spoofing.ir_warmup_delay_ms = 0;
     config.anti_spoofing.ir_presence_timeout_ms = 0;
-    biopass::FaceAuth face(config, kUser, fakeOpener(log),
+    biopass::UserData data = biopass::UserData::load(kUser, root);
+    expect(data.store != nullptr && data.resolveModel("fixture").has_value(),
+           "IR failure: the store opens and names the model");
+    biopass::FaceAuth face(config, kUser, std::move(data), fakeOpener(log),
                            [](const auto&, const auto&) { return true; });
     g_ir_fallback_opens = 0;
     expect(face.authenticate(kUser, biopass::AuthConfig{}) == biopass::AuthResult::Failure,
@@ -342,7 +350,7 @@ void checkIrIsMainCameraBySymlink() {
 
 }  // namespace
 
-// Test doubles: all user files live in the fixture, and a one-shot IR fallback is observable.
+// Test doubles: the test user resolves to this process, and a one-shot IR fallback is observable.
 namespace biopass {
 std::optional<UserPaths> resolveUser(const std::string& username) {
   if (g_test_home.empty() || username != kUser) {
@@ -352,8 +360,6 @@ std::optional<UserPaths> resolveUser(const std::string& username) {
   paths.uid = geteuid();
   paths.gid = getegid();
   paths.home = g_test_home;
-  paths.config_dir = g_test_home + "/.config/com.ticklab.biopass";
-  paths.data_dir = g_test_home + "/.local/share/com.ticklab.biopass";
   return paths;
 }
 

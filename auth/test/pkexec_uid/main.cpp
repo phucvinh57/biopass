@@ -1,4 +1,4 @@
-// Checks PKEXEC_UID parsing (keyring/pkexec_uid.h): biopass-keyring runs as
+// Checks PKEXEC_UID parsing (core/pkexec_uid.h): biopass-keyring runs as
 // root and seals for this uid, so anything but a plain non-root uid is refused.
 
 #include <cstdio>

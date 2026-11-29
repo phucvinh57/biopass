@@ -8,10 +8,10 @@ Report these as **Important**:
 
 1. **PAM fails open.** Any path in `auth/pam` or `auth/core` that can return `PAM_SUCCESS` without a successful biometric match (timeouts, crashes, missing config, missing models, helper exit codes).
 2. **Lockout.** Anything that can stop a user from logging in by password: PAM config in `app/src-tauri/scripts/pam.conf`, post-install/remove scripts, changes to `Auth-Type`/`Priority`/control flags.
-3. **Privilege boundary.** Root-run code (`biopass-helper`, `postinst`/`postrm`, Polkit) trusting user-writable paths, env vars, or config without validation.
+3. **Privilege boundary.** Root-run code (`biopass-helper`, `biopass-store`, `biopass-models`, `biopass-keyring`, `biopass-migrate`, `postinst`/`postrm`, Polkit) trusting user-writable paths, env vars, or config without validation. The helper may read only `/var/lib/biopass`, through the ownership checks in `auth/core/secure_dir.h`; anything that makes it (or a root tool, as root) read the home folder again is a failure. So is a polkit action for the per-user tools that is weaker than `auth_self`, or for `biopass-models` weaker than `auth_admin`.
 4. **Packaging drift.** File paths in `tauri.conf.json` bundle `files` that no longer match what `auth/` builds; deb and rpm sections diverging without reason.
 5. **Docs lie.** README/CONTRIBUTING/`docs/*.md` describing commands, paths, or flows that the change makes wrong.
-6. **Real bugs** anywhere else: crashes, data loss in the config/DB, broken Tauri commands, unhandled errors in the UI.
+6. **Real bugs** anywhere else: crashes, data loss in the store (`/var/lib/biopass`), broken Tauri commands, unhandled errors in the UI.
 
 ## What not to report
 

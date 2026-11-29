@@ -4,10 +4,11 @@ Multi-modal biometric login (face + fingerprint) for Linux. Full guide: [CONTRIB
 
 ## Layout
 
-- `auth/` — C++20 / CMake. PAM module (`auth/pam`: `libbiopass_pam.so` + `biopass-helper`), face (ONNX Runtime), fingerprint, shared `core`. libcamera is built from source and bundled (`auth/BundleLibcamera.cmake`).
+- `auth/` — C++20 / CMake. PAM module (`auth/pam`: `libbiopass_pam.so` + `biopass-helper`), face (ONNX Runtime), fingerprint, shared `core`, and the pkexec root tools `auth/keyring`, `auth/store`, `auth/models`. libcamera is built from source and bundled (`auth/BundleLibcamera.cmake`).
 - `app/` — Tauri v2 desktop app. React + Vite + TypeScript + Tailwind in `app/src`, Rust in `app/src-tauri` (links `auth/build/fingerprint/libbiopass_fingerprint.a`).
 - `app/src-tauri/scripts/` — deb/rpm post-install scripts, PAM config, ld config. Shipped to users as root.
-- `docs/` — PAM, Polkit, IR camera docs.
+- `docs/` — Data layout and 1.x migration, PAM, Polkit, IR camera docs.
+- User data is only in root-owned `/var/lib/biopass` ([docs/Data.md](docs/Data.md)): never read config, faces or models from the home folder in root-run code.
 
 ## Verify before saying "done"
 

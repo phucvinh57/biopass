@@ -16,7 +16,7 @@
 namespace biopass {
 
 // Keep in sync with CURRENT_SCHEMA_VERSION in app/src-tauri/src/config.rs.
-// On mismatch readConfig() gives no config; only the app migrates.
+// On mismatch readConfig() gives no config; biopass-store migrates.
 inline constexpr int kCurrentSchemaVersion = 2;
 
 // Mirrors app/src-tauri/src/config.rs.
@@ -32,7 +32,7 @@ struct StrategyConfig {
   std::vector<std::string> ignore_services = {"polkit-1", "pkexec"};
 };
 
-// `model_id` resolves to an .onnx path via ModelRegistry.
+// `model_id` resolves to a model in the store via UserModels.
 struct DetectionConfig {
   std::string model_id;
   float threshold = 0.5f;
@@ -100,7 +100,7 @@ struct MethodsConfig {
   FingerprintMethodConfig fingerprint;
 };
 
-// ~/.config/com.ticklab.biopass/config.yaml
+// /var/lib/biopass/users/<uid>/config.yaml (core/user_store.h)
 struct BiopassConfig {
   int schema_version = 0;
   StrategyConfig strategy = {};
@@ -144,21 +144,16 @@ void validateConfig(BiopassConfig& config);
 // a mix of parsed values and defaults, and never defaults alone (they would
 // turn face back on for a user who turned it off).
 std::optional<BiopassConfig> parseConfig(const std::string& text);
-// nullopt when the user is unknown (see resolveUser), or config.yaml is
-// missing, unreadable, not a regular file or rejected by parseConfig().
-std::optional<BiopassConfig> readConfig(const std::string& username);
+// The config.yaml of the user's store (core/user_store.h). nullopt when it
+// is missing, fails the store's ownership checks or is rejected by
+// parseConfig().
+class UserStore;
+std::optional<BiopassConfig> readConfig(const UserStore& store);
 
 // Whether a faces/ entry name is a face image: .jpg, .jpeg or .png (ASCII
 // case-insensitive) after a non-empty stem. The app's face.rs
 // has_image_extension must accept the same names; both are tested against
 // auth/test/face_image_name/cases.txt.
 bool hasImageExtension(const std::string& name);
-// Image files in the user's faces/ dir, sorted. Empty for an unknown user.
-std::vector<std::string> listFaces(const std::string& username);
-// Creates faces/, debugs/ and logs/ (0700) under a data dir (see
-// UserPaths::data_dir). Callers that run as root must hold a ScopedFsUser for
-// the owner first, so a symlink in that dir can't make root create anything
-// outside it.
-int setupDataDirs(const std::string& dataDir);
 
 }  // namespace biopass

@@ -5,17 +5,15 @@
 //! <uid>.mode beside it saying whether it is locked to Secure Boot (PCR 7).
 
 use crate::blocking::run_blocking;
+use crate::pkexec::{self, current_uid};
 use serde::Serialize;
-use std::io::{ErrorKind, Read, Write};
-use std::os::unix::fs::MetadataExt;
+use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
 use std::time::UNIX_EPOCH;
 
 const TASK: &str = "Keyring";
 const TPM_DEVICE: &str = "/dev/tpmrm0";
 const STORE_DIR: &str = "/var/lib/biopass/keyring";
-const PKEXEC: &str = "/usr/bin/pkexec";
 const KEYRING_TOOL: &str = "/usr/libexec/biopass/biopass-keyring";
 /// The TPM seals at most 128 bytes in one object.
 pub const MAX_PASSWORD_BYTES: usize = 128;
@@ -32,13 +30,6 @@ pub struct KeyringStatus {
     /// Whether the saved password is locked to Secure Boot settings (PCR 7).
     /// None when nothing is saved or the mode is unknown.
     pcr7: Option<bool>,
-}
-
-/// The current process's uid: /proc/self belongs to it.
-fn current_uid() -> Result<u32, String> {
-    std::fs::metadata("/proc/self")
-        .map(|m| m.uid())
-        .map_err(|e| format!("Could not determine the current user: {e}"))
 }
 
 fn sealed_path(uid: u32) -> PathBuf {
@@ -144,32 +135,10 @@ fn wipe(bytes: &mut [u8]) {
 /// Runs `pkexec biopass-keyring <args>`, writing `stdin_data` (if any) to its
 /// stdin, and maps the exit code.
 fn run_tool(args: &[&str], stdin_data: Option<&[u8]>) -> Result<(), String> {
-    let mut child = Command::new(PKEXEC)
-        .arg(KEYRING_TOOL)
-        .args(args)
-        .stdin(if stdin_data.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|e| match e.kind() {
-            ErrorKind::NotFound => "pkexec is not installed.".to_string(),
-            _ => format!("Failed to start pkexec: {e}"),
-        })?;
-    if let Some(data) = stdin_data {
-        // Dropping stdin closes it: the tool reads to EOF.
-        if let Some(mut stdin) = child.stdin.take() {
-            // A write error means the tool exited early; its code says why.
-            let _ = stdin.write_all(data);
-        }
-    }
-    let status = child
-        .wait()
-        .map_err(|e| format!("Failed to wait for pkexec: {e}"))?;
-    match exit_message(status.code()) {
+    let code = pkexec::run(KEYRING_TOOL, args, |stdin| {
+        stdin.write_all(stdin_data.unwrap_or_default())
+    })?;
+    match exit_message(code) {
         None => Ok(()),
         Some(msg) => Err(msg),
     }

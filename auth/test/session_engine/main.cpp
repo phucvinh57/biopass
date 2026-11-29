@@ -12,8 +12,8 @@
 #include "antispoof_check.h"
 #include "face_as.h"
 #include "face_detection.h"
-#include "model_registry.h"
 #include "session_engine.h"
+#include "user_data.h"
 
 namespace {
 
@@ -72,7 +72,7 @@ void checkFailedLoadRetries() {
   expect(ok != nullptr && ok->id == 7, "a later successful load is kept");
 }
 
-// AI anti-spoofing on, IR off, and the model id is not in the registry: the
+// AI anti-spoofing on, IR off, and the model id is not a known one: the
 // check fails on every attempt and keeps no engine.
 void checkMissingModelFailsClosed() {
   biopass::FaceMethodConfig face_config;
@@ -81,14 +81,14 @@ void checkMissingModelFailsClosed() {
   face_config.anti_spoofing.model.model_id = "no-such-model";
 
   biopass::AuthConfig config;
-  biopass::ModelRegistry registry("biopass-no-such-user");
+  const biopass::UserData data;
   biopass::SessionEngine<biopass::FaceAntiSpoofing> ai_model;
 
   const ImageRGB frame;
   const biopass::Box box{0, 0, 4, 4};
   for (int attempt = 1; attempt <= 2; ++attempt) {
     const bool passed = biopass::checkAntiSpoof(face_config, "biopass-no-such-user", frame, box,
-                                                config, registry, ai_model, nullptr);
+                                                config, data, ai_model, nullptr);
     expect(!passed, "missing model fails the check (attempt " + std::to_string(attempt) + ")");
     expect(!ai_model.loaded(),
            "missing model keeps no engine (attempt " + std::to_string(attempt) + ")");

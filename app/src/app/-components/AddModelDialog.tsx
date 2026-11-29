@@ -105,7 +105,7 @@ export function AddModelDialog({ onAdded }: AddModelDialogProps) {
           arch,
           url.trim(),
         );
-        toast.success("Model added");
+        toast.success("Model added. Save in Configuration to keep it.");
         onAdded(model);
       } else {
         const model = await cmd.models.addFromFile(
@@ -114,7 +114,7 @@ export function AddModelDialog({ onAdded }: AddModelDialogProps) {
           arch,
           filePath,
         );
-        toast.success("Model added");
+        toast.success("Model added. Save in Configuration to keep it.");
         onAdded(model);
       }
       setOpen(false);

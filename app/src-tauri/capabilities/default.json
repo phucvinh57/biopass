@@ -3,31 +3,5 @@
   "identifier": "default",
   "description": "Capability for the main window",
   "windows": ["main"],
-  "permissions": [
-    "core:default",
-    "opener:default",
-    "dialog:allow-open",
-    {
-      "identifier": "fs:allow-read",
-      "allow": [
-        {
-          "path": "$HOME/.local/share/com.ticklab.biopass/**"
-        },
-        {
-          "path": "$DATA/com.ticklab.biopass/**"
-        }
-      ]
-    },
-    {
-      "identifier": "fs:allow-exists",
-      "allow": [
-        {
-          "path": "$HOME/.local/share/com.ticklab.biopass/**"
-        },
-        {
-          "path": "$DATA/com.ticklab.biopass/**"
-        }
-      ]
-    }
-  ]
+  "permissions": ["core:default", "opener:default", "dialog:allow-open"]
 }

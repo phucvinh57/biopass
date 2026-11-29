@@ -1,14 +1,13 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { createFileRoute } from "@tanstack/react-router";
 import { RotateCcw, Save } from "lucide-react";
-import { useTheme } from "next-themes";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { FormProvider, useForm } from "react-hook-form";
 import { toast } from "sonner";
+import { SAVE_CANCELLED, SAVE_CONFLICT } from "@/bindings";
 import { cmd } from "@/commands";
 import { Button } from "@/components/ui/button";
-import { withCurrentAppearance } from "@/hooks/useThemeSync";
-import type { BiopassConfig } from "@/types/config";
+import type { BiopassConfig, StoreView } from "@/types/config";
 import {
   migrateCameraProfiles,
   withStablePaths,
@@ -19,27 +18,25 @@ import { StrategyConfig } from "./-components/StrategyConfig";
 import { biopassConfigSchema, validateConfig } from "./-components/validation";
 
 function ConfigurationRouteComponent() {
-  const [initialConfig, setInitialConfig] = useState<BiopassConfig | null>(
-    null,
-  );
+  const [view, setView] = useState<StoreView | null>(null);
+  // Bumped on every load, so the form (and the face list) starts over from
+  // what is saved.
+  const [loads, setLoads] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  useEffect(() => {
-    let canceled = false;
-
-    cmd.config
-      .load()
-      .then((loadedConfig) => {
-        if (!canceled) setInitialConfig(loadedConfig);
-      })
-      .catch((err) => {
-        if (!canceled) setLoadError(String(err));
-      });
-
-    return () => {
-      canceled = true;
-    };
+  const reload = useCallback(async () => {
+    try {
+      setView(await cmd.config.load());
+      setLoads((n) => n + 1);
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(String(err));
+    }
   }, []);
+
+  useEffect(() => {
+    reload();
+  }, [reload]);
 
   // No form for a config that can't be read: saving it would replace the
   // user's file with whatever the form holds.
@@ -55,14 +52,18 @@ function ConfigurationRouteComponent() {
             {loadError}
           </p>
           <p className="mt-1 text-muted-foreground">
-            Fix or remove the file, then reopen this page.
+            The file is root-owned: fix it with sudo, or run{" "}
+            <code className="font-mono">
+              pkexec /usr/libexec/biopass/biopass-store reset
+            </code>{" "}
+            to start over, then reopen this page.
           </p>
         </div>
       </div>
     );
   }
 
-  if (!initialConfig) {
+  if (!view) {
     return (
       <div className="flex items-center justify-center p-8">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
@@ -70,24 +71,37 @@ function ConfigurationRouteComponent() {
     );
   }
 
-  return <ConfigurationForm initialConfig={initialConfig} />;
+  return (
+    <ConfigurationForm
+      key={loads}
+      initialConfig={view.config}
+      generation={view.generation}
+      reload={reload}
+    />
+  );
 }
 
 function ConfigurationForm({
   initialConfig,
+  generation,
+  reload,
 }: {
   initialConfig: BiopassConfig;
+  /** The saved data the form started from; a save against an older one is refused. */
+  generation: number;
+  reload: () => Promise<void>;
 }) {
   const form = useForm<BiopassConfig>({
     // Legacy camera fields move into profiles; auth picks the same cameras.
     defaultValues: migrateCameraProfiles(structuredClone(initialConfig)),
     resolver: zodResolver(biopassConfigSchema),
   });
-  const { isSubmitting, isDirty } = form.formState;
-  const { theme } = useTheme();
+  const { isSubmitting } = form.formState;
 
+  // One save writes the settings, the captured and removed faces and the
+  // model list together, behind one password prompt.
   async function onSave(values: BiopassConfig) {
-    let configToSave = withCurrentAppearance(values, theme);
+    let configToSave = structuredClone(values);
 
     try {
       configToSave = withStablePaths(
@@ -104,12 +118,22 @@ function ConfigurationForm({
       const isValid = await validateConfig(configToSave);
       if (!isValid) return;
 
-      await cmd.config.save(configToSave);
-      form.reset(configToSave);
+      await cmd.config.save(configToSave, generation);
       toast.success("Settings saved successfully!");
+      await reload();
     } catch (err) {
-      console.error("Failed to save config:", err);
-      toast.error(`Failed to save config: ${err}`);
+      const message = String(err);
+      if (message === SAVE_CANCELLED) {
+        // Nothing was written; the form and the unsaved faces are kept.
+        toast.info("Not saved: the password prompt was cancelled.");
+      } else if (message === SAVE_CONFLICT) {
+        toast.error(message, {
+          action: { label: "Reload", onClick: () => void handleReset() },
+        });
+      } else {
+        console.error("Failed to save config:", err);
+        toast.error(`Failed to save config: ${message}`);
+      }
     }
   }
 
@@ -137,8 +161,15 @@ function ConfigurationForm({
     };
   }, [submit]);
 
-  function handleReset() {
-    form.reset();
+  // Back to what is saved: drops form edits, captured faces, face removals
+  // and model list changes.
+  async function handleReset() {
+    try {
+      await cmd.config.discardPending();
+    } catch (err) {
+      console.error("Failed to discard unsaved changes:", err);
+    }
+    await reload();
     toast.info("Configuration reset to last saved state");
   }
 
@@ -162,7 +193,7 @@ function ConfigurationForm({
               type="button"
               variant="outline"
               onClick={handleReset}
-              disabled={!isDirty || isSubmitting}
+              disabled={isSubmitting}
               className="flex items-center gap-2 cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />

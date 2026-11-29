@@ -5,14 +5,14 @@
 use tauri_specta::{collect_commands, Builder, ErrorHandlingMode};
 
 use crate::config::{self, CONFIG_LIMITS};
-use crate::{face, face_session, fingerprint, keyring, models, system};
+use crate::{face, face_session, fingerprint, keyring, models, store, system};
 
 pub fn builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(collect_commands![
-            config::load_config,
-            config::save_config,
-            config::set_appearance,
+            store::load_store,
+            store::save_store,
+            store::discard_pending,
             system::get_current_username,
             face_session::start_face_preview,
             face_session::stop_face_preview,
@@ -20,6 +20,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             face::list_faces,
             system::list_video_devices,
             face::delete_face,
+            face::get_face_image,
             fingerprint::enroll_fingerprint,
             fingerprint::remove_fingerprint,
             fingerprint::list_enrolled_fingerprints,
@@ -28,14 +29,17 @@ pub fn builder() -> Builder<tauri::Wry> {
             models::add_model_from_file,
             models::delete_model,
             models::rename_model,
-            models::ensure_default_models,
+            models::install_default_models,
             keyring::get_keyring_status,
             keyring::save_keyring_password,
             keyring::forget_keyring_password,
         ])
         .typ::<models::DownloadProgress>()
+        .typ::<config::BiopassConfig>()
         .constant("CONFIG_LIMITS", CONFIG_LIMITS)
         .constant("MAX_KEYRING_PASSWORD_BYTES", keyring::MAX_PASSWORD_BYTES)
+        .constant("SAVE_CANCELLED", store::SAVE_CANCELLED)
+        .constant("SAVE_CONFLICT", store::SAVE_CONFLICT)
         // Commands reject with the error string, as plain `invoke` does.
         .error_handling(ErrorHandlingMode::Throw)
 }

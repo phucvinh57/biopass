@@ -17,11 +17,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' asset: http://asset.localhost data:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'self'",
-      "assetProtocol": {
-        "enable": true,
-        "scope": ["$APPDATA/faces/**"]
-      }
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'self'"
     }
   },
   "bundle": {
@@ -55,6 +51,9 @@
           "/lib/security/libbiopass_pam.so": "../../auth/build/pam/libbiopass_pam.so",
           "/usr/bin/biopass-helper": "../../auth/build/pam/biopass-helper",
           "/usr/libexec/biopass/biopass-keyring": "../../auth/build/keyring/biopass-keyring",
+          "/usr/libexec/biopass/biopass-store": "../../auth/build/store/biopass-store",
+          "/usr/libexec/biopass/biopass-models": "../../auth/build/models/biopass-models",
+          "/usr/bin/biopass-migrate": "scripts/biopass-migrate.sh",
           "/usr/share/polkit-1/actions/com.ticklab.biopass.policy": "scripts/com.ticklab.biopass.policy",
           "/usr/lib/biopass/libbiopass_det.so": "../../auth/build/face/detection/libbiopass_det.so",
           "/usr/lib/biopass/libbiopass_reg.so": "../../auth/build/face/recognition/libbiopass_reg.so",
@@ -85,6 +84,9 @@
           "/lib64/security/libbiopass_pam.so": "../../auth/build/pam/libbiopass_pam.so",
           "/usr/bin/biopass-helper": "../../auth/build/pam/biopass-helper",
           "/usr/libexec/biopass/biopass-keyring": "../../auth/build/keyring/biopass-keyring",
+          "/usr/libexec/biopass/biopass-store": "../../auth/build/store/biopass-store",
+          "/usr/libexec/biopass/biopass-models": "../../auth/build/models/biopass-models",
+          "/usr/bin/biopass-migrate": "scripts/biopass-migrate.sh",
           "/usr/share/polkit-1/actions/com.ticklab.biopass.policy": "scripts/com.ticklab.biopass.policy",
           "/usr/lib/biopass/libbiopass_det.so": "../../auth/build/face/detection/libbiopass_det.so",
           "/usr/lib/biopass/libbiopass_reg.so": "../../auth/build/face/recognition/libbiopass_reg.so",

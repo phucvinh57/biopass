@@ -48,7 +48,7 @@ Until then, the login screen shows a short message and the keyring asks for its 
 
 ### Uninstall
 
-`apt purge biopass` deletes all saved passwords. `apt remove` and RPM uninstall keep them; delete `/var/lib/biopass` by hand.
+`apt purge biopass` deletes all saved passwords (with every user's settings and faces, see [Data.md](Data.md)). `apt remove` and RPM uninstall keep them; delete `/var/lib/biopass/keyring` by hand.
 
 ## Fix 2: skip Biopass at the login screen
 
@@ -69,7 +69,7 @@ Use this without a TPM or with a network account. You type your password at the 
 
    Not listed? Check `ls /etc/pam.d/`. Use the exact service name, not `common-auth` / `system-auth`.
 
-2. Add it in **Configuration** → **Strategy Settings** → **Ignored PAM Services** and click **Save**, e.g. `polkit-1, pkexec, gdm-password`. Or in `~/.config/com.ticklab.biopass/config.yaml`:
+2. Add it in **Configuration** → **Strategy Settings** → **Ignored PAM Services** and click **Save**, e.g. `polkit-1, pkexec, gdm-password`. Or with `sudoedit /var/lib/biopass/users/$(id -u)/config.yaml`:
 
    ```yaml
    strategy:
