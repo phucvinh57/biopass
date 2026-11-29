@@ -8,6 +8,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use base64::{engine::general_purpose, Engine as _};
+use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
 use crate::blocking::run_blocking;
@@ -273,9 +274,54 @@ fn is_ready_reply(line: &str) -> bool {
     line == "READY" || line.starts_with("ERR")
 }
 
-// Frame length from an `OK <byte_count>` header.
+// Frame length from an `OK <byte_count> ...` header.
 fn frame_len(line: &str) -> Option<usize> {
-    line.strip_prefix("OK ")?.parse().ok()
+    line.strip_prefix("OK ")?.split(' ').next()?.parse().ok()
+}
+
+/// Face boxes the helper found in a preview frame, in frame pixels, largest
+/// first (the face a capture would take).
+#[derive(Debug, Default, Clone, PartialEq, Serialize)]
+struct FrameFaces {
+    width: u32,
+    height: u32,
+    /// `[x1, y1, x2, y2]` per face.
+    faces: Vec<[u32; 4]>,
+}
+
+/// Parses `OK <n> <w> <h> <count> [<x1> <y1> <x2> <y2>]*count`. A header
+/// without boxes or with malformed ones yields no boxes: they only decorate
+/// the preview, so they never fail a frame.
+fn frame_faces(line: &str) -> FrameFaces {
+    fn parse(line: &str) -> Option<FrameFaces> {
+        let mut tokens = line.strip_prefix("OK ")?.split(' ').skip(1);
+        let mut next = || -> Option<u32> { tokens.next()?.parse().ok() };
+        let (width, height, count) = (next()?, next()?, next()?);
+        let mut faces = Vec::new();
+        for _ in 0..count {
+            let b = [next()?, next()?, next()?, next()?];
+            if b[0] >= b[2] || b[1] >= b[3] || b[2] > width || b[3] > height {
+                return None;
+            }
+            faces.push(b);
+        }
+        // Any token left over, numeric or not, means a malformed header.
+        tokens.next().is_none().then_some(FrameFaces {
+            width,
+            height,
+            faces,
+        })
+    }
+    parse(line).unwrap_or_default()
+}
+
+/// One preview frame as the `face-preview-frame` event sends it.
+#[derive(Clone, Serialize)]
+struct PreviewFrame {
+    /// Base64 JPEG.
+    jpeg: String,
+    #[serde(flatten)]
+    faces: FrameFaces,
 }
 
 fn is_frame_reply(line: &str) -> bool {
@@ -306,15 +352,19 @@ fn read_payload<R: Read>(reader: &mut R, len: usize, max: usize) -> io::Result<V
     Ok(buf)
 }
 
-/// `FRAME` -> `OK <n>\n<n bytes>` (Some) | `ERR <msg>` (None).
+/// `FRAME` -> `OK <n> <faces>\n<n bytes>` (Some) | `ERR <msg>` (None).
 /// An `Err` leaves the stream out of sync; the caller must drop the helper.
-fn request_frame<W: Write>(io: &mut ChildIO<W>, timeout: Duration) -> io::Result<Option<Vec<u8>>> {
+fn request_frame<W: Write>(
+    io: &mut ChildIO<W>,
+    timeout: Duration,
+) -> io::Result<Option<(Vec<u8>, FrameFaces)>> {
     io.send(b"FRAME\n", timeout)?;
     let header = read_reply(&mut io.stdout, is_frame_reply)?;
     let Some(len) = frame_len(&header) else {
         return Ok(None);
     };
-    read_payload(&mut io.stdout, len, MAX_FRAME_BYTES).map(Some)
+    let jpeg = read_payload(&mut io.stdout, len, MAX_FRAME_BYTES)?;
+    Ok(Some((jpeg, frame_faces(&header))))
 }
 
 #[derive(Debug, PartialEq)]
@@ -351,8 +401,12 @@ fn frame_loop(
             Err(_) => break,
         };
         match frame {
-            Ok(Some(frame)) => {
-                let _ = app.emit(PREVIEW_EVENT, general_purpose::STANDARD.encode(&frame));
+            Ok(Some((jpeg, faces))) => {
+                let frame = PreviewFrame {
+                    jpeg: general_purpose::STANDARD.encode(&jpeg),
+                    faces,
+                };
+                let _ = app.emit(PREVIEW_EVENT, frame);
             }
             Ok(None) => {} // ERR from the helper: skip this frame.
             Err(e) => {
@@ -578,8 +632,50 @@ mod tests {
     #[test]
     fn request_frame_reads_ok_and_bytes() {
         let mut io = io_with(b"noise\nOK 5\nab\ncd");
-        assert_eq!(request_frame(&mut io, T).unwrap(), Some(b"ab\ncd".to_vec()));
+        assert_eq!(
+            request_frame(&mut io, T).unwrap(),
+            Some((b"ab\ncd".to_vec(), FrameFaces::default()))
+        );
         assert_eq!(io.stdin, b"FRAME\n");
+    }
+
+    #[test]
+    fn request_frame_reads_face_boxes() {
+        let mut io = io_with(b"OK 2 640 480 2 10 20 110 140 300 40 350 90\nab");
+        let (jpeg, faces) = request_frame(&mut io, T).unwrap().unwrap();
+        assert_eq!(jpeg, b"ab");
+        assert_eq!(
+            faces,
+            FrameFaces {
+                width: 640,
+                height: 480,
+                faces: vec![[10, 20, 110, 140], [300, 40, 350, 90]],
+            }
+        );
+    }
+
+    #[test]
+    fn frame_with_no_faces_has_size_only() {
+        let faces = frame_faces("OK 2 640 480 0");
+        assert_eq!((faces.width, faces.height), (640, 480));
+        assert!(faces.faces.is_empty());
+    }
+
+    #[test]
+    fn malformed_face_boxes_are_dropped() {
+        for header in [
+            "OK 2 640 480 2 10 20 110 140",   // fewer boxes than counted
+            "OK 2 640 480 1 10 20 110 140 9", // trailing junk
+            "OK 2 640 480 1 110 20 10 140",   // x1 >= x2
+            "OK 2 640 480 1 10 20 700 140",   // outside the frame
+            "OK 2 640 480 1 10 -20 110 140",  // negative
+            "OK 2 640 480 x",                 // not a number
+            "OK 2 640 480 0 abc",             // trailing non-numeric junk
+            "OK 2 640 480 0 ",                // trailing space
+        ] {
+            assert_eq!(frame_faces(header), FrameFaces::default(), "{header}");
+            assert_eq!(frame_len(header), Some(2), "{header}");
+        }
     }
 
     #[test]
