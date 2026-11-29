@@ -39,11 +39,12 @@ in
     }) cfg.services;
 
     environment.systemPackages = [ cfg.package ];
-    # The app saves the keyring password through pkexec.
+    # The app saves settings, faces, models and the keyring password
+    # through pkexec.
     security.polkit.enable = lib.mkDefault true;
 
     # Biopass runs these by absolute /usr paths: the PAM module runs the
-    # helper, the app runs biopass-keyring through pkexec, and the bundled
+    # helper, the app runs the biopass-* tools through pkexec, and the bundled
     # libcamera loads its IPA modules from /usr/lib/biopass.
     systemd.tmpfiles.rules = [
       "L+ /usr/bin/biopass-helper - - - - ${cfg.package}/bin/biopass-helper"
@@ -52,6 +53,9 @@ in
       "L+ /usr/lib/biopass - - - - ${cfg.package}/lib/biopass"
       "L+ /usr/share/biopass - - - - ${cfg.package}/share/biopass"
       "d /var/lib/biopass 0755 root root -"
+      "d /var/lib/biopass/models 0755 root root -"
+      "d /var/lib/biopass/users 0711 root root -"
+      "d /var/log/biopass 0755 root root -"
     ];
 
     # Before every password rule of the service, so the face or fingerprint
