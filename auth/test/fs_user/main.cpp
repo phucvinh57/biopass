@@ -14,7 +14,6 @@
 #include <sstream>
 #include <string>
 
-#include "auth_config.h"
 #include "fs_user.h"
 
 namespace {
@@ -49,6 +48,16 @@ bool ownedBy(const std::string& path, uid_t uid) {
   return lstat(path.c_str(), &st) == 0 && st.st_uid == uid;
 }
 
+// Creates <data>/{faces,debugs,logs} (0700), tolerating existing entries.
+int makeDataDirs(const std::string& data) {
+  for (const std::string& dir : {data, data + "/faces", data + "/debugs", data + "/logs"}) {
+    if (mkdir(dir.c_str(), 0700) != 0 && errno != EEXIST) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
 mode_t modeOf(const std::string& path) {
   struct stat st{};
   lstat(path.c_str(), &st);
@@ -79,7 +88,7 @@ int main() {
   {
     biopass::ScopedFsUser as_user(kUser, kGroup);
     expect(as_user.ok(), "switching filesystem user succeeds as root");
-    expect(biopass::setupDataDirs(data) == 0, "setupDataDirs creates the tree as the user");
+    expect(makeDataDirs(data) == 0, "the tree is created as the user");
   }
   expect(ownedBy(data, kUser) && ownedBy(data + "/logs", kUser), "data dirs are owned by the user");
   expect(modeOf(data + "/faces") == 0700, "faces dir is private (0700)");
@@ -105,7 +114,7 @@ int main() {
   expect(symlink(victim_dir.c_str(), debugs.c_str()) == 0, "plant symlinked debugs dir");
   {
     biopass::ScopedFsUser as_user(kUser, kGroup);
-    expect(biopass::setupDataDirs(data) == 0, "setupDataDirs tolerates existing entries");
+    expect(makeDataDirs(data) == 0, "existing entries are tolerated");
     FILE* f = std::fopen((debugs + "/new.jpg").c_str(), "w");
     expect(f == nullptr, "create inside symlinked root dir is denied");
     if (f) {

@@ -39,6 +39,8 @@
 #include "shadow_check.h"
 #include "status_reporter.h"
 #include "tpm_seal.h"
+#include "user_data.h"
+#include "user_log.h"
 #include "user_paths.h"
 
 using biopass::Detection;
@@ -61,19 +63,24 @@ std::string todayDateString() {
 // which may parse them as a line protocol (e.g. GNOME Shell's polkit agent
 // reads polkit-agent-helper-1's output). Any stray line breaks its state
 // machine and makes it retry auth in a tight loop (`pkexec id` hangs).
-// Logs go only to a per-day file, and only in Debug Mode.
+// Logs go only to a per-day file under /var/log/biopass/<uid> (core/user_log.h),
+// and only in Debug Mode.
 void setupBiopassLogger(const std::string& username, bool debug) {
   std::vector<spdlog::sink_ptr> sinks;
 
   const std::optional<biopass::UserPaths> user =
       debug ? biopass::resolveUser(username) : std::nullopt;
   if (user) {
-    // The log lives in a user-writable dir: open it as the user so a planted
-    // symlink can't make root append to (or create) a file elsewhere. The
-    // sink keeps the fd, so later writes need no guard.
-    biopass::ScopedFsUser as_user(user->uid, user->gid);
-    if (as_user.ok() && biopass::setupDataDirs(user->data_dir) == 0) {
-      const std::string log_path = user->logsDir() + "/" + todayDateString() + ".log";
+    // Root-owned all the way down, so no path here is the user's to swap for
+    // a symlink. The sink opens the file through the checked directory fd and
+    // keeps its own fd, so the directory can be closed afterwards.
+    const biopass::LogRoot root;
+    biopass::UniqueFd dir(biopass::openUserLogDir(root, user->uid));
+    const std::string log_path =
+        dir.ok()
+            ? biopass::touchLogFile(dir.get(), todayDateString() + ".log", root.owner, user->uid)
+            : std::string();
+    if (!log_path.empty()) {
       try {
         sinks.push_back(std::make_shared<spdlog::sinks::basic_file_sink_mt>(log_path,
                                                                             /*truncate=*/false));
@@ -238,11 +245,15 @@ bool releaseKeyringPassword(const std::string& username, const std::string& serv
 
 // Streams JPEG frames over stdout, reads commands on stdin:
 //   FRAME          -> OK <byte_count>\n<bytes> | ERR <msg>\n
-//   CAPTURE <path> -> detect + crop face to <path>: OK\n | NO_FACE\n | ERR <msg>\n
+//   CAPTURE        -> detect + crop the face, as a JPEG:
+//                     OK <byte_count>\n<bytes> | NO_FACE\n | ERR <msg>\n
 //   QUIT           -> exit
 // The camera stays open across commands so preview and capture share one
-// handle (cameras are usually single-consumer).
-int previewSession(const std::string& cameraPath, const std::string& modelPath, int jpegQuality) {
+// handle (cameras are usually single-consumer). The app runs this as the
+// user. A captured face goes back over stdout, never into a file: the app
+// keeps it in memory until biopass-store saves it, so nothing the user's
+// other processes can write sits between the capture and the store.
+int previewSession(const std::string& cameraPath, const std::string& modelSha256, int jpegQuality) {
   std::optional<std::string> deviceOpt;
   if (!cameraPath.empty()) {
     deviceOpt = cameraPath;
@@ -262,9 +273,14 @@ int previewSession(const std::string& cameraPath, const std::string& modelPath, 
   }
 
   std::unique_ptr<FaceDetection> faceDetector;
-  if (!modelPath.empty()) {
+  if (!modelSha256.empty()) {
     try {
-      faceDetector = std::make_unique<FaceDetection>(biopass::loadModelFile(modelPath));
+      biopass::ModelBytes model;
+      if (biopass::readStoreModel(biopass::StoreRoot{}, modelSha256, model.data) !=
+          biopass::StoreRead::Ok) {
+        throw std::runtime_error("the model is not installed");
+      }
+      faceDetector = std::make_unique<FaceDetection>(model);
     } catch (const std::exception& e) {
       std::cout << "ERR failed to load detection model: " << e.what() << "\n" << std::flush;
       return 1;
@@ -297,12 +313,11 @@ int previewSession(const std::string& cameraPath, const std::string& modelPath, 
       continue;
     }
 
-    if (line.rfind("CAPTURE ", 0) == 0) {
+    if (line == "CAPTURE") {
       if (!faceDetector) {
         std::cout << "ERR detection model not loaded\n" << std::flush;
         continue;
       }
-      std::string outPath = line.substr(8);
       ImageRGB img = session->capture();
       if (img.empty()) {
         std::cout << "ERR capture failed\n" << std::flush;
@@ -313,11 +328,14 @@ int previewSession(const std::string& cameraPath, const std::string& modelPath, 
         std::cout << "NO_FACE\n" << std::flush;
         continue;
       }
-      if (!saveImage(outPath, faces[0].image)) {
-        std::cout << "ERR save failed\n" << std::flush;
+      if (!encodeJpeg(faces[0].image, 95, jpegBuf)) {
+        std::cout << "ERR jpeg encode failed\n" << std::flush;
         continue;
       }
-      std::cout << "OK\n" << std::flush;
+      std::cout << "OK " << jpegBuf.size() << "\n";
+      std::cout.write(reinterpret_cast<const char*>(jpegBuf.data()),
+                      static_cast<std::streamsize>(jpegBuf.size()));
+      std::cout.flush();
       continue;
     }
 
@@ -333,7 +351,14 @@ biopass::HelperExit authenticate(const std::string& username, const std::string&
   // Counted from here so config and model loading come out of the budget too.
   const auto deadline = std::chrono::steady_clock::now() + biopass::kAuthBudget;
 
-  const std::optional<biopass::BiopassConfig> loaded = biopass::readConfig(pUsername);
+  // Config, model ids and faces all come from the root-owned store, opened
+  // once. No store (or one that fails its checks) means Biopass is not set
+  // up for this user: step aside and let the password prompt run.
+  const biopass::UserData data = biopass::UserData::load(username);
+  if (!data.store) {
+    return HelperExit::Ignore;
+  }
+  const std::optional<biopass::BiopassConfig> loaded = biopass::readConfig(*data.store);
   if (!loaded) {
     return HelperExit::Ignore;  // no usable config.yaml
   }
@@ -360,7 +385,8 @@ biopass::HelperExit authenticate(const std::string& username, const std::string&
     switch (method) {
       case biopass::MethodKind::Face:
         if (config.methods.face.enable) {
-          manager.addMethod(std::make_unique<biopass::FaceAuth>(config.methods.face, username));
+          manager.addMethod(
+              std::make_unique<biopass::FaceAuth>(config.methods.face, username, data));
           numOfMethods++;
         }
         break;
@@ -399,12 +425,13 @@ int main(int argc, char** argv) {
   auto preview_cmd = app.add_subcommand(
       "preview-session",
       "Long-running camera session: streams JPEG frames + handles capture via stdin/stdout");
-  std::string previewCameraPath, previewModelPath;
+  std::string previewCameraPath, previewModelSha256;
   int previewQuality = 70;
   preview_cmd->add_option("--camera,-c", previewCameraPath,
                           "Camera device path (e.g. /dev/video0). Empty = auto-select first.");
-  preview_cmd->add_option("--model,-m", previewModelPath,
-                          "Detection model path (required for CAPTURE command)");
+  preview_cmd->add_option("--model-sha256", previewModelSha256,
+                          "SHA-256 of the detection model in /var/lib/biopass/models "
+                          "(required for the CAPTURE command)");
   preview_cmd->add_option("--quality,-q", previewQuality,
                           "JPEG encoding quality 1-100 (default 70)");
 
@@ -435,7 +462,7 @@ int main(int argc, char** argv) {
   }
 
   if (app.got_subcommand(preview_cmd)) {
-    return previewSession(previewCameraPath, previewModelPath, previewQuality);
+    return previewSession(previewCameraPath, previewModelSha256, previewQuality);
   }
 
   if (app.got_subcommand(auth_cmd)) {

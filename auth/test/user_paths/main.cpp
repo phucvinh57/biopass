@@ -1,7 +1,7 @@
-// Checks resolveUser (core/user_paths.h), and that a user with no passwd
-// entry gets no config or faces even when $HOME holds them: paths come from
-// the passwd entry only, never from $HOME or a system-wide fallback. Exits
-// non-zero on any failure.
+// Checks resolveUser (core/user_paths.h), and that nothing is ever read from
+// a home directory: a home holding Biopass 1.x config and faces gives no
+// config, no faces and no models unless the root-owned store has them
+// (core/user_store.h). Exits non-zero on any failure.
 
 #include <pwd.h>
 #include <stdlib.h>
@@ -14,7 +14,9 @@
 #include <string>
 
 #include "auth_config.h"
+#include "user_data.h"
 #include "user_paths.h"
+#include "user_store.h"
 
 namespace {
 
@@ -62,8 +64,12 @@ int main() {
   expect(fillHome(home), "fill temp home with config and a face");
   setenv("HOME", home, 1);
 
-  expect(!biopass::readConfig(kUnknown), "unknown user: no config, $HOME is not used");
-  expect(biopass::listFaces(kUnknown).empty(), "unknown user: no faces, $HOME is not used");
+  // An empty store root: whatever $HOME holds, there is no data.
+  const biopass::StoreRoot empty_root{home, "store", geteuid()};
+  expect(!biopass::UserStore::open(kUnknown, empty_root), "unknown user: no store");
+  expect(!biopass::UserData::load(kUnknown, empty_root).store,
+         "unknown user: no data, $HOME is not used");
+  expect(!biopass::UserData::load(kUnknown).store, "unknown user: no data in the real store");
 
   expect(!biopass::resolveUser(kUnknown), "resolveUser: unknown user -> nullopt");
   expect(!biopass::resolveUser(""), "resolveUser: empty name -> nullopt");
@@ -77,13 +83,11 @@ int main() {
            "resolveUser: current user -> its uid and gid");
     expect(user && user->home == pw_home && user->home != home,
            "resolveUser: home comes from passwd, not $HOME");
-    expect(user && user->configFile() == pw_home + "/.config/com.ticklab.biopass/config.yaml" &&
-               user->dbFile() == pw_home + "/.config/com.ticklab.biopass/biopass.db",
-           "resolveUser: config and db paths");
-    expect(user && user->facesDir() == pw_home + "/.local/share/com.ticklab.biopass/faces" &&
-               user->debugsDir() == pw_home + "/.local/share/com.ticklab.biopass/debugs" &&
-               user->logsDir() == pw_home + "/.local/share/com.ticklab.biopass/logs",
-           "resolveUser: data paths");
+    setenv("HOME", home, 1);
+    const biopass::UserData data = biopass::UserData::load(self->pw_name, empty_root);
+    expect(!data.store, "current user with files in $HOME but no store: no data");
+    expect(data.resolveModel("yolov8n-face").has_value() && !data.resolveModel("my-model"),
+           "without a store only built-in model ids resolve");
   }
 
   std::printf("%s\n", g_failures == 0 ? "ALL PASS" : "FAILURES");

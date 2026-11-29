@@ -1,7 +1,7 @@
 add_executable(pkexec_uid_test main.cpp)
 
 target_include_directories(pkexec_uid_test PRIVATE
-    ${CMAKE_SOURCE_DIR}/keyring
+    ${CMAKE_SOURCE_DIR}/core
 )
 
 add_test(NAME pkexec_uid COMMAND pkexec_uid_test)

@@ -15,6 +15,7 @@ target_include_directories(biopass_keyring PUBLIC
 )
 
 target_link_libraries(biopass_keyring PUBLIC
+    biopass_core
     PkgConfig::TSS2
     PkgConfig::LIBCRYPT
 )

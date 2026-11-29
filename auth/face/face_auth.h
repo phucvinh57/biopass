@@ -13,8 +13,8 @@
 #include "face_as.h"
 #include "face_detection.h"
 #include "face_recognition.h"
-#include "model_registry.h"
 #include "session_engine.h"
+#include "user_data.h"
 
 namespace biopass {
 
@@ -29,10 +29,11 @@ class FaceAuth : public IAuthMethod {
   using CameraShareProbe = bool (*)(const std::optional<std::string>& main_path,
                                     const std::string& ir_path);
 
-  // One sqlite connection per auth session, reused for every model_id lookup.
+  // data: the user's store and model ids, opened once per helper run
+  // (UserData::load). An empty one means no faces and no models.
   // open_camera: openCameraSession() unless a test passes a fake.
   // The camera profile is picked once here, for this helper run.
-  FaceAuth(const FaceMethodConfig& config, const std::string& username,
+  FaceAuth(const FaceMethodConfig& config, const std::string& username, UserData data,
            CameraOpener open_camera = nullptr,
            CameraShareProbe share_camera = shareLibcameraCamera);
   ~FaceAuth() override = default;
@@ -64,12 +65,12 @@ class FaceAuth : public IAuthMethod {
   bool ensureModelsLoaded();
   // True once `face` matches one of the user's enrolled images.
   bool matchAgainstEnrolled(const std::string& username, const ImageRGB& face,
-                            const std::vector<std::string>& enrolled_paths);
+                            const std::vector<std::string>& enrolled_names);
 
   FaceMethodConfig face_config_;
-  // Owner of the registry and model files, which are read as this user.
+  // Models are loaded with this user's filesystem permissions.
   std::string username_;
-  ModelRegistry model_registry_;
+  UserData data_;
   CameraOpener open_camera_;
   bool sequential_ir_ = false;
   // Opened by isAvailable() (hence mutable) and kept for the auth session.

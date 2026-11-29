@@ -8,18 +8,9 @@
 #include <cstring>
 #include <utility>
 
-#include "fs_user.h"
-#include "user_file.h"
-#include "user_paths.h"
+#include "user_store.h"
 
 namespace biopass {
-
-namespace {
-
-// Real configs are a few hundred bytes.
-constexpr size_t kMaxConfigBytes = 1 << 20;
-
-}  // namespace
 
 namespace {
 
@@ -268,7 +259,7 @@ std::optional<BiopassConfig> parseConfig(const std::string& text) {
   try {
     const YAML::Node yaml = YAML::Load(text);
 
-    // Only the app migrates an older schema.
+    // An older schema is migrated by biopass-store, never here.
     const int schema_version = yaml["schema_version"] ? yaml["schema_version"].as<int>() : 0;
     if (schema_version != kCurrentSchemaVersion) {
       spdlog::warn("Biopass: config.yaml schema_version {} does not match expected {}, ignoring it",
@@ -284,41 +275,12 @@ std::optional<BiopassConfig> parseConfig(const std::string& text) {
   }
 }
 
-std::optional<BiopassConfig> readConfig(const std::string& username) {
-  // The config path is user-controlled, so it is read as the user and only
-  // if it is a regular file. Anything else counts as missing.
-  const std::optional<UserPaths> user = resolveUser(username);
-  if (!user) {
-    return std::nullopt;
-  }
-  const std::optional<std::string> text =
-      readUserFile(username, user->configFile(), kMaxConfigBytes);
+std::optional<BiopassConfig> readConfig(const UserStore& store) {
+  const std::optional<std::string> text = store.readFile("config.yaml", kMaxStoreConfigBytes);
   if (!text) {
     return std::nullopt;
   }
   return parseConfig(*text);
-}
-
-static int mkdir_p(const std::string& path) {
-  size_t pos = 0;
-  std::string dir;
-  int ret;
-  while ((pos = path.find('/', pos)) != std::string::npos) {
-    dir = path.substr(0, pos++);
-    if (dir.empty())
-      continue;
-    ret = mkdir(dir.c_str(), 0700);
-    if (ret == -1 && errno != EEXIST) {
-      spdlog::error("Biopass: Failed to create directory '{}': {}", dir, strerror(errno));
-      return 1;
-    }
-  }
-  ret = mkdir(path.c_str(), 0700);
-  if (ret == -1 && errno != EEXIST) {
-    spdlog::error("Biopass: Failed to create directory '{}': {}", path, strerror(errno));
-    return 1;
-  }
-  return 0;
 }
 
 bool hasImageExtension(const std::string& name) {
@@ -331,46 +293,6 @@ bool hasImageExtension(const std::string& name) {
       ch = static_cast<char>(ch - 'A' + 'a');
   }
   return ext == "jpg" || ext == "jpeg" || ext == "png";
-}
-
-std::vector<std::string> listFaces(const std::string& username) {
-  std::vector<std::string> faces;
-  const std::optional<UserPaths> user = resolveUser(username);
-  if (!user) {
-    return faces;
-  }
-  const std::string dir = user->facesDir();
-  // The dir is the user's: list it as the user. Callers read each file with
-  // readUserFile(), which skips anything that isn't a regular file.
-  ScopedFsUser as_user(user->uid, user->gid);
-  if (!as_user.ok())
-    return faces;
-  DIR* dp = opendir(dir.c_str());
-  if (!dp)
-    return faces;
-
-  struct dirent* entry;
-  while ((entry = readdir(dp)) != nullptr) {
-    std::string name(entry->d_name);
-    if (hasImageExtension(name)) {
-      faces.push_back(dir + "/" + name);
-    }
-  }
-  closedir(dp);
-  std::sort(faces.begin(), faces.end());
-  return faces;
-}
-
-int setupDataDirs(const std::string& dataDir) {
-  if (dataDir.empty()) {
-    return 1;
-  }
-  for (const char* sub : {"/faces", "/debugs", "/logs"}) {
-    if (mkdir_p(dataDir + sub) != 0) {
-      return 1;
-    }
-  }
-  return 0;
 }
 
 }  // namespace biopass

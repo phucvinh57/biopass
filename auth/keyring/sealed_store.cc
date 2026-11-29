@@ -6,60 +6,11 @@
 #include <unistd.h>
 
 #include "sealed_file.h"
+#include "secure_dir.h"
 
 namespace biopass {
 
 namespace {
-
-// Closes the fd on scope exit.
-class Fd {
- public:
-  explicit Fd(int fd = -1) : fd_(fd) {}
-  ~Fd() {
-    if (fd_ >= 0) {
-      close(fd_);
-    }
-  }
-  Fd(const Fd&) = delete;
-  Fd& operator=(const Fd&) = delete;
-  int get() const { return fd_; }
-
- private:
-  int fd_;
-};
-
-bool safeDir(int fd, uid_t owner) {
-  struct stat st{};
-  return fstat(fd, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == owner &&
-         (st.st_mode & (S_IWGRP | S_IWOTH)) == 0;
-}
-
-// Opens `name` under `parent` (AT_FDCWD for an absolute path) as a directory,
-// creating it with `mode` if asked. -1 with errno = ENOENT when it is missing,
-// EPERM when it fails the ownership/mode check.
-int openDir(int parent, const std::string& name, bool create, mode_t mode, uid_t owner) {
-  constexpr int kFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
-  int fd = openat(parent, name.c_str(), kFlags);
-  if (fd < 0 && errno == ENOENT && create) {
-    if (mkdirat(parent, name.c_str(), mode) != 0 && errno != EEXIST) {
-      return -1;
-    }
-    fd = openat(parent, name.c_str(), kFlags);
-    // mkdir applies the umask; set the intended mode on what we created.
-    if (fd >= 0 && safeDir(fd, owner)) {
-      fchmod(fd, mode);
-    }
-  }
-  if (fd < 0) {
-    return -1;
-  }
-  if (!safeDir(fd, owner)) {
-    close(fd);
-    errno = EPERM;
-    return -1;
-  }
-  return fd;
-}
 
 // Opens the store directory (and its parent). Returns the store dir fd, or -1
 // with `result` set.
@@ -69,14 +20,14 @@ int openStore(const SealedStore& store, bool create, StoreResult& result) {
     result = StoreResult::Error;
     return -1;
   }
-  Fd parent(openDir(AT_FDCWD, store.dir.substr(0, slash), create, 0755, store.owner));
+  UniqueFd parent(openDirAt(AT_FDCWD, store.dir.substr(0, slash), create, 0755, store.owner));
   if (parent.get() < 0) {
     result = errno == ENOENT  ? StoreResult::NotFound
              : errno == EPERM ? StoreResult::Unsafe
                               : StoreResult::Error;
     return -1;
   }
-  const int dir = openDir(parent.get(), store.dir.substr(slash + 1), create, 0711, store.owner);
+  const int dir = openDirAt(parent.get(), store.dir.substr(slash + 1), create, 0711, store.owner);
   if (dir < 0) {
     result = errno == ENOENT  ? StoreResult::NotFound
              : errno == EPERM ? StoreResult::Unsafe
@@ -85,27 +36,12 @@ int openStore(const SealedStore& store, bool create, StoreResult& result) {
   return dir;
 }
 
-bool writeAll(int fd, const uint8_t* data, size_t len) {
-  while (len > 0) {
-    const ssize_t n = write(fd, data, len);
-    if (n < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
-      return false;
-    }
-    data += n;
-    len -= static_cast<size_t>(n);
-  }
-  return true;
-}
-
 // Atomically replaces `name` in the store with `data` (temp file, fsync,
 // rename, fsync dir), creating the directories as needed.
 StoreResult writeAtomic(const SealedStore& store, const std::string& name,
                         const std::vector<uint8_t>& data, mode_t mode) {
   StoreResult result = StoreResult::Error;
-  Fd dir(openStore(store, /*create=*/true, result));
+  UniqueFd dir(openStore(store, /*create=*/true, result));
   if (dir.get() < 0) {
     return result;
   }
@@ -122,8 +58,8 @@ StoreResult writeAtomic(const SealedStore& store, const std::string& name,
     return StoreResult::Error;
   }
   {
-    Fd file(raw);
-    if (fchmod(file.get(), mode) != 0 || !writeAll(file.get(), data.data(), data.size()) ||
+    UniqueFd file(raw);
+    if (fchmod(file.get(), mode) != 0 || !writeAllFd(file.get(), data.data(), data.size()) ||
         fsync(file.get()) != 0) {
       unlinkat(dir.get(), tmp.c_str(), 0);
       return StoreResult::Error;
@@ -139,7 +75,7 @@ StoreResult writeAtomic(const SealedStore& store, const std::string& name,
 
 StoreResult removeAt(const SealedStore& store, const std::string& name) {
   StoreResult result = StoreResult::Error;
-  Fd dir(openStore(store, /*create=*/false, result));
+  UniqueFd dir(openStore(store, /*create=*/false, result));
   if (dir.get() < 0) {
     return result;
   }
@@ -172,12 +108,12 @@ StoreResult writeSealedMode(const SealedStore& store, uid_t uid, bool pcr7) {
 StoreResult readSealed(const SealedStore& store, uid_t uid, std::vector<uint8_t>& out) {
   out.clear();
   StoreResult result = StoreResult::Error;
-  Fd dir(openStore(store, /*create=*/false, result));
+  UniqueFd dir(openStore(store, /*create=*/false, result));
   if (dir.get() < 0) {
     return result;
   }
   const std::string name = sealedFileName(uid);
-  Fd file(openat(dir.get(), name.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
+  UniqueFd file(openat(dir.get(), name.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC));
   if (file.get() < 0) {
     return errno == ENOENT  ? StoreResult::NotFound
            : errno == ELOOP ? StoreResult::Unsafe
