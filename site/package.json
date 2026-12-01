@@ -1,0 +1,26 @@
+{
+  "name": "biopass-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun run render && bun scripts/build.mjs",
+    "dev": "wrangler dev",
+    "deploy": "bun run build && wrangler deploy",
+    "capture": "bun scripts/capture.mjs",
+    "studio": "remotion studio src/index.tsx",
+    "render": "remotion render src/index.tsx BiopassDemo out/biopass-demo.mp4 --codec=h264 --pixel-format=yuv420p --concurrency=4",
+    "upload-demo": "wrangler r2 object put packages/biopass/biopass-demo.mp4 --file out/biopass-demo.mp4 --content-type video/mp4 --cache-control 'public, max-age=3600' --remote"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.548",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.548"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "playwright": "1.65.1",
+    "typescript": "7.0.2",
+    "wrangler": "^4.169.1"
+  }
+}

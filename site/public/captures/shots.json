@@ -1,0 +1,62 @@
+{
+  "strategy": {
+    "x": 156,
+    "y": 230,
+    "width": 790,
+    "height": 32
+  },
+  "methods": {
+    "x": 168,
+    "y": 278,
+    "width": 659,
+    "height": 48
+  },
+  "face-ready": {
+    "x": 185,
+    "y": 598.625,
+    "width": 730,
+    "height": 36
+  },
+  "face-preview": {
+    "x": 185,
+    "y": 598.625,
+    "width": 635.1875,
+    "height": 36
+  },
+  "face-pending": {
+    "x": 189,
+    "y": 635.125,
+    "width": 47.46875,
+    "height": 15
+  },
+  "face-saved": {
+    "x": 185,
+    "y": 479.625,
+    "width": 176.5,
+    "height": 176.5
+  },
+  "finger-ready": {
+    "x": 185,
+    "y": 468,
+    "width": 730,
+    "height": 36
+  },
+  "finger-scan": {
+    "x": 760,
+    "y": 680,
+    "width": 299,
+    "height": 39
+  },
+  "finger-done": {
+    "x": 194,
+    "y": 313,
+    "width": 114.40625,
+    "height": 20
+  },
+  "models": {
+    "x": 97,
+    "y": 196,
+    "width": 113.828125,
+    "height": 16
+  }
+}

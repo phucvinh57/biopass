@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#110e1a">
+  <meta name="description" content="Manage face recognition and fingerprint sign-in on Linux with Biopass. Watch the desktop walkthrough and compare biometric sign-in options.">
+  <meta property="og:title" content="Biopass · Face and fingerprint sign-in for Linux">
+  <meta property="og:description" content="An open-source Linux desktop app for face recognition and fingerprint sign-in.">
+  <meta property="og:url" content="https://biopass.phucvinh57.dev/">
+  <meta property="og:image" content="https://biopass.phucvinh57.dev/methods.png">
+  <meta property="og:type" content="website">
+  <link rel="canonical" href="https://biopass.phucvinh57.dev/">
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/site.css">
+  <title>Biopass · Face and fingerprint sign-in for Linux</title>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="masthead">
+    <div class="shell nav">
+      <a class="brand" href="/"><img src="/logo.svg" width="32" height="32" alt="">Biopass</a>
+      <nav aria-label="Main navigation">
+        <a href="#demo">Demo</a>
+        <a href="#compare">Compare</a>
+        <a href="#install">Install</a>
+      </nav>
+      <a class="source" href="https://github.com/phucvinh57/biopass">GitHub</a>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="shell hero-layout">
+        <div class="hero-copy">
+          <p class="eyebrow">Open-source biometrics for Linux</p>
+          <h1 id="hero-title">Sign in with your <em>face or fingerprint.</em></h1>
+          <p class="intro">Enroll biometrics and choose how you sign in from one desktop app. Biopass integrates with Linux PAM for authentication on your device.</p>
+          <div class="actions">
+            <a class="button primary" href="#install">Get Biopass</a>
+            <a class="button secondary" href="#demo"><span class="play" aria-hidden="true"></span>Watch the demo</a>
+          </div>
+        </div>
+        <figure class="capture">
+          <div class="window">
+            <div class="window-bar" aria-hidden="true"><span></span><span></span><span></span> Biopass</div>
+            <img src="/methods.png" width="1100" height="760" alt="Biopass desktop app showing face recognition and fingerprint enabled in Authentication Methods." fetchpriority="high">
+          </div>
+          <figcaption>Biopass desktop app · Authentication settings</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="shell walkthrough section" id="demo" aria-labelledby="demo-title">
+      <div>
+        <p class="eyebrow">Desktop walkthrough</p>
+        <h2 id="demo-title">From enrollment to sign-in</h2>
+        <p class="section-copy">See how to enable a sign-in method, capture a face sample, and enroll a fingerprint in the Biopass app.</p>
+        <p class="note">35-second silent demo with on-screen captions and a simulated Linux sign-in.</p>
+        <details>
+          <summary>Read the walkthrough</summary>
+          <ol>
+            <li>In Configuration, enable face recognition, fingerprint, or both.</li>
+            <li>Open Face Capture, start the camera, frame your face, and select Capture. The sample appears in your saved faces.</li>
+            <li>Choose a finger and select Enroll Finger. Follow the scanner prompts until the finger appears under Registered Fingers.</li>
+            <li>After PAM setup, a configured service can prompt for biometrics. Password fallback depends on your PAM configuration.</li>
+          </ol>
+        </details>
+      </div>
+      <video controls playsinline preload="none" poster="/face-ready.png" aria-label="Biopass desktop walkthrough" width="1920" height="1080">
+        <source src="https://packages.phucvinh57.dev/biopass/biopass-demo.mp4" type="video/mp4">
+        <a href="https://packages.phucvinh57.dev/biopass/biopass-demo.mp4">Download the walkthrough</a>
+      </video>
+    </section>
+
+    <section class="comparison section" id="compare" aria-labelledby="compare-title">
+      <div class="shell">
+        <p class="eyebrow">Sign-in options</p>
+        <h2 id="compare-title">Compare biometric sign-in</h2>
+        <p class="section-copy">Biopass combines face and fingerprint enrollment in one Linux app. Howdy focuses on face recognition, fprintd provides fingerprint authentication, and Windows Hello is built into Windows.</p>
+        <div class="table-scroll" role="region" aria-label="Biometric sign-in comparison" tabindex="0">
+          <table aria-labelledby="compare-title">
+            <thead>
+              <tr>
+                <th scope="col">Feature</th>
+                <th scope="col"><a href="https://github.com/phucvinh57/biopass">Biopass</a></th>
+                <th scope="col"><a href="https://github.com/boltgolt/howdy">Howdy</a></th>
+                <th scope="col"><a href="https://fprint.freedesktop.org/">fprintd</a></th>
+                <th scope="col"><a href="https://support.microsoft.com/en-us/windows/security/configure-windows-hello">Windows Hello</a></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Platform</th>
+                <td>Linux</td><td>Linux</td><td>Linux</td><td>Windows 10 and 11</td>
+              </tr>
+              <tr>
+                <th scope="row">Sign-in methods</th>
+                <td>Face and fingerprint</td><td>Face</td><td>Fingerprint</td><td>Face, fingerprint, and PIN</td>
+              </tr>
+              <tr>
+                <th scope="row">Enrollment</th>
+                <td>Biopass desktop app</td><td>Command line or optional GTK interface</td><td>Command line or supported desktop settings, such as GNOME</td><td>Windows Settings</td>
+              </tr>
+              <tr>
+                <th scope="row">System integration</th>
+                <td>Biopass PAM module, with fprintd for fingerprints</td><td>PAM via Howdy</td><td>PAM via pam_fprintd</td><td>Windows sign-in</td>
+              </tr>
+              <tr>
+                <th scope="row">Biometric hardware</th>
+                <td>Compatible camera or fingerprint reader</td><td>Camera with IR support recommended</td><td>libfprint-compatible reader</td><td>Hello-compatible IR camera or fingerprint reader</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="shell install section" id="install" aria-labelledby="install-title">
+      <div>
+        <p class="eyebrow">Installation</p>
+        <h2 id="install-title">Get Biopass for Linux</h2>
+        <p class="section-copy">Download a package for your distribution, enroll your biometrics, then enable Biopass for the PAM services you want to use.</p>
+      </div>
+      <div class="install-links">
+        <a class="button primary" href="https://github.com/phucvinh57/biopass/releases">Debian and RPM packages</a>
+        <a class="button secondary" href="https://aur.archlinux.org/packages/biopass-bin">Arch Linux (AUR)</a>
+        <ul class="guide-links" aria-label="Setup guides">
+          <li><a href="https://github.com/phucvinh57/biopass/blob/main/docs/PAM.md">PAM setup</a></li>
+          <li><a href="https://github.com/phucvinh57/biopass/blob/main/docs/IR%20camera.md">IR camera setup</a></li>
+          <li><a href="https://github.com/phucvinh57/biopass/blob/main/docs/Data.md#upgrading-from-1x">Upgrade from 1.x</a></li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="shell footer-layout">
+      <a class="brand" href="/"><img src="/logo.svg" width="28" height="28" alt="">Biopass</a>
+      <a href="https://github.com/phucvinh57/biopass/issues">Report an issue</a>
+      <a href="https://github.com/phucvinh57/biopass/blob/main/LICENSE">MIT license</a>
+    </div>
+  </footer>
+</body>
+</html>

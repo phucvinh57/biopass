@@ -5,6 +5,10 @@ description = "Biometric Authentication System"
 authors = ["phucvinh57"]
 edition = "2021"
 
+[profile.release]
+# Both Linux packages receive the same smaller executable.
+strip = "symbols"
+
 [lib]
 # `_lib` keeps the lib name distinct from the bin (rust-lang/cargo#8519).
 name = "biopass_lib"
