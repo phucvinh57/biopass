@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 
 # The bucket serves several projects; everything Biopass publishes lives under this prefix.
@@ -25,6 +25,8 @@ ASSET_NAME = re.compile(r"[A-Za-z0-9._+-]+")
 APT_RELEASE = Path("apt/dists/stable")
 APT_INDEX = APT_RELEASE / "InRelease"
 RPM_POINTERS = tuple(Path("rpm/stable", arch, "mirrorlist") for arch in RPM_ARCHES)
+# Cloudflare bot protection returns 403 to the default Python-urllib user agent.
+USER_AGENT = "biopass-package-publisher (+https://github.com/phucvinh57/biopass)"
 
 
 def command(*args, **kwargs):
@@ -214,7 +216,8 @@ def verify_public(root, public_key):
     for key in keys:
         expected = (root / key).read_bytes()
         try:
-            with urlopen(f"{PUBLIC_URL}/{key.as_posix()}", timeout=20) as response:
+            request = Request(f"{PUBLIC_URL}/{key.as_posix()}", headers={"User-Agent": USER_AGENT})
+            with urlopen(request, timeout=20) as response:
                 actual = response.read(len(expected) + 1)
         except OSError as error:
             raise ValueError(f"Could not fetch public object {key}: {error}") from error
