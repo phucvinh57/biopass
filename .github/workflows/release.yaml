@@ -18,7 +18,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   BUILD_TYPE: Release
@@ -26,6 +26,9 @@ env:
 jobs:
   build:
     runs-on: ${{ matrix.runner }}
+    outputs:
+      release_tag: ${{ steps.get_version.outputs.tag }}
+      stable: ${{ steps.get_version.outputs.stable }}
     strategy:
       max-parallel: 2
       matrix:
@@ -82,7 +85,17 @@ jobs:
               exit 1
               ;;
           esac
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          tag="$VERSION"
+          stable=false
+          if [[ "$tag" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            VERSION="${tag#v}"
+            stable=true
+          fi
+          {
+            echo "tag=$tag"
+            echo "version=$VERSION"
+            echo "stable=$stable"
+          } >> "$GITHUB_OUTPUT"
 
       # make stamps VERSION into Cargo.toml for the build and restores it after.
       - name: Build & package
@@ -93,14 +106,50 @@ jobs:
           make package BUILD_TYPE="$BUILD_TYPE" VERSION="$VERSION"
           ls -R app/src-tauri/target/release/bundle/
 
+      - name: Stage release assets
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir release-assets
+          cp app/src-tauri/target/release/bundle/deb/*.deb app/src-tauri/target/release/bundle/rpm/*.rpm release-assets/
+          if [[ "$ARCH" == amd64 ]]; then
+            cp auth/face/models/*.onnx release-assets/
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-assets-${{ matrix.arch }}
+          path: release-assets/
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: release-assets-*
+          path: release-assets
+
       - name: Release
         uses: softprops/action-gh-release@v3
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          tag_name: ${{ steps.get_version.outputs.version }}
-          name: ${{ steps.get_version.outputs.version }}
-          prerelease: ${{ contains(steps.get_version.outputs.version, 'rc') || contains(steps.get_version.outputs.version, 'beta') }}
-          files: |
-            app/src-tauri/target/release/bundle/deb/*.deb
-            app/src-tauri/target/release/bundle/rpm/*.rpm
-            auth/face/models/*.onnx
+          tag_name: ${{ needs.build.outputs.release_tag }}
+          name: ${{ needs.build.outputs.release_tag }}
+          prerelease: ${{ needs.build.outputs.stable != 'true' }}
+          fail_on_unmatched_files: true
+          files: release-assets/release-assets-*/*
+
+  publish-packages:
+    needs: [build, release]
+    if: github.repository == 'phucvinh57/biopass' && needs.build.outputs.stable == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/package-repositories.yaml
+    with:
+      release_tag: ${{ needs.build.outputs.release_tag }}
