@@ -2,3 +2,4 @@ build
 dist
 .vscode
 /result
+**/__pycache__/*

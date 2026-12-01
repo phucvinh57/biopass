@@ -1,0 +1,31 @@
+WEBVTT
+
+00:00.000 --> 00:03.000
+Biopass: face and fingerprint sign-in for Linux.
+
+00:03.000 --> 00:08.000
+Enable face recognition, fingerprint, or both.
+
+00:08.000 --> 00:11.000
+Start the camera in Face Capture.
+
+00:11.000 --> 00:14.000
+Frame your face and select Capture.
+
+00:14.000 --> 00:16.000
+The saved sample remains in your face list.
+
+00:16.000 --> 00:18.500
+Select a finger and choose Enroll Finger.
+
+00:18.500 --> 00:21.000
+The app shows progress as the sensor scans.
+
+00:21.000 --> 00:23.000
+Your finger appears under Registered Fingers.
+
+00:23.000 --> 00:31.000
+Simulated sign-in. Biopass requires PAM setup. Password fallback depends on your system's PAM configuration.
+
+00:31.000 --> 00:35.000
+Releases and setup guides: github.com/phucvinh57/biopass

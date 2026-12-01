@@ -1,5 +1,58 @@
 # Contributing guidelines
 
+## 1. How to Run
+
+### Get the source
+
+```bash
+git clone https://github.com/phucvinh57/biopass.git
+cd biopass
+```
+
+### Install Dependencies
+
+**C++ backend** (CMake, PAM headers, CLI11, libjpeg-turbo, tpm2-tss and libxcrypt for keyring unlock, and libcamera's build tools):
+
+```bash
+sudo apt update
+sudo apt install cmake make g++ pkg-config libpam0g-dev libcli11-dev libturbojpeg0-dev \
+  libtss2-dev libcrypt-dev meson ninja-build python3-jinja2 python3-yaml python3-ply \
+  libudev-dev libdrm-dev libegl-dev libgles-dev
+# Optional: swtpm, so `make test-auth` also runs the TPM seal/unseal test.
+sudo apt install swtpm
+```
+
+**Tauri app** ([Bun](https://bun.sh/), Rust, and system UI libraries):
+
+```bash
+# Install Bun
+curl -fsSL https://bun.sh/install | bash
+
+# Install Rust
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+
+# Install Tauri prerequisites (Ubuntu/Debian)
+sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+```
+
+### Build
+
+```bash
+make build-auth   # C++ backend (auth/)
+make build        # backend + Tauri app
+make package      # .deb and .rpm
+```
+
+### Run the app in dev mode (HMR)
+
+```bash
+cd app
+bun install
+bun run tauri dev
+```
+
+Do not test PAM changes on your real `/etc/pam.d`: read "System Lockout Warnings" in section 4 first.
+
 ## Contribution rules
 
 AI tools are welcome for code, issues, and PR descriptions, as long as the result follows the [issue forms](.github/ISSUE_TEMPLATE) and the [PR template](.github/PULL_REQUEST_TEMPLATE.md): short, factual, with real evidence. You are responsible for everything you submit.
@@ -72,50 +125,6 @@ Automation handles routine bugs and style. Humans focus on:
 - **Dangerous code.** PAM, root-run scripts, packaging, CI and release workflows.
 - **Architecture** that sets conventions others will follow.
 - **Evidence.** Does the output, log, or screenshot actually show what the PR claims?
-
-## 1. How to Run
-
-### Install Dependencies
-
-**C++ backend** (CMake, PAM headers, CLI11, libjpeg-turbo, tpm2-tss and libxcrypt for keyring unlock, and libcamera's build tools):
-
-```bash
-sudo apt update
-sudo apt install cmake make g++ pkg-config libpam0g-dev libcli11-dev libturbojpeg0-dev \
-  libtss2-dev libcrypt-dev meson ninja-build python3-jinja2 python3-yaml python3-ply \
-  libudev-dev libdrm-dev libegl-dev libgles-dev
-# Optional: swtpm, so `make test-auth` also runs the TPM seal/unseal test.
-sudo apt install swtpm
-```
-
-**Tauri app** ([Bun](https://bun.sh/), Rust, and system UI libraries):
-
-```bash
-# Install Bun
-curl -fsSL https://bun.sh/install | bash
-
-# Install Rust
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-
-# Install Tauri prerequisites (Ubuntu/Debian)
-sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
-```
-
-### Build
-
-```bash
-make build-auth   # C++ backend (auth/)
-make build        # backend + Tauri app
-make package      # .deb and .rpm
-```
-
-### Run the app in dev mode (HMR)
-
-```bash
-cd app
-bun install
-bun run tauri dev
-```
 
 ## 2. Tech Stack
 
