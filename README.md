@@ -22,18 +22,13 @@
 
 ## Why Biopass?
 
-While Windows Hello provides a multi-modal biometric experience (Face, Fingerprint, PIN) on Windows 11, Linux has historically lacked a modern, unified equivalent. The most well-known project in this space, Howdy, focuses exclusively on facial recognition and has not seen significant updates in recent years.
+Windows Hello offers face recognition, fingerprints, and a PIN on Windows 11. On Linux, Howdy focuses on facial recognition and fprintd handles fingerprint authentication. Biopass brings both biometric methods into one desktop app.
 
 Biopass is developed by [@phucvinh57](https://github.com/phucvinh57) and [@thaitran24](https://github.com/thaitran24) to fill this gap, providing a fast, secure, and modern biometric suite that goes beyond just face ID.
 
 ## Comparison
 
-| Feature | [**Biopass**](https://github.com/phucvinh57/biopass) | [**Howdy**](https://github.com/boltgolt/howdy) |
-| :--- | :--- | :--- |
-| **Authentication methods** | Face + Fingerprint | Face only |
-| **User Interface** | Modern GUI for management | Command-line interface only |
-| **Configuration** | GUI | Manual |
-| **Face Anti-spoofing** | IR camera + Embedded AI model | IR camera only |
+See the [Biopass website](https://biopass.phucvinh57.dev/#compare) for a feature comparison with Howdy, fprintd, and Windows Hello.
 
 ## About AI contribution
 

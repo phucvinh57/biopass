@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360">
+  <defs>
+    <radialGradient id="room"><stop stop-color="#56527c"/><stop offset="1" stop-color="#16172a"/></radialGradient>
+    <linearGradient id="skin" x2=".9" y2="1"><stop stop-color="#f0af92"/><stop offset="1" stop-color="#b66d67"/></linearGradient>
+    <linearGradient id="shirt" x2="0" y2="1"><stop stop-color="#7663bd"/><stop offset="1" stop-color="#3c3768"/></linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M0 32V0H32" fill="none" stroke="#c9bdff" stroke-opacity=".09"/></pattern>
+  </defs>
+  <path fill="url(#room)" d="M0 0h640v360H0z"/>
+  <path fill="url(#grid)" d="M0 0h640v360H0z"/>
+  <circle cx="320" cy="162" r="120" fill="none" stroke="#b6a5ff" stroke-opacity=".2"/>
+  <path d="M176 360c7-54 31-79 86-92l34-9h48l34 9c55 13 79 38 86 92" fill="url(#shirt)"/>
+  <path d="M290 216h60v51c-7 20-53 20-60 0z" fill="#b96e63"/>
+  <ellipse cx="263" cy="167" rx="12" ry="21" fill="#ca8071"/>
+  <ellipse cx="377" cy="167" rx="12" ry="21" fill="#ca8071"/>
+  <path d="M261 122c0-78 118-78 118 0v47c0 38-26 76-59 76s-59-38-59-76z" fill="url(#skin)"/>
+  <path d="M258 153c-17-30-7-66 12-81 12-15 37-24 57-22 44 2 69 31 56 94-5 6-10-28-15-46-23 12-50 10-68-4-6 19-24 29-42 30z" fill="#241d32"/>
+  <path d="M278 147q12-6 24 0m36 0q12-6 24 0" fill="none" stroke="#513541" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="291" cy="158" r="4" fill="#2a2233"/><circle cx="349" cy="158" r="4" fill="#2a2233"/>
+  <path d="m320 162-5 20 7 3m-16 17q14 9 28 0" fill="none" stroke="#8f4e52" stroke-width="3" stroke-linecap="round"/>
+</svg>
