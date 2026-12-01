@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 (
   set -e
+  # shellcheck source=/dev/null
   . /etc/os-release
   version=2.0.0
 

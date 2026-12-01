@@ -8,7 +8,6 @@ const files = {
   'logo.svg': 'public/logo.svg',
   'methods.png': 'public/captures/methods.png',
   'face-ready.png': 'public/captures/face-ready.png',
-  'biopass-demo.mp4': 'out/biopass-demo.mp4',
 };
 
 await mkdir(output, {recursive: true});

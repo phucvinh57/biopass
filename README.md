@@ -26,10 +26,6 @@ While Windows Hello provides a multi-modal biometric experience (Face, Fingerpri
 
 Biopass is developed by [@phucvinh57](https://github.com/phucvinh57) and [@thaitran24](https://github.com/thaitran24) to fill this gap, providing a fast, secure, and modern biometric suite that goes beyond just face ID.
 
-## Comparison
-
-See the [Biopass website](https://biopass.phucvinh57.dev/#compare) for a feature comparison with Howdy, fprintd, and Windows Hello.
-
 ## About AI contribution
 
 I have seen some user feedback that they do not want to install an AI slop on their machine. I have no idea how they determine a project is a slop. 

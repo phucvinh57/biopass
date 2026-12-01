@@ -4,7 +4,7 @@ The site presents Biopass, compares biometric sign-in options, and hosts a walkt
 
 ## Build and preview
 
-Run from `site/`. The build renders the walkthrough, then copies it and the website assets into `dist/`.
+Run from `site/`. The build renders the walkthrough to `out/biopass-demo.mp4` and copies the website assets into `dist/`. The video is not deployed with the site: it is served from the shared `packages` R2 bucket at [packages.phucvinh57.dev/biopass/biopass-demo.mp4](https://packages.phucvinh57.dev/biopass/biopass-demo.mp4).
 
 ```sh
 bun install --frozen-lockfile
@@ -24,7 +24,7 @@ bun run studio
 bun run render
 ```
 
-The rendered video is `out/biopass-demo.mp4`.
+The rendered video is `out/biopass-demo.mp4`. Run `bun run upload-demo` to publish it.
 
 ## Recreate the UI captures
 

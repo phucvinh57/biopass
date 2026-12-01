@@ -42,7 +42,7 @@ class PublishTest(unittest.TestCase):
         self.bucket = Bucket()
         self.old_pointers = dict.fromkeys((APT_INDEX, *RPM_POINTERS), b"old")
         self.bucket.objects.update(self.old_pointers)
-        for key in (APT_INDEX, *RPM_POINTERS, "rpm/biopass.repo", PACKAGE, CANONICAL_INDEX,
+        for key in (APT_INDEX, *RPM_POINTERS, "rpm/biopass.repo", "install.sh", PACKAGE, CANONICAL_INDEX,
                     HASH_INDEX, RPM_METADATA):
             path = self.root / key
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -86,7 +86,9 @@ class PublishTest(unittest.TestCase):
         with patch("subprocess.run", side_effect=(precondition_failed, head)) as run:
             with self.assertRaisesRegex(ValueError, "exists with different contents"):
                 r2.put(source, PACKAGE, immutable=True)
-            self.assertIn("--if-none-match", run.call_args_list[0].args[0])
+            args = run.call_args_list[0].args[0]
+            self.assertIn("--if-none-match", args)
+            self.assertEqual(args[args.index("--key") + 1], f"biopass/{PACKAGE}")
         digest = publisher["checksum"](source)
         head.stdout = head.stdout.replace(b"wrong", digest.encode())
         with patch("subprocess.run", side_effect=(precondition_failed, head)):

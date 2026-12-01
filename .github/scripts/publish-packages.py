@@ -14,7 +14,10 @@ import tempfile
 from urllib.request import urlopen
 
 
-PUBLIC_URL = "https://packages.phucvinh57.dev"
+# The bucket serves several projects; everything Biopass publishes lives under this prefix.
+KEY_PREFIX = "biopass"
+PUBLIC_URL = f"https://packages.phucvinh57.dev/{KEY_PREFIX}"
+INSTALLER = Path("install.sh")
 APT_ARCHES = ("amd64", "arm64")
 RPM_ARCHES = ("x86_64", "aarch64")
 STABLE_TAG = re.compile(r"v?[0-9]+\.[0-9]+\.[0-9]+")
@@ -154,10 +157,10 @@ class R2:
 
     def put(self, path, key, immutable=False):
         digest = checksum(path)
-        object_args = ("--bucket", self.bucket, "--key", key)
+        object_args = ("--bucket", self.bucket, "--key", f"{KEY_PREFIX}/{key}")
         cache = "public, max-age=31536000, immutable" if immutable else "no-store"
         content_type = "application/octet-stream"
-        if key.endswith(("/mirrorlist", ".repo")):
+        if key.endswith(("/mirrorlist", ".repo", ".sh")):
             content_type = "text/plain; charset=utf-8"
         args = [
             *self.cli, "put-object", *object_args, "--body", path, "--cache-control", cache,
@@ -187,7 +190,7 @@ def publish(root, r2, still_latest):
     )
     pointers = (APT_INDEX, *RPM_POINTERS)
     public_keys = sorted(path.relative_to(root) for path in (root / "keys").glob("*.asc"))
-    before_pointers = (*public_keys, *canonical_indexes, Path("rpm/biopass.repo"))
+    before_pointers = (*public_keys, *canonical_indexes, Path("rpm/biopass.repo"), INSTALLER)
     mutable = {*before_pointers, *pointers}
     for path in sorted(root.rglob("*")):
         relative = path.relative_to(root)
@@ -204,7 +207,7 @@ def publish(root, r2, still_latest):
 
 
 def verify_public(root, public_key):
-    keys = [public_key.relative_to(root), APT_INDEX, Path("rpm/biopass.repo"), *RPM_POINTERS]
+    keys = [public_key.relative_to(root), APT_INDEX, Path("rpm/biopass.repo"), INSTALLER, *RPM_POINTERS]
     for pointer in RPM_POINTERS:
         snapshot = (root / pointer).read_text(encoding="utf-8").strip().removeprefix(f"{PUBLIC_URL}/")
         keys.extend(Path(snapshot, "repodata", name) for name in ("repomd.xml", "repomd.xml.asc"))
@@ -258,6 +261,7 @@ def main():
             if not public_key.stat().st_size:
                 raise ValueError("The signing key does not match PACKAGE_SIGNING_FINGERPRINT")
             build_apt(root, packages, fingerprint)
+            shutil.copyfile(Path(__file__).resolve().parents[2] / INSTALLER, root / INSTALLER)
             build_rpm(root, packages, fingerprint, public_key, args.tag)
             r2 = R2(os.environ["R2_ENDPOINT"], os.environ["R2_BUCKET"])
             if publish(root, r2, lambda: is_latest_release(repository, args.tag)):
