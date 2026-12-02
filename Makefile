@@ -70,7 +70,11 @@ build-app: build-auth
 	      bun run tauri build --bundles deb; \
 	      bun run tauri bundle --bundles rpm --config \
 	        "{\"version\":\"$$rpm_ver\",\"bundle\":{\"linux\":{\"rpm\":{\"release\":\"$$rpm_rel\"}}}}" ;; \
-	    *) bun run tauri build ;; \
+	  *) if [ -n "$$TAURI_BUNDLE_CONFIG" ]; then \
+	       bun run tauri build --config "$$TAURI_BUNDLE_CONFIG"; \
+	     else \
+	       bun run tauri build; \
+	     fi ;; \
 	  esac
 
 package-app: build-app
