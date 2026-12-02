@@ -3,7 +3,6 @@
 import argparse
 import json
 from pathlib import Path
-import subprocess
 import tempfile
 
 from package_signing import command
@@ -77,15 +76,8 @@ def verify_rpm(package, version, arch, public_key, scratch):
         entries = [line for line in listing if line.startswith(f"{path}\t")]
         if entries != [f"{path}\t-rw-r--r--\troot\troot"]:
             raise ValueError(f"Unexpected ownership or mode for {path} in {package}: {entries}")
-    # rpm2cpio extracts payload files without running RPM scriptlets.
-    with subprocess.Popen(("rpm2cpio", package), stdout=subprocess.PIPE, cwd=scratch) as archive:
-        try:
-            command("cpio", "--extract", "--make-directories", f".{DNF_REPO}", f".{RPM_KEY}",
-                    cwd=scratch, stdin=archive.stdout)
-        finally:
-            archive.stdout.close()
-        if archive.wait() != 0:
-            raise ValueError(f"Could not extract {package}")
+    # Extract from the archive without running RPM scriptlets.
+    command("bsdtar", "-xf", package, f".{DNF_REPO}", f".{RPM_KEY}", cwd=scratch)
     for path, expected in ((DNF_REPO, RPM_REPO), (RPM_KEY, public_key)):
         if (scratch / path.lstrip("/")).read_bytes() != expected.read_bytes():
             raise ValueError(f"Unexpected content for {path} in {package}")
