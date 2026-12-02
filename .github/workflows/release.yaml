@@ -253,3 +253,7 @@ jobs:
     uses: ./.github/workflows/package-repositories.yaml
     with:
       release_tag: ${{ needs.prepare.outputs.release_tag }}
+    secrets:
+      PACKAGE_SIGNING_KEY: ${{ secrets.PACKAGE_SIGNING_KEY }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
