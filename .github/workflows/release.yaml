@@ -10,6 +10,10 @@ on:
         description: "Name of the release"
         required: true
         type: string
+      replace_packages:
+        description: "Replace the four package assets on the existing 2.0.0 release"
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       release_name:
@@ -24,53 +28,13 @@ env:
   BUILD_TYPE: Release
 
 jobs:
-  build:
-    runs-on: ${{ matrix.runner }}
+  prepare:
+    runs-on: ubuntu-24.04
     outputs:
       release_tag: ${{ steps.get_version.outputs.tag }}
+      version: ${{ steps.get_version.outputs.version }}
       stable: ${{ steps.get_version.outputs.stable }}
-    strategy:
-      max-parallel: 2
-      matrix:
-        include:
-          - runner: ubuntu-24.04
-            arch: amd64
-          - runner: ubuntu-24.04-arm
-            arch: arm64
-
     steps:
-      - uses: actions/checkout@v6
-        with:
-          lfs: true
-
-      - name: Install system dependencies
-        if: contains(matrix.runner, 'ubuntu')
-        run: |
-          sudo apt update
-          sudo apt install -y librsvg2-dev libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev libpam0g-dev libcli11-dev rpm pkg-config libturbojpeg0-dev libtss2-dev libcrypt-dev meson ninja-build python3-jinja2 python3-yaml python3-ply libudev-dev libdrm-dev libegl-dev libgles-dev
-
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Cargo registry
-        uses: actions/cache@v5
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            app/src-tauri/target
-          key: ${{ runner.os }}-${{ matrix.arch }}-cargo-${{ hashFiles('app/src-tauri/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ matrix.arch }}-cargo-
-
-      - name: Cache libcamera build
-        uses: actions/cache@v5
-        with:
-          path: auth/build
-          key: ${{ runner.os }}-${{ matrix.arch }}-libcamera-${{ hashFiles('auth/BundleLibcamera.cmake', 'auth/PatchLibcameraNoCrypto.cmake', 'auth/Dependencies.cmake') }}
-
-      - name: Install Bun
-        uses: oven-sh/setup-bun@v2
-
       - name: Extract Version
         id: get_version
         env:
@@ -97,22 +61,126 @@ jobs:
             echo "stable=$stable"
           } >> "$GITHUB_OUTPUT"
 
+      - uses: actions/checkout@v6
+        if: inputs.replace_packages
+        with:
+          persist-credentials: false
+
+      - name: Check the existing release
+        if: inputs.replace_packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.get_version.outputs.tag }}
+        run: bash .github/scripts/replace-release-packages.sh check
+
+  export-key:
+    needs: prepare
+    if: github.repository == 'phucvinh57/biopass' && needs.prepare.outputs.stable == 'true'
+    runs-on: ubuntu-24.04
+    environment: package-repositories
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Export the verified production public key
+        env:
+          PACKAGE_SIGNING_KEY: ${{ secrets.PACKAGE_SIGNING_KEY }}
+          PACKAGE_SIGNING_FINGERPRINT: ${{ vars.PACKAGE_SIGNING_FINGERPRINT }}
+        run: python3 .github/scripts/package_signing.py "$RUNNER_TEMP/RPM-GPG-KEY-biopass"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package-public-key
+          path: ${{ runner.temp }}/RPM-GPG-KEY-biopass
+          if-no-files-found: error
+          overwrite: true
+
+  build:
+    needs: [prepare, export-key]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      (needs.export-key.result == 'success' || needs.export-key.result == 'skipped')
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      max-parallel: 2
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          lfs: true
+
+      - name: Install system dependencies
+        if: contains(matrix.runner, 'ubuntu')
+        run: |
+          sudo apt update
+          sudo apt install -y librsvg2-dev libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev libpam0g-dev libcli11-dev rpm cpio pkg-config libturbojpeg0-dev libtss2-dev libcrypt-dev meson ninja-build python3-jinja2 python3-yaml python3-ply libudev-dev libdrm-dev libegl-dev libgles-dev
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry
+        uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            app/src-tauri/target
+          key: ${{ runner.os }}-${{ matrix.arch }}-cargo-${{ hashFiles('app/src-tauri/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ matrix.arch }}-cargo-
+
+      - name: Cache libcamera build
+        uses: actions/cache@v5
+        with:
+          path: auth/build
+          key: ${{ runner.os }}-${{ matrix.arch }}-libcamera-${{ hashFiles('auth/BundleLibcamera.cmake', 'auth/PatchLibcameraNoCrypto.cmake', 'auth/Dependencies.cmake') }}
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+
+      - uses: actions/download-artifact@v8
+        if: needs.export-key.result == 'success'
+        with:
+          name: package-public-key
+          path: ${{ runner.temp }}/package-payload
+
       # make stamps VERSION into Cargo.toml for the build and restores it after.
       - name: Build & package
         env:
-          VERSION: ${{ steps.get_version.outputs.version }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+          BUNDLE_REPOSITORIES: ${{ needs.export-key.result == 'success' }}
         run: |
-          rm -rf app/src-tauri/target/release/bundle/
+          bundle=app/src-tauri/target/release/bundle
+          payload="$RUNNER_TEMP/package-payload"
+          key="$payload/RPM-GPG-KEY-biopass"
+          rm -rf "$bundle"
+          if [[ "$BUNDLE_REPOSITORIES" == true ]]; then
+            python3 .github/scripts/package-payload.py "$payload" "$key"
+            export TAURI_BUNDLE_CONFIG="$payload/tauri-bundle.json"
+          fi
           make package BUILD_TYPE="$BUILD_TYPE" VERSION="$VERSION"
-          ls -R app/src-tauri/target/release/bundle/
+          if [[ "$BUNDLE_REPOSITORIES" == true ]]; then
+            python3 .github/scripts/package-payload.py "$payload" "$key" --bundle "$bundle" --version "$VERSION" --arch "$ARCH"
+          fi
+          ls -R "$bundle"
 
       - name: Stage release assets
         env:
           ARCH: ${{ matrix.arch }}
+          REPLACE_PACKAGES: ${{ inputs.replace_packages }}
         run: |
           mkdir release-assets
           cp app/src-tauri/target/release/bundle/deb/*.deb app/src-tauri/target/release/bundle/rpm/*.rpm release-assets/
-          if [[ "$ARCH" == amd64 ]]; then
+          if [[ "$REPLACE_PACKAGES" == true ]]; then
+            (cd release-assets && sha256sum *.deb *.rpm > SHA256SUMS)
+          elif [[ "$ARCH" == amd64 ]]; then
             cp auth/face/models/*.onnx release-assets/
           fi
 
@@ -125,31 +193,63 @@ jobs:
           overwrite: true
 
   release:
-    needs: build
+    needs: [prepare, build]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    concurrency:
+      group: package-repositories-production
+      queue: max
     steps:
+      - uses: actions/checkout@v6
+        if: inputs.replace_packages
+        with:
+          persist-credentials: false
+
       - uses: actions/download-artifact@v8
         with:
           pattern: release-assets-*
           path: release-assets
 
+      - name: Check builds and download the original packages
+        if: inputs.replace_packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+        run: bash .github/scripts/replace-release-packages.sh backup release-assets package-backup
+
+      - name: Back up the original release packages
+        if: inputs.replace_packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: original-2.0.0-packages-${{ github.run_attempt }}
+          path: package-backup/
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Replace and verify the package assets
+        if: inputs.replace_packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+        run: bash .github/scripts/replace-release-packages.sh replace release-assets package-backup
+
       - name: Release
+        if: "!inputs.replace_packages"
         uses: softprops/action-gh-release@v3
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          tag_name: ${{ needs.build.outputs.release_tag }}
-          name: ${{ needs.build.outputs.release_tag }}
-          prerelease: ${{ needs.build.outputs.stable != 'true' }}
+          tag_name: ${{ needs.prepare.outputs.release_tag }}
+          name: ${{ needs.prepare.outputs.release_tag }}
+          prerelease: ${{ needs.prepare.outputs.stable != 'true' }}
           fail_on_unmatched_files: true
           files: release-assets/release-assets-*/*
 
   publish-packages:
-    needs: [build, release]
-    if: github.repository == 'phucvinh57/biopass' && needs.build.outputs.stable == 'true'
+    needs: [prepare, release]
+    if: github.repository == 'phucvinh57/biopass' && needs.prepare.outputs.stable == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/package-repositories.yaml
     with:
-      release_tag: ${{ needs.build.outputs.release_tag }}
+      release_tag: ${{ needs.prepare.outputs.release_tag }}

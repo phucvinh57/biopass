@@ -13,11 +13,15 @@ import sys
 import tempfile
 from urllib.request import Request, urlopen
 
+from package_signing import command, signing_key
+
 
 # The bucket serves several projects; everything Biopass publishes lives under this prefix.
 KEY_PREFIX = "biopass"
 PUBLIC_URL = f"https://packages.phucvinh57.dev/{KEY_PREFIX}"
 INSTALLER = Path("install.sh")
+RPM_REPO = Path("app/src-tauri/scripts/biopass.repo")
+SOURCE_ROOT = Path(__file__).resolve().parents[2]
 APT_ARCHES = ("amd64", "arm64")
 RPM_ARCHES = ("x86_64", "aarch64")
 STABLE_TAG = re.compile(r"v?[0-9]+\.[0-9]+\.[0-9]+")
@@ -27,10 +31,6 @@ APT_INDEX = APT_RELEASE / "InRelease"
 RPM_POINTERS = tuple(Path("rpm/stable", arch, "mirrorlist") for arch in RPM_ARCHES)
 # Cloudflare bot protection returns 403 to the default Python-urllib user agent.
 USER_AGENT = "biopass-package-publisher (+https://github.com/phucvinh57/biopass)"
-
-
-def command(*args, **kwargs):
-    return subprocess.run(args, check=True, stdout=subprocess.PIPE, **kwargs).stdout
 
 
 def checksum(path, algorithm="sha256"):
@@ -143,13 +143,7 @@ def build_rpm(root, packages, fingerprint, public_key, tag):
             (root / pointer).parent.mkdir(parents=True)
             (root / pointer).write_text(f"{PUBLIC_URL}/{snapshot.as_posix()}/\n", encoding="utf-8")
 
-    (root / "rpm" / "biopass.repo").write_text(
-        "[biopass]\nname=Biopass\n"
-        f"mirrorlist={PUBLIC_URL}/rpm/stable/$basearch/mirrorlist\n"
-        "enabled=1\ngpgcheck=1\nrepo_gpgcheck=1\n"
-        "gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-biopass\n",
-        encoding="utf-8",
-    )
+    shutil.copyfile(SOURCE_ROOT / RPM_REPO, root / "rpm" / "biopass.repo")
 
 
 class R2:
@@ -238,40 +232,22 @@ def main():
     missing = [name for name in names if not os.environ.get(name)]
     if missing:
         raise ValueError(f"Missing publishing configuration: {', '.join(missing)}")
-    private_key = os.environ.pop("PACKAGE_SIGNING_KEY").encode()
-    fingerprint = os.environ["PACKAGE_SIGNING_FINGERPRINT"].upper()
-    if not re.fullmatch(r"[A-F0-9]{40}", fingerprint):
-        raise ValueError("PACKAGE_SIGNING_FINGERPRINT must be a full OpenPGP fingerprint")
-
     packages = release_packages(args.assets, args.tag)
     repository = os.environ["GITHUB_REPOSITORY"]
-    with tempfile.TemporaryDirectory(prefix="biopass-", dir=os.environ.get("RUNNER_TEMP")) as scratch:
-        scratch = Path(scratch)
-        root = scratch / "public"
-        gnupg = scratch / "gnupg"
-        gnupg.mkdir(mode=0o700)
-        os.environ["GNUPGHOME"] = str(gnupg)
-        try:
-            command("gpg", "--batch", "--import", input=private_key)
-            keys = command("gpg", "--batch", "--with-colons", "--list-secret-keys", fingerprint)
-            fingerprints = (line.split(":")[9] for line in keys.decode().splitlines() if line.startswith("fpr:"))
-            primary = next(fingerprints, None)
-            if primary != fingerprint:
-                raise ValueError("PACKAGE_SIGNING_FINGERPRINT must match the imported primary key")
-            public_key = root / "keys" / f"{fingerprint}.asc"
-            public_key.parent.mkdir(parents=True)
-            public_key.write_bytes(command("gpg", "--batch", "--armor", "--export", fingerprint))
-            if not public_key.stat().st_size:
-                raise ValueError("The signing key does not match PACKAGE_SIGNING_FINGERPRINT")
-            build_apt(root, packages, fingerprint)
-            shutil.copyfile(Path(__file__).resolve().parents[2] / INSTALLER, root / INSTALLER)
-            build_rpm(root, packages, fingerprint, public_key, args.tag)
-            r2 = R2(os.environ["R2_ENDPOINT"], os.environ["R2_BUCKET"])
-            if publish(root, r2, lambda: is_latest_release(repository, args.tag)):
-                verify_public(root, public_key)
-                print(f"Published Biopass {args.tag} at {PUBLIC_URL}")
-        finally:
-            subprocess.run(("gpgconf", "--kill", "gpg-agent"), check=False)
+    with signing_key() as (fingerprint, armored_key), tempfile.TemporaryDirectory(
+        prefix="biopass-", dir=os.environ.get("RUNNER_TEMP")
+    ) as scratch:
+        root = Path(scratch) / "public"
+        public_key = root / "keys" / f"{fingerprint}.asc"
+        public_key.parent.mkdir(parents=True)
+        public_key.write_bytes(armored_key)
+        build_apt(root, packages, fingerprint)
+        shutil.copyfile(SOURCE_ROOT / INSTALLER, root / INSTALLER)
+        build_rpm(root, packages, fingerprint, public_key, args.tag)
+        r2 = R2(os.environ["R2_ENDPOINT"], os.environ["R2_BUCKET"])
+        if publish(root, r2, lambda: is_latest_release(repository, args.tag)):
+            verify_public(root, public_key)
+            print(f"Published Biopass {args.tag} at {PUBLIC_URL}")
 
 
 if __name__ == "__main__":
