@@ -14,7 +14,7 @@ The card shows whether a password is saved and whether it is locked to Secure Bo
 
 ### Requirements
 
-- A TPM. Biopass uses TPM 2.0 (`/dev/tpmrm0`) when the computer has one; most computers since ~2016 do, and you may need to enable it in the firmware. TPM 1.2 chips work through the `tcsd` daemon (package `trousers`) when Biopass was built with its library.
+- A TPM. Biopass uses TPM 2.0 (`/dev/tpmrm0`) when the computer has one; most computers since ~2016 do, and you may need to enable it in the firmware. TPM 1.2 chips work through the `tcsd` daemon (package `trousers`) when Biopass was built with its library (`-DBIOPASS_TPM12=ON`). The release packages are not built that way, and on Fedora/RHEL with SELinux enforcing the `biopass` module does not allow `tcsd`.
 - A local account (not LDAP/SSSD).
 - A password of at most 128 bytes.
 - With SELinux enforcing (Fedora, RHEL): the `biopass` policy module, which the RPM installs. It lets the login screen's domain (`xdm_t`) open the TPM and read `/etc/shadow`. That applies to everything running as `xdm_t` (the display manager and its greeter), not only Biopass. Without it the Biopass log shows `cannot open /dev/tpmrm0` or `cannot read /etc/shadow`. Check with `sudo semodule -l | grep biopass`; install it by hand with `sudo semodule -i /usr/share/biopass/selinux/biopass.cil`.

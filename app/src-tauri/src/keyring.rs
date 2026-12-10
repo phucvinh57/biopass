@@ -118,7 +118,7 @@ fn exit_message(code: Option<i32>) -> Option<String> {
         Some(5) => "Your account has no local password (LDAP and SSSD accounts are not supported).",
         Some(6) => "The password must be 1 to 128 bytes.",
         Some(7) => {
-            "No usable TPM was found on this computer. A TPM 1.2 needs the tcsd daemon (package trousers)."
+            "No usable TPM was found on this computer. A TPM 1.2 needs the tcsd daemon (package trousers) and a Biopass build with its support."
         }
         Some(8) => "The TPM owner hierarchy has a password, so Biopass can't use the TPM.",
         Some(9) => {
