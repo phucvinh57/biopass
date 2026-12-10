@@ -117,9 +117,13 @@ fn exit_message(code: Option<i32>) -> Option<String> {
         Some(4) => "Wrong password.",
         Some(5) => "Your account has no local password (LDAP and SSSD accounts are not supported).",
         Some(6) => "The password must be 1 to 128 bytes.",
-        Some(7) => "No TPM was found on this computer.",
+        Some(7) => {
+            "No usable TPM was found on this computer. A TPM 1.2 needs the tcsd daemon (package trousers)."
+        }
         Some(8) => "The TPM owner hierarchy has a password, so Biopass can't use the TPM.",
-        Some(9) => "This TPM has no SHA-256 PCR bank. Turn off \"Lock to Secure Boot settings\" and try again.",
+        Some(9) => {
+            "This TPM has no PCR bank Biopass can use. Turn off \"Lock to Secure Boot settings\" and try again."
+        }
         Some(10) => "The TPM could not seal the password.",
         Some(11) => "Could not write to /var/lib/biopass/keyring.",
         Some(other) => return Some(format!("biopass-keyring failed (exit code {other}).")),
