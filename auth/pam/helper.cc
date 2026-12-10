@@ -209,8 +209,9 @@ bool releaseKeyringPassword(const std::string& username, const std::string& serv
       break;
     case biopass::TpmStatus::NoTpm:
       if (blob->backend == biopass::TpmBackend::Tpm12) {
-        // TPM 1.2 is reached through tcsd; the daemon is what is missing.
-        spdlog::warn("Biopass: no TPM 1.2 daemon (tcsd) to unlock the keyring");
+        // TPM 1.2 is reached through tcsd: the daemon, or loading its storage
+        // key, is the usual cause.
+        spdlog::warn("Biopass: cannot use the TPM 1.2 daemon (tcsd) to unlock the keyring");
       } else if (access("/dev/tpmrm0", F_OK) == 0) {
         // Present but not openable: on Fedora, SELinux denies xdm_t access
         // unless the biopass policy module is installed.
