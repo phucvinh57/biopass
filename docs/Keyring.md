@@ -44,6 +44,7 @@ Until then, the login screen shows a short message and the keyring asks for its 
 ### Security
 
 - The sealed file is useless without this computer's TPM, so a copied disk doesn't reveal the password.
+- With TPM 1.2, the password crosses the local `tcsd` socket to the daemon in clear, because TPM 1.2 cannot encrypt command parameters. TPM 2.0 encrypts it in the session. Treat access to `tcsd` as access to the saved password.
 - Root on the running system can unseal it (root can also read what you type).
 - PCR 7 binding stops booting a system with changed Secure Boot settings, but not a signed live USB on the same machine. Full-disk encryption covers that.
 
