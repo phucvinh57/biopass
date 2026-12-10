@@ -15,7 +15,7 @@ enum class TpmStatus {
   Ok,
   NoTpm,           // no TPM this build can drive
   OwnerAuthSet,    // the owner hierarchy has a password: unsupported
-  PcrUnsupported,  // no active PCR bank this backend can bind to
+  PcrUnsupported,  // this backend cannot bind the seal to PCR 7
   PolicyFailed,    // PCR 7 changed since the password was saved
   LoadFailed,      // the TPM no longer accepts the blob (cleared, other TPM)
   Error,

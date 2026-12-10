@@ -122,7 +122,7 @@ fn exit_message(code: Option<i32>) -> Option<String> {
         }
         Some(8) => "The TPM owner hierarchy has a password, so Biopass can't use the TPM.",
         Some(9) => {
-            "This TPM has no PCR bank Biopass can use. Turn off \"Lock to Secure Boot settings\" and try again."
+            "Biopass cannot bind the seal to PCR 7 on this TPM. Turn off \"Lock to Secure Boot settings\" and try again."
         }
         Some(10) => "The TPM could not seal the password.",
         Some(11) => "Could not write to /var/lib/biopass/keyring.",
