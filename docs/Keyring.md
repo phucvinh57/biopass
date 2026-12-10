@@ -14,7 +14,7 @@ The card shows whether a password is saved and whether it is locked to Secure Bo
 
 ### Requirements
 
-- A TPM 2.0 (`/dev/tpmrm0`). Most computers since ~2016 have one; you may need to enable it in the firmware.
+- A TPM. Biopass uses TPM 2.0 (`/dev/tpmrm0`) when the computer has one; most computers since ~2016 do, and you may need to enable it in the firmware. TPM 1.2 chips work through the `tcsd` daemon (package `trousers`) when Biopass was built with its library.
 - A local account (not LDAP/SSSD).
 - A password of at most 128 bytes.
 - With SELinux enforcing (Fedora, RHEL): the `biopass` policy module, which the RPM installs. It lets the login screen's domain (`xdm_t`) open the TPM and read `/etc/shadow`. That applies to everything running as `xdm_t` (the display manager and its greeter), not only Biopass. Without it the Biopass log shows `cannot open /dev/tpmrm0` or `cannot read /etc/shadow`. Check with `sudo semodule -l | grep biopass`; install it by hand with `sudo semodule -i /usr/share/biopass/selinux/biopass.cil`.
@@ -35,7 +35,7 @@ Until then, the login screen shows a short message and the keyring asks for its 
 
 ### How it works
 
-- **Saving:** the app runs `biopass-keyring` through `pkexec`. It checks the password against `/etc/shadow`, seals it with the TPM, and stores it in `/var/lib/biopass/keyring/<uid>.sealed` (root-only). The app doesn't keep it. `<uid>.mode` beside it (readable, not secret) says whether the seal is locked to Secure Boot settings, so the app can show it.
+- **Saving:** the app runs `biopass-keyring` through `pkexec`. It checks the password against `/etc/shadow`, seals it with the TPM (TPM 2.0 first, TPM 1.2 as the fallback), and stores it in `/var/lib/biopass/keyring/<uid>.sealed` (root-only). The app doesn't keep it. `<uid>.mode` beside it (readable, not secret) says whether the seal is locked to Secure Boot settings, so the app can show it.
 - **Password change:** after `pam_unix` sets the new password, the PAM module's `password` rule hands it to `biopass-keyring update`, which checks it against `/etc/shadow` and seals it the same way. Only users who saved a password are affected, and a failure never stops the password change.
 - **Login:** after a biometric match, `biopass-helper` unseals the password, checks it again, and the PAM module sets `PAM_AUTHTOK`. `pam_gnome_keyring` / `pam_kwallet` / `pam_oo7` then use it as if you had typed it. On Fedora 45, `/usr/lib/pam.d/gdm-password` lists `pam_oo7.so` after `gdm-password-auth-substack`. Tested with `auth [success=done default=ignore] libbiopass_pam.so authtok` as the first `auth` line of `/etc/pam.d/gdm-password-auth-substack`. The RPM doesn't add that line; see [PAM.md](PAM.md#module-options).
 - **Unlocking the screen:** if you already have a desktop session, the keyring is already unlocked, so Biopass skips this step and unlocks faster. If the keyring stayed locked at login (autologin, or one of the messages above), the lock screen won't unlock it; log out and back in.

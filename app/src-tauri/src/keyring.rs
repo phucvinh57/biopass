@@ -13,6 +13,9 @@ use std::time::UNIX_EPOCH;
 
 const TASK: &str = "Keyring";
 const TPM_DEVICE: &str = "/dev/tpmrm0";
+/// TPM 1.2 has no resource manager device; biopass-keyring reaches it through
+/// tcsd instead (auth/keyring/tpm12_seal.cc).
+const TPM12_DEVICE: &str = "/dev/tpm0";
 const STORE_DIR: &str = "/var/lib/biopass/keyring";
 const KEYRING_TOOL: &str = "/usr/libexec/biopass/biopass-keyring";
 /// The TPM seals at most 128 bytes in one object.
@@ -20,7 +23,8 @@ pub const MAX_PASSWORD_BYTES: usize = 128;
 
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct KeyringStatus {
-    /// A TPM resource manager device exists.
+    /// A TPM device exists: a TPM 2.0 resource manager, or a TPM 1.2 chip for
+    /// the tcsd fallback.
     tpm_available: bool,
     /// A sealed password is stored for this user.
     saved: bool,
@@ -77,7 +81,8 @@ pub fn get_keyring_status() -> Result<KeyringStatus, String> {
         Err(_) => (false, None),
     };
     Ok(KeyringStatus {
-        tpm_available: std::path::Path::new(TPM_DEVICE).exists(),
+        tpm_available: std::path::Path::new(TPM_DEVICE).exists()
+            || std::path::Path::new(TPM12_DEVICE).exists(),
         saved,
         saved_at_ms,
         pcr7: if saved { read_mode(uid) } else { None },

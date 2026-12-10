@@ -141,9 +141,9 @@ int sealPassword(uid_t uid, const std::string& username, biopass::SecretBuffer& 
       return fail(KeyringExit::NoLocalAccount, "cannot read /etc/shadow");
   }
 
-  std::unique_ptr<biopass::TpmContext> tpm = biopass::TpmContext::openDevice();
+  std::unique_ptr<biopass::TpmSeal> tpm = biopass::TpmSeal::openDevice();
   if (!tpm) {
-    return fail(KeyringExit::NoTpm, "no TPM (/dev/tpmrm0)");
+    return fail(KeyringExit::NoTpm, "no usable TPM (TPM 2.0 at /dev/tpmrm0, or TPM 1.2 via tcsd)");
   }
   biopass::SealedBlob blob;
   switch (tpm->seal(password, pcr7, uid, blob)) {
