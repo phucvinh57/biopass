@@ -13,11 +13,17 @@ inline uint8_t clamp_u8(int value) {
   return static_cast<uint8_t>(std::min(255, std::max(0, value)));
 }
 
-// BT.601 limited-range YUV -> RGB.
-inline void yuvToRgbPixel(int y, int u, int v, uint8_t* dst) {
+// Limited-range YUV -> RGB (BT.601 or BT.709).
+inline void yuvToRgbPixel(int y, int u, int v, YuvMatrix matrix, uint8_t* dst) {
   const int c = y - 16;
   const int d = u - 128;
   const int e = v - 128;
+  if (matrix == YuvMatrix::kBt709) {
+    dst[0] = clamp_u8((298 * c + 459 * e + 128) >> 8);
+    dst[1] = clamp_u8((298 * c - 55 * d - 136 * e + 128) >> 8);
+    dst[2] = clamp_u8((298 * c + 541 * d + 128) >> 8);
+    return;
+  }
   dst[0] = clamp_u8((298 * c + 409 * e + 128) >> 8);
   dst[1] = clamp_u8((298 * c - 100 * d - 208 * e + 128) >> 8);
   dst[2] = clamp_u8((298 * c + 516 * d + 128) >> 8);
@@ -33,7 +39,8 @@ size_t planeStride(size_t size, int stride, size_t row_bytes, size_t rows) {
 }  // namespace
 
 bool nv12ToRgb(const uint8_t* y, size_t y_size, int y_stride, const uint8_t* uv, size_t uv_size,
-               int uv_stride, int width, int height, bool swap_uv, ImageRGB& out) {
+               int uv_stride, int width, int height, bool swap_uv, ImageRGB& out,
+               YuvMatrix matrix) {
   if (!y || !uv || ImageRGB::byteSize(width, height) == 0) {
     return false;
   }
@@ -54,7 +61,7 @@ bool nv12ToRgb(const uint8_t* y, size_t y_size, int y_stride, const uint8_t* uv,
     uint8_t* dst_row = out.ptr() + static_cast<size_t>(row) * width * 3;
     for (int x = 0; x < width; ++x) {
       const uint8_t* pair = uv_src + static_cast<size_t>(x / 2) * 2;
-      yuvToRgbPixel(y_src[x], pair[u_off], pair[v_off], dst_row + x * 3);
+      yuvToRgbPixel(y_src[x], pair[u_off], pair[v_off], matrix, dst_row + x * 3);
     }
   }
   return true;
@@ -62,7 +69,7 @@ bool nv12ToRgb(const uint8_t* y, size_t y_size, int y_stride, const uint8_t* uv,
 
 bool yuv420ToRgb(const uint8_t* y, size_t y_size, int y_stride, const uint8_t* u, size_t u_size,
                  const uint8_t* v, size_t v_size, int uv_stride, int width, int height,
-                 ImageRGB& out) {
+                 ImageRGB& out, YuvMatrix matrix) {
   if (!y || !u || !v || ImageRGB::byteSize(width, height) == 0) {
     return false;
   }
@@ -82,13 +89,14 @@ bool yuv420ToRgb(const uint8_t* y, size_t y_size, int y_stride, const uint8_t* u
     const uint8_t* v_src = v + static_cast<size_t>(row / 2) * v_row;
     uint8_t* dst_row = out.ptr() + static_cast<size_t>(row) * width * 3;
     for (int x = 0; x < width; ++x) {
-      yuvToRgbPixel(y_src[x], u_src[x / 2], v_src[x / 2], dst_row + x * 3);
+      yuvToRgbPixel(y_src[x], u_src[x / 2], v_src[x / 2], matrix, dst_row + x * 3);
     }
   }
   return true;
 }
 
-bool yuyvToRgb(const uint8_t* src, size_t size, int width, int height, int stride, ImageRGB& out) {
+bool yuyvToRgb(const uint8_t* src, size_t size, int width, int height, int stride, ImageRGB& out,
+               YuvMatrix matrix) {
   if (!src || ImageRGB::byteSize(width, height) == 0) {
     return false;
   }
@@ -108,8 +116,8 @@ bool yuyvToRgb(const uint8_t* src, size_t size, int width, int height, int strid
       const uint8_t u = src_row[x * 2 + 1];
       const uint8_t y1 = src_row[x * 2 + 2];
       const uint8_t v = src_row[x * 2 + 3];
-      yuvToRgbPixel(y0, u, v, dst_row + x * 3);
-      yuvToRgbPixel(y1, u, v, dst_row + (x + 1) * 3);
+      yuvToRgbPixel(y0, u, v, matrix, dst_row + x * 3);
+      yuvToRgbPixel(y1, u, v, matrix, dst_row + (x + 1) * 3);
     }
     // YUYV encodes pixels in pairs; a trailing unpaired column (odd width,
     // which real cameras never report) is left black.

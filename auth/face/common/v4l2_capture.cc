@@ -1,5 +1,6 @@
 #include "v4l2_capture.h"
 
+#include <dirent.h>
 #include <fcntl.h>
 #include <libcamera/formats.h>
 #include <libcamera/geometry.h>
@@ -14,6 +15,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <climits>
 #include <cstring>
 #include <sstream>
 #include <string>
@@ -45,6 +47,9 @@ const std::vector<FourccMapping>& fourccMappings() {
   static const std::vector<FourccMapping> mappings = {
       {V4L2_PIX_FMT_YUYV, libcamera::formats::YUYV},
       {V4L2_PIX_FMT_MJPEG, libcamera::formats::MJPEG},
+      {V4L2_PIX_FMT_NV12, libcamera::formats::NV12},
+      {V4L2_PIX_FMT_NV21, libcamera::formats::NV21},
+      {V4L2_PIX_FMT_YUV420, libcamera::formats::YUV420},
       {V4L2_PIX_FMT_GREY, libcamera::formats::R8},
       {V4L2_PIX_FMT_RGB24, libcamera::formats::BGR888},
       {V4L2_PIX_FMT_BGR24, libcamera::formats::RGB888},
@@ -82,15 +87,19 @@ int xioctl(int fd, unsigned long request, void* arg) {
 // (e.g. /dev/watchdog arms the watchdog). The path is pinned with O_PATH
 // (which never calls the driver), checked, then reopened through
 // /proc/self/fd, so swapping a symlink in between cannot redirect the open.
-int openDevice(const std::string& device_path) {
+int openDevice(const std::string& device_path, bool quiet = false, dev_t* rdev_out = nullptr) {
   const int path_fd = ::open(device_path.c_str(), O_PATH | O_CLOEXEC);
   if (path_fd < 0) {
-    spdlog::error("FaceAuth: Failed to open camera '{}': {}", device_path, std::strerror(errno));
+    if (!quiet) {
+      spdlog::error("FaceAuth: Failed to open camera '{}': {}", device_path, std::strerror(errno));
+    }
     return -1;
   }
   struct stat path_info{};
   if (fstat(path_fd, &path_info) != 0 || !isVideoCharDevice(path_info.st_mode, path_info.st_rdev)) {
-    spdlog::error("FaceAuth: Camera path '{}' is not a V4L2 video device", device_path);
+    if (!quiet) {
+      spdlog::error("FaceAuth: Camera path '{}' is not a V4L2 video device", device_path);
+    }
     ::close(path_fd);
     return -1;
   }
@@ -100,34 +109,49 @@ int openDevice(const std::string& device_path) {
   const int open_errno = errno;
   ::close(path_fd);
   if (fd < 0) {
-    spdlog::error("FaceAuth: Failed to open camera '{}': {}", device_path,
-                  std::strerror(open_errno));
+    if (!quiet) {
+      spdlog::error("FaceAuth: Failed to open camera '{}': {}", device_path,
+                    std::strerror(open_errno));
+    }
     return -1;
   }
   struct stat fd_info{};
   if (fstat(fd, &fd_info) != 0 || !isVideoCharDevice(fd_info.st_mode, fd_info.st_rdev) ||
       fd_info.st_rdev != path_info.st_rdev) {
-    spdlog::error("FaceAuth: Camera path '{}' changed while opening it; refusing", device_path);
+    if (!quiet) {
+      spdlog::error("FaceAuth: Camera path '{}' changed while opening it; refusing", device_path);
+    }
     ::close(fd);
     return -1;
+  }
+  if (rdev_out) {
+    *rdev_out = fd_info.st_rdev;
   }
   return fd;
 }
 
 // The node must stream single-planar video capture (metadata and output
 // nodes are rejected).
-bool isStreamingCapture(int fd, const std::string& device_path) {
+bool isStreamingCapture(int fd, const std::string& device_path, bool quiet = false,
+                        v4l2_capability* cap_out = nullptr) {
   v4l2_capability cap{};
   if (xioctl(fd, VIDIOC_QUERYCAP, &cap) < 0) {
-    spdlog::error("FaceAuth: Failed to query camera '{}': {}", device_path, std::strerror(errno));
+    if (!quiet) {
+      spdlog::error("FaceAuth: Failed to query camera '{}': {}", device_path, std::strerror(errno));
+    }
     return false;
   }
   const uint32_t caps =
       (cap.capabilities & V4L2_CAP_DEVICE_CAPS) ? cap.device_caps : cap.capabilities;
   if (!(caps & V4L2_CAP_VIDEO_CAPTURE) || !(caps & V4L2_CAP_STREAMING)) {
-    spdlog::error("FaceAuth: Camera '{}' is not a V4L2 streaming capture device (caps 0x{:08x})",
-                  device_path, caps);
+    if (!quiet) {
+      spdlog::error("FaceAuth: Camera '{}' is not a V4L2 streaming capture device (caps 0x{:08x})",
+                    device_path, caps);
+    }
     return false;
+  }
+  if (cap_out) {
+    *cap_out = cap;
   }
   return true;
 }
@@ -173,12 +197,51 @@ std::vector<V4l2Format> enumerateFormats(int fd) {
 }
 
 bool convertFrame(uint32_t fourcc, const uint8_t* data, size_t bytes_used, int width, int height,
-                  int stride, ImageRGB& out) {
+                  int stride, YuvMatrix matrix, ImageRGB& out) {
   switch (fourcc) {
     case V4L2_PIX_FMT_YUYV:
-      return yuyvToRgb(data, bytes_used, width, height, stride, out);
+      return yuyvToRgb(data, bytes_used, width, height, stride, out, matrix);
     case V4L2_PIX_FMT_MJPEG:
       return mjpegToRgb(data, bytes_used, out);
+    case V4L2_PIX_FMT_NV12:
+    case V4L2_PIX_FMT_NV21: {
+      if (!data || width <= 0 || height <= 0) {
+        return false;
+      }
+      const size_t y_stride =
+          std::max(static_cast<size_t>(std::max(stride, 0)), static_cast<size_t>(width));
+      const size_t h = static_cast<size_t>(height);
+      if (y_stride > bytes_used / h) {
+        return false;
+      }
+      const size_t y_size = y_stride * h;
+      return nv12ToRgb(data, y_size, static_cast<int>(y_stride), data + y_size, bytes_used - y_size,
+                       static_cast<int>(y_stride), width, height, fourcc == V4L2_PIX_FMT_NV21, out,
+                       matrix);
+    }
+    case V4L2_PIX_FMT_YUV420: {
+      if (!data || width <= 0 || height <= 0) {
+        return false;
+      }
+      const size_t y_stride =
+          std::max(static_cast<size_t>(std::max(stride, 0)), static_cast<size_t>(width));
+      const size_t h = static_cast<size_t>(height);
+      const size_t chroma_h = (h + 1) / 2;
+      const size_t uv_stride = (y_stride + 1) / 2;
+      if (y_stride > bytes_used / h) {
+        return false;
+      }
+      const size_t y_size = y_stride * h;
+      if (uv_stride > (bytes_used - y_size) / chroma_h) {
+        return false;
+      }
+      const size_t u_size = uv_stride * chroma_h;
+      const uint8_t* u = data + y_size;
+      const uint8_t* v = u + u_size;
+      return yuv420ToRgb(data, y_size, static_cast<int>(y_stride), u, u_size, v,
+                         bytes_used - y_size - u_size, static_cast<int>(uv_stride), width, height,
+                         out, matrix);
+    }
     case V4L2_PIX_FMT_GREY:
       return greyToRgb(data, bytes_used, width, height, stride, out);
     case V4L2_PIX_FMT_RGB24:
@@ -230,6 +293,9 @@ uint32_t v4l2BytesPerLine(uint32_t fourcc, uint32_t width, uint32_t reported) {
     case V4L2_PIX_FMT_YUYV:
       return width * 2;
     case V4L2_PIX_FMT_GREY:
+    case V4L2_PIX_FMT_NV12:
+    case V4L2_PIX_FMT_NV21:
+    case V4L2_PIX_FMT_YUV420:
       return width;
     case V4L2_PIX_FMT_RGB24:
     case V4L2_PIX_FMT_BGR24:
@@ -237,6 +303,72 @@ uint32_t v4l2BytesPerLine(uint32_t fourcc, uint32_t width, uint32_t reported) {
     default:
       return 0;
   }
+}
+
+YuvMatrix v4l2YuvMatrix(uint32_t colorspace, uint32_t ycbcr_enc) {
+  if (ycbcr_enc == V4L2_YCBCR_ENC_709 ||
+      (ycbcr_enc == V4L2_YCBCR_ENC_DEFAULT && colorspace == V4L2_COLORSPACE_REC709)) {
+    return YuvMatrix::kBt709;
+  }
+  return YuvMatrix::kBt601;
+}
+
+std::optional<int> parseVideoNodeNumber(const std::string& name) {
+  constexpr const char* kPrefix = "video";
+  constexpr size_t kPrefixLen = 5;
+  if (name.size() <= kPrefixLen || name.compare(0, kPrefixLen, kPrefix) != 0) {
+    return std::nullopt;
+  }
+  int value = 0;
+  for (size_t i = kPrefixLen; i < name.size(); ++i) {
+    const char ch = name[i];
+    if (ch < '0' || ch > '9') {
+      return std::nullopt;
+    }
+    const int digit = ch - '0';
+    if (value > (INT_MAX - digit) / 10) {
+      return std::nullopt;
+    }
+    value = value * 10 + digit;
+  }
+  return value;
+}
+
+std::vector<V4l2DeviceInfo> listV4l2CaptureDevices() {
+  DIR* dir = opendir("/dev");
+  if (!dir) {
+    return {};
+  }
+  std::vector<std::pair<int, std::string>> candidates;
+  struct dirent* entry;
+  while ((entry = readdir(dir)) != nullptr) {
+    const std::string name(entry->d_name);
+    if (const auto number = parseVideoNodeNumber(name)) {
+      candidates.emplace_back(*number, "/dev/" + name);
+    }
+  }
+  closedir(dir);
+
+  std::sort(candidates.begin(), candidates.end(),
+            [](const auto& a, const auto& b) { return a.first < b.first; });
+
+  std::vector<V4l2DeviceInfo> devices;
+  for (const auto& [number, path] : candidates) {
+    (void)number;
+    dev_t rdev = 0;
+    const int fd = openDevice(path, /*quiet=*/true, &rdev);
+    if (fd < 0) {
+      continue;
+    }
+    v4l2_capability cap{};
+    if (isStreamingCapture(fd, path, /*quiet=*/true, &cap)) {
+      const char* raw_card = reinterpret_cast<const char*>(cap.card);
+      const size_t card_len = strnlen(raw_card, sizeof(cap.card));
+      devices.push_back(V4l2DeviceInfo{path, std::string(raw_card, card_len), rdev});
+    }
+    ::close(fd);
+  }
+  return devices;
 }
 
 std::unique_ptr<V4l2CaptureSession> V4l2CaptureSession::open(const std::string& device_path,
@@ -333,6 +465,7 @@ bool V4l2CaptureSession::setup(CameraCaptureFormat requested_format) {
   height_ = static_cast<int>(fmt.fmt.pix.height);
   stride_ =
       static_cast<int>(v4l2BytesPerLine(fourcc_, fmt.fmt.pix.width, fmt.fmt.pix.bytesperline));
+  yuv_matrix_ = v4l2YuvMatrix(fmt.fmt.pix.colorspace, fmt.fmt.pix.ycbcr_enc);
 
   if (is_grey_ && fourcc_ != V4L2_PIX_FMT_GREY) {
     spdlog::warn("FaceAuth: Camera '{}' exposes no GREY format; falling back to decoded {} capture",
@@ -342,8 +475,9 @@ bool V4l2CaptureSession::setup(CameraCaptureFormat requested_format) {
   if (!startStreaming()) {
     return false;
   }
-  spdlog::debug("FaceAuth: Camera '{}' configured as {}x{}-{} via V4L2 (available: {})",
-                device_path_, width_, height_, fourccToString(fourcc_), listFourccs(available));
+  spdlog::debug("FaceAuth: Camera '{}' configured as {}x{}-{} ({}) via V4L2 (available: {})",
+                device_path_, width_, height_, fourccToString(fourcc_),
+                yuv_matrix_ == YuvMatrix::kBt709 ? "Rec.709" : "BT.601", listFourccs(available));
   return true;
 }
 
@@ -571,7 +705,7 @@ bool V4l2CaptureSession::frameUsable(const Dequeued& frame) const {
 
 bool V4l2CaptureSession::extractFrame(const Dequeued& frame, ImageRGB& out) {
   const auto* data = static_cast<const uint8_t*>(buffers_[frame.index].data);
-  if (!convertFrame(fourcc_, data, frame.bytes_used, width_, height_, stride_, out)) {
+  if (!convertFrame(fourcc_, data, frame.bytes_used, width_, height_, stride_, yuv_matrix_, out)) {
     spdlog::error("FaceAuth: Failed to convert frame from '{}'", device_path_);
     return false;
   }

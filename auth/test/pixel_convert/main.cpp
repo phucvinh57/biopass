@@ -276,6 +276,37 @@ void checkYuv420() {
          "YUV420: rejects zero height");
 }
 
+// BT.709 limited range (e.g. Apple ISP NV12): red (Y 63, U 102, V 240),
+// green (Y 173, U 42, V 26), blue (Y 32, U 240, V 118).
+void checkBt709() {
+  ImageRGB out;
+  const uint8_t y[8] = {63, 63, 173, 173, 63, 63, 173, 173};
+  const uint8_t uv[4] = {102, 240, 42, 26};
+  expect(biopass::nv12ToRgb(y, sizeof(y), 4, uv, sizeof(uv), 4, 4, 2, false, out,
+                            biopass::YuvMatrix::kBt709) &&
+             pixelIs(out, 0, 0, {255, 1, 0}) && pixelIs(out, 2, 0, {0, 255, 1}),
+         "NV12 BT.709: red and green decode accurately");
+
+  // Feeding BT.709 red into BT.601 produces visibly dimmer red (~233).
+  expect(biopass::nv12ToRgb(y, sizeof(y), 4, uv, sizeof(uv), 4, 4, 2, false, out,
+                            biopass::YuvMatrix::kBt601) &&
+             out.ptr()[0] < 245,
+         "NV12 BT.709 vs BT.601 matrices differ as expected");
+
+  const uint8_t y_blue[4] = {32, 32, 32, 32};
+  const uint8_t u_blue[1] = {240};
+  const uint8_t v_blue[1] = {118};
+  expect(biopass::yuv420ToRgb(y_blue, sizeof(y_blue), 2, u_blue, sizeof(u_blue), v_blue,
+                              sizeof(v_blue), 1, 2, 2, out, biopass::YuvMatrix::kBt709) &&
+             pixelIs(out, 0, 0, {1, 0, 255}),
+         "YUV420 BT.709: blue decodes accurately");
+
+  const uint8_t yuyv_red[4] = {63, 102, 63, 240};
+  expect(biopass::yuyvToRgb(yuyv_red, sizeof(yuyv_red), 2, 1, 4, out, biopass::YuvMatrix::kBt709) &&
+             pixelIs(out, 0, 0, {255, 1, 0}) && pixelIs(out, 1, 0, {255, 1, 0}),
+         "YUYV BT.709: red decodes accurately");
+}
+
 }  // namespace
 
 int main() {
@@ -288,6 +319,7 @@ int main() {
   checkGrey();
   checkNv12();
   checkYuv420();
+  checkBt709();
 
   std::printf("%s\n", g_failures == 0 ? "All checks passed" : "Some checks FAILED");
   return g_failures == 0 ? 0 : 1;

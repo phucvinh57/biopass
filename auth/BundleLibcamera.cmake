@@ -44,6 +44,7 @@ ExternalProject_Add(libcamera_ext
         --libexecdir=${LIBCAMERA_LIBDIR} --datadir=${LIBCAMERA_DATADIR}
         --sysconfdir=${LIBCAMERA_SYSCONFDIR}
         -Dcpp_link_args=-Wl,-rpath,${LIBCAMERA_RPATH}
+        -Dwerror=false
         -Dpipelines=uvcvideo,simple -Dipas=softisp -Dgstreamer=disabled -Dv4l2=disabled
         -Dcam=disabled -Dqcam=disabled -Dlc-compliance=disabled
         -Dtracing=disabled -Ddocumentation=disabled -Dpycamera=disabled -Dtest=false -Dudev=enabled

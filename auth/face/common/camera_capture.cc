@@ -17,6 +17,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <thread>
@@ -127,7 +128,6 @@ std::shared_ptr<libcamera::Camera> findCamera(
 
   const auto cameras = manager.cameras();
   if (cameras.empty()) {
-    spdlog::error("FaceAuth: No camera devices reported by libcamera");
     return nullptr;
   }
   return cameras.front();
@@ -316,7 +316,7 @@ std::vector<PlaneView> splitPlanarYuv(const libcamera::PixelFormat& pixel_format
 }
 
 bool convertFrame(const libcamera::PixelFormat& pixel_format, const std::vector<PlaneView>& planes,
-                  int width, int height, int stride, ImageRGB& out) {
+                  int width, int height, int stride, YuvMatrix yuv_matrix, ImageRGB& out) {
   if (planes.empty()) {
     return false;
   }
@@ -324,18 +324,18 @@ bool convertFrame(const libcamera::PixelFormat& pixel_format, const std::vector<
     const auto yuv = splitPlanarYuv(pixel_format, planes, height, stride);
     if (yuv.size() == 2) {
       return nv12ToRgb(yuv[0].data, yuv[0].size, stride, yuv[1].data, yuv[1].size, stride, width,
-                       height, pixel_format == libcamera::formats::NV21, out);
+                       height, pixel_format == libcamera::formats::NV21, out, yuv_matrix);
     }
     if (yuv.size() == 3) {
       return yuv420ToRgb(yuv[0].data, yuv[0].size, stride, yuv[1].data, yuv[1].size, yuv[2].data,
-                         yuv[2].size, stride / 2, width, height, out);
+                         yuv[2].size, stride / 2, width, height, out, yuv_matrix);
     }
     return false;
   }
   const uint8_t* data = planes[0].data;
   const size_t bytes_used = planes[0].size;
   if (pixel_format == libcamera::formats::YUYV) {
-    return yuyvToRgb(data, bytes_used, width, height, stride, out);
+    return yuyvToRgb(data, bytes_used, width, height, stride, out, yuv_matrix);
   }
   if (pixel_format == libcamera::formats::R8) {
     return greyToRgb(data, bytes_used, width, height, stride, out);
@@ -479,6 +479,10 @@ class LibcameraCaptureSession : public ICameraCaptureSession {
     width_ = static_cast<int>(stream_config.size.width);
     height_ = static_cast<int>(stream_config.size.height);
     stride_ = static_cast<int>(stream_config.stride);
+    yuv_matrix_ = (stream_config.colorSpace && stream_config.colorSpace->ycbcrEncoding ==
+                                                   libcamera::ColorSpace::YcbcrEncoding::Rec709)
+                      ? YuvMatrix::kBt709
+                      : YuvMatrix::kBt601;
     stream_ = stream_config.stream();
 
     allocator_ = std::make_unique<libcamera::FrameBufferAllocator>(camera_);
@@ -661,7 +665,7 @@ class LibcameraCaptureSession : public ICameraCaptureSession {
       const PlaneView& mapped = it->second.planes[i];
       planes.push_back({mapped.data, std::min<size_t>(metadata[i].bytesused, mapped.size)});
     }
-    if (!convertFrame(pixel_format_, planes, width_, height_, stride_, out)) {
+    if (!convertFrame(pixel_format_, planes, width_, height_, stride_, yuv_matrix_, out)) {
       spdlog::error("FaceAuth: Failed to convert frame from '{}'", camera_label_);
       return false;
     }
@@ -757,6 +761,7 @@ class LibcameraCaptureSession : public ICameraCaptureSession {
   int height_ = 0;
   bool warned_frame_size_ = false;
   int stride_ = 0;
+  YuvMatrix yuv_matrix_ = YuvMatrix::kBt601;
 
   std::unique_ptr<libcamera::FrameBufferAllocator> allocator_;
   std::vector<std::unique_ptr<libcamera::Request>> requests_;
@@ -805,13 +810,24 @@ std::unique_ptr<ICameraCaptureSession> openCameraSession(
 
   auto camera = findCamera(*manager, linux_video_device_path);
   if (!camera && linux_video_device_path.has_value()) {
-    // Custom (DKMS) drivers and v4l2loopback are invisible to libcamera.
+    // Platform ISP drivers (e.g. apple-isp), custom DKMS drivers, and
+    // v4l2loopback are invisible to libcamera.
     spdlog::info("FaceAuth: Camera path '{}' is not a libcamera device; trying direct V4L2",
                  *linux_video_device_path);
     return V4l2CaptureSession::open(*linux_video_device_path, format, warmup_frames,
                                     capture_timeout_ms);
   }
   if (!camera) {
+    for (const auto& device : listV4l2CaptureDevices()) {
+      auto session =
+          V4l2CaptureSession::open(device.path, format, warmup_frames, capture_timeout_ms);
+      if (session) {
+        spdlog::info("FaceAuth: No libcamera devices; auto-selected V4L2 camera '{}' ({})",
+                     device.path, device.card);
+        return session;
+      }
+    }
+    spdlog::error("FaceAuth: No usable camera devices reported by libcamera or V4L2");
     return nullptr;
   }
 
@@ -838,17 +854,32 @@ ImageRGB captureImageByIRCamera(const std::string& device_path, int warmup_frame
 
 std::vector<CameraDeviceInfo> listCameraDevices() {
   std::vector<CameraDeviceInfo> result;
+  std::set<int64_t> libcamera_rdevs;
   auto manager = cameraManager();
-  if (!manager) {
-    return result;
+  if (manager) {
+    for (const auto& camera : manager->cameras()) {
+      CameraDeviceInfo info;
+      info.id = camera->id();
+      const auto model = camera->properties().get(libcamera::properties::Model);
+      info.model = model ? std::string(*model) : info.id;
+      info.video_paths = videoPathsForCamera(*camera);
+      if (const auto devices = camera->properties().get(libcamera::properties::SystemDevices)) {
+        for (const int64_t device : *devices) {
+          libcamera_rdevs.insert(device);
+        }
+      }
+      result.push_back(std::move(info));
+    }
   }
 
-  for (const auto& camera : manager->cameras()) {
+  for (const auto& device : listV4l2CaptureDevices()) {
+    if (libcamera_rdevs.count(static_cast<int64_t>(device.rdev)) > 0) {
+      continue;
+    }
     CameraDeviceInfo info;
-    info.id = camera->id();
-    const auto model = camera->properties().get(libcamera::properties::Model);
-    info.model = model ? std::string(*model) : info.id;
-    info.video_paths = videoPathsForCamera(*camera);
+    info.id = "v4l2:" + device.path;
+    info.model = device.card.empty() ? device.path : device.card;
+    info.video_paths = {device.path};
     result.push_back(std::move(info));
   }
   return result;

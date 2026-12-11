@@ -133,6 +133,7 @@ fn describe_with(class_dir: &Path, name: &str, udev_data: &Path) -> (String, Str
     let label = interface
         .as_deref()
         .and_then(|dir| read_attr(dir, "interface"))
+        .or_else(|| udev_property(udev_data, class_dir, "ID_V4L_PRODUCT"))
         .or_else(|| (!name.is_empty()).then(|| name.to_string()))
         .unwrap_or_else(|| "Camera".to_string());
 
@@ -486,6 +487,28 @@ mod tests {
         assert!(describe(&class, "")
             .1
             .starts_with("External · Generic Integrated Camera"));
+    }
+
+    #[test]
+    fn non_usb_camera_prefers_v4l_product_over_sysfs_name() {
+        let root = tempfile::tempdir().unwrap();
+        let interface = root.path().join("platform/384000000.isp");
+        fs::create_dir_all(&interface).unwrap();
+        let class = root.path().join("class/video0");
+        write(&class, &[("dev", "81:7")]);
+        symlink(&interface, class.join("device")).unwrap();
+        let udev = root.path().join("udev");
+        write(
+            &udev,
+            &[(
+                "c81:7",
+                "E:ID_V4L_PRODUCT=FaceTime HD Camera\nE:ID_V4L_CAPABILITIES=:capture:",
+            )],
+        );
+        assert_eq!(
+            describe_with(&class, "apple-isp", &udev),
+            ("FaceTime HD Camera".to_string(), String::new())
+        );
     }
 
     #[test]

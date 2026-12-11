@@ -7,9 +7,14 @@
 
 namespace biopass {
 
+// YUV -> RGB matrix (limited range). V4L2 and libcamera streams default to
+// BT.601; cameras like Apple ISP report Rec. 709.
+enum class YuvMatrix { kBt601, kBt709 };
+
 // Raw converters: `stride` is bytes per row (may exceed the packed width);
 // they return false if `size` is too small for width/height/stride.
-bool yuyvToRgb(const uint8_t* src, size_t size, int width, int height, int stride, ImageRGB& out);
+bool yuyvToRgb(const uint8_t* src, size_t size, int width, int height, int stride, ImageRGB& out,
+               YuvMatrix matrix = YuvMatrix::kBt601);
 
 bool greyToRgb(const uint8_t* src, size_t size, int width, int height, int stride, ImageRGB& out);
 
@@ -18,12 +23,13 @@ bool greyToRgb(const uint8_t* src, size_t size, int width, int height, int strid
 // NV12: a Y plane, then one plane of interleaved U,V pairs (NV21: V,U, set
 // swap_uv).
 bool nv12ToRgb(const uint8_t* y, size_t y_size, int y_stride, const uint8_t* uv, size_t uv_size,
-               int uv_stride, int width, int height, bool swap_uv, ImageRGB& out);
+               int uv_stride, int width, int height, bool swap_uv, ImageRGB& out,
+               YuvMatrix matrix = YuvMatrix::kBt601);
 
 // YUV420 (I420): a Y plane, then separate U and V planes.
 bool yuv420ToRgb(const uint8_t* y, size_t y_size, int y_stride, const uint8_t* u, size_t u_size,
                  const uint8_t* v, size_t v_size, int uv_stride, int width, int height,
-                 ImageRGB& out);
+                 ImageRGB& out, YuvMatrix matrix = YuvMatrix::kBt601);
 
 // In-memory byte order of a packed 8-bit-per-channel RGB pixel. libcamera
 // names these formats after DRM fourccs, which describe a little-endian word,

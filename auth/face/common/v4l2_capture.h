@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "camera_capture.h"
+#include "pixel_convert.h"
 
 namespace biopass {
 
@@ -31,6 +32,21 @@ bool isVideoCharDevice(mode_t mode, dev_t rdev);
 
 // The driver's bytesperline, or the packed row size when it reports 0.
 uint32_t v4l2BytesPerLine(uint32_t fourcc, uint32_t width, uint32_t reported);
+
+// Maps V4L2 colorspace + ycbcr_enc fields to the YUV->RGB matrix.
+YuvMatrix v4l2YuvMatrix(uint32_t colorspace, uint32_t ycbcr_enc);
+
+// Numeric suffix of a /dev entry named "video<N>", or nullopt for other names.
+std::optional<int> parseVideoNodeNumber(const std::string& name);
+
+struct V4l2DeviceInfo {
+  std::string path;
+  std::string card;
+  dev_t rdev = 0;
+};
+
+// Streaming single-planar V4L2 capture nodes under /dev, sorted by videoN number.
+std::vector<V4l2DeviceInfo> listV4l2CaptureDevices();
 
 class V4l2CaptureSession : public ICameraCaptureSession {
  public:
@@ -85,6 +101,7 @@ class V4l2CaptureSession : public ICameraCaptureSession {
   int width_ = 0;
   int height_ = 0;
   int stride_ = 0;
+  YuvMatrix yuv_matrix_ = YuvMatrix::kBt601;
   bool warned_frame_size_ = false;
 };
 
