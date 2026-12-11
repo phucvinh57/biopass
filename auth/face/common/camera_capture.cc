@@ -804,14 +804,11 @@ std::unique_ptr<ICameraCaptureSession> openCameraSession(
   }
 
   auto manager = cameraManager();
-  if (!manager) {
-    return nullptr;
-  }
-
-  auto camera = findCamera(*manager, linux_video_device_path);
+  auto camera = manager ? findCamera(*manager, linux_video_device_path) : nullptr;
   if (!camera && linux_video_device_path.has_value()) {
     // Platform ISP drivers (e.g. apple-isp), custom DKMS drivers, and
-    // v4l2loopback are invisible to libcamera.
+    // v4l2loopback are invisible to libcamera (or libcamera may fail to start
+    // in restricted PAM sandboxes like polkit-agent-helper).
     spdlog::info("FaceAuth: Camera path '{}' is not a libcamera device; trying direct V4L2",
                  *linux_video_device_path);
     return V4l2CaptureSession::open(*linux_video_device_path, format, warmup_frames,
@@ -888,11 +885,7 @@ std::vector<CameraDeviceInfo> listCameraDevices() {
 std::vector<CameraFormatDesc> listCameraFormats(const std::string& device_path) {
   std::vector<CameraFormatDesc> result;
   auto manager = cameraManager();
-  if (!manager) {
-    return result;
-  }
-
-  auto camera = findCameraByPath(*manager, device_path);
+  auto camera = manager ? findCameraByPath(*manager, device_path) : nullptr;
   if (!camera) {
     return listV4l2Formats(device_path);
   }
