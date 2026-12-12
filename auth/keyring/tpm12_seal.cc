@@ -61,6 +61,26 @@ std::string tssStep(const char* step, unsigned rc) {
   return std::string(buf);
 }
 
+// TPM 1.2 seals the data under the ENCDATA object's usage secret and asks for
+// that secret again on unseal. trousers has no default for it, so without a
+// policy Tspi_Data_Unseal fails with TSS_E_POLICY_NO_SECRET. The well-known
+// secret (20 zero bytes), the value tpm-tools uses, keeps the blob openable
+// after a reboot; the TPM, not this value, is what protects it. The policy
+// must outlive the call, so it is returned to the caller's scope.
+std::unique_ptr<TssObject> wellKnownPolicy(TSS_HCONTEXT ctx, TSS_HOBJECT object) {
+  std::unique_ptr<TssObject> policy(new TssObject(ctx, TSS_OBJECT_TYPE_POLICY, TSS_POLICY_USAGE));
+  if (!policy->ok()) {
+    return nullptr;
+  }
+  BYTE secret[20] = {0};
+  if (Tspi_Policy_SetSecret(policy->get(), TSS_SECRET_MODE_SHA1, sizeof(secret), secret) !=
+          TSS_SUCCESS ||
+      Tspi_Policy_AssignToObject(policy->get(), object) != TSS_SUCCESS) {
+    return nullptr;
+  }
+  return policy;
+}
+
 }  // namespace
 
 struct Tpm12Seal::Impl {
@@ -115,6 +135,11 @@ TpmStatus Tpm12Seal::seal(const SecretBuffer& secret, bool pcr_bound,
   TssObject enc(impl_->ctx, TSS_OBJECT_TYPE_ENCDATA, TSS_ENCDATA_SEAL);
   if (!enc.ok()) {
     detail_ = "Tspi_Context_CreateObject (ENCDATA_SEAL)";
+    return TpmStatus::Error;
+  }
+  const std::unique_ptr<TssObject> enc_policy = wellKnownPolicy(impl_->ctx, enc.get());
+  if (!enc_policy) {
+    detail_ = "Tspi_Policy_SetSecret (seal)";
     return TpmStatus::Error;
   }
 
@@ -184,6 +209,12 @@ TpmStatus Tpm12Seal::unseal(const std::vector<uint8_t>& payload, bool pcr_bound,
   }
   TssObject enc(impl_->ctx, TSS_OBJECT_TYPE_ENCDATA, TSS_ENCDATA_SEAL);
   if (!enc.ok()) {
+    detail_ = "Tspi_Context_CreateObject (ENCDATA_SEAL)";
+    return TpmStatus::Error;
+  }
+  const std::unique_ptr<TssObject> enc_policy = wellKnownPolicy(impl_->ctx, enc.get());
+  if (!enc_policy) {
+    detail_ = "Tspi_Policy_SetSecret (unseal)";
     return TpmStatus::Error;
   }
   std::vector<uint8_t> copy = payload;
