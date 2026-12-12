@@ -141,9 +141,9 @@ int sealPassword(uid_t uid, const std::string& username, biopass::SecretBuffer& 
       return fail(KeyringExit::NoLocalAccount, "cannot read /etc/shadow");
   }
 
-  std::unique_ptr<biopass::TpmContext> tpm = biopass::TpmContext::openDevice();
+  std::unique_ptr<biopass::TpmSeal> tpm = biopass::TpmSeal::openDevice();
   if (!tpm) {
-    return fail(KeyringExit::NoTpm, "no TPM (/dev/tpmrm0)");
+    return fail(KeyringExit::NoTpm, "no usable TPM (TPM 2.0 at /dev/tpmrm0, or TPM 1.2 via tcsd)");
   }
   biopass::SealedBlob blob;
   switch (tpm->seal(password, pcr7, uid, blob)) {
@@ -154,9 +154,16 @@ int sealPassword(uid_t uid, const std::string& username, biopass::SecretBuffer& 
     case biopass::TpmStatus::OwnerAuthSet:
       return fail(KeyringExit::OwnerAuthSet, "TPM owner hierarchy has a password");
     case biopass::TpmStatus::PcrUnsupported:
-      return fail(KeyringExit::PcrUnsupported, "TPM has no SHA-256 PCR bank");
-    default:
+      return fail(KeyringExit::PcrUnsupported, "TPM cannot bind the seal to PCR 7");
+    default: {
+      // The backend's failing step, when it has one: the app hides stderr, so
+      // this is for a run by hand and for support reports.
+      const std::string detail = tpm->lastErrorDetail();
+      if (!detail.empty()) {
+        return fail(KeyringExit::TpmError, ("TPM sealing failed (" + detail + ")").c_str());
+      }
       return fail(KeyringExit::TpmError, "TPM sealing failed");
+    }
   }
   password.clear();
 

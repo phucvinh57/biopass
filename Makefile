@@ -1,7 +1,8 @@
 # Builds auth/ (C++ PAM module + face/fingerprint libs) and app/ (Tauri).
 # Prerequisites:
 #   auth: cmake, ninja/make, libpam0g-dev, libcli11-dev, libturbojpeg0-dev,
-#         libtss2-dev, libcrypt-dev (swtpm optional, for the TPM test).
+#         libtss2-dev, libcrypt-dev (swtpm optional, for the TPM test;
+#         libtspi-dev with -DBIOPASS_TPM12=ON for the TPM 1.2 fallback).
 #         libcamera is built from source (auth/BundleLibcamera.cmake) and needs
 #         meson, ninja-build, python3-jinja2, python3-yaml, python3-ply,
 #         libudev-dev, libdrm-dev, libegl-dev, libgles-dev.
@@ -107,4 +108,5 @@ help:
 	@echo "  Variables:"
 	@echo "    BUILD_TYPE     CMake build type (default: Release)"
 	@echo "    VERSION        Package version (default: git tag or 0.1.0)"
+	@echo "    CMAKE_ARGS     Extra CMake flags, e.g. -DBIOPASS_TPM12=ON"
 	@echo ""

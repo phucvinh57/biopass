@@ -105,11 +105,12 @@ struct UnsealJob {
   biopass::SecretBuffer password;
 };
 
-// Unseals `blob` with the TPM, giving up at `deadline`. ESYS's synchronous
-// calls ignore Esys_SetTimeout (they wait for the TPM forever), so the TPM
-// work runs on a thread that is abandoned when it is late. Returns nullptr
-// when abandoned: the thread is still blocked on the TPM device, so the
-// caller must end the process with _exit() rather than return from main.
+// Unseals `blob` with the TPM (TPM 2.0, else TPM 1.2), giving up at
+// `deadline`. ESYS's synchronous calls ignore Esys_SetTimeout (they wait for
+// the TPM forever), so the TPM work runs on a thread that is abandoned when it
+// is late. Returns nullptr when abandoned: the thread is still blocked on the
+// TPM device, so the caller must end the process with _exit() rather than
+// return from main.
 std::shared_ptr<UnsealJob> unsealWithDeadline(const biopass::SealedBlob& blob,
                                               std::chrono::steady_clock::time_point deadline) {
   auto job = std::make_shared<UnsealJob>();
@@ -118,7 +119,7 @@ std::shared_ptr<UnsealJob> unsealWithDeadline(const biopass::SealedBlob& blob,
     // An exception escaping this thread would abort the helper and turn the
     // match into PAM_AUTH_ERR.
     try {
-      std::unique_ptr<biopass::TpmContext> tpm = biopass::TpmContext::openDevice();
+      std::unique_ptr<biopass::TpmSeal> tpm = biopass::TpmSeal::openDevice();
       if (tpm) {
         status = tpm->unseal(blob, job->password);
       }
@@ -207,7 +208,13 @@ bool releaseKeyringPassword(const std::string& username, const std::string& serv
     case biopass::TpmStatus::Ok:
       break;
     case biopass::TpmStatus::NoTpm:
-      if (access("/dev/tpmrm0", F_OK) == 0) {
+      if (blob->backend == biopass::TpmBackend::Tpm12) {
+        // TPM 1.2 is reached through tcsd, and only a build with
+        // -DBIOPASS_TPM12=ON has it: the daemon or the build is the cause.
+        spdlog::warn(
+            "Biopass: no usable TPM 1.2 (needs tcsd and a build with "
+            "-DBIOPASS_TPM12=ON) to unlock the keyring");
+      } else if (access("/dev/tpmrm0", F_OK) == 0) {
         // Present but not openable: on Fedora, SELinux denies xdm_t access
         // unless the biopass policy module is installed.
         spdlog::warn("Biopass: cannot open /dev/tpmrm0 to unlock the keyring (SELinux?)");

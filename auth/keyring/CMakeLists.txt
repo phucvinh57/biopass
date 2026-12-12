@@ -1,12 +1,41 @@
 # Sealed login password for keyring unlock (docs/Keyring.md). Linked only by
 # biopass-helper and biopass-keyring: libbiopass_pam.so (loaded into gdm, sudo,
 # ...) and the Tauri app never pull in tpm2-tss or libcrypt.
+
 add_library(biopass_keyring STATIC
     sealed_file.cc
     sealed_store.cc
     shadow_check.cc
     tpm_seal.cc
+    tpm12_seal.cc
+    tpm2_seal.cc
 )
+
+# TPM 1.2 fallback (tpm12_seal.cc) reaches the TPM through tcsd with trousers.
+# Off by default: it links libtspi, which the deb/rpm packages do not depend on.
+# Shipping a build with it on needs a trousers runtime dependency first.
+option(BIOPASS_TPM12 "Build the TPM 1.2 keyring fallback (needs trousers)" OFF)
+if(BIOPASS_TPM12)
+    find_path(TSPI_INCLUDE_DIR
+        NAMES tspi.h
+        PATH_SUFFIXES tss
+        REQUIRED
+    )
+    find_library(TSPI_LIBRARY
+        NAMES tspi
+        REQUIRED
+    )
+    target_compile_definitions(biopass_keyring PRIVATE BIOPASS_HAVE_TSPI=1)
+    target_include_directories(biopass_keyring PRIVATE
+        ${TSPI_INCLUDE_DIR}
+    )
+    target_link_libraries(biopass_keyring PRIVATE
+        ${TSPI_LIBRARY}
+    )
+    message(STATUS "TPM 1.2 fallback: on (${TSPI_LIBRARY})")
+else()
+    message(STATUS "TPM 1.2 fallback: off (-DBIOPASS_TPM12=ON to enable)")
+endif()
 
 set_target_properties(biopass_keyring PROPERTIES POSITION_INDEPENDENT_CODE ON)
 

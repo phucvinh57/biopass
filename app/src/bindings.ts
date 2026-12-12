@@ -245,7 +245,10 @@ export type FingerprintMethodConfig_Serialize = {
 export type KeyringStatus = KeyringStatus_Serialize | KeyringStatus_Deserialize;
 
 export type KeyringStatus_Deserialize = {
-	/**  A TPM resource manager device exists. */
+	/**
+	 *  A TPM device exists: a TPM 2.0 resource manager, or a TPM 1.2 chip for
+	 *  the tcsd fallback.
+	 */
 	tpm_available: boolean,
 	/**  A sealed password is stored for this user. */
 	saved: boolean,
@@ -259,7 +262,10 @@ export type KeyringStatus_Deserialize = {
 };
 
 export type KeyringStatus_Serialize = {
-	/**  A TPM resource manager device exists. */
+	/**
+	 *  A TPM device exists: a TPM 2.0 resource manager, or a TPM 1.2 chip for
+	 *  the tcsd fallback.
+	 */
 	tpm_available: boolean,
 	/**  A sealed password is stored for this user. */
 	saved: boolean,

@@ -1,5 +1,6 @@
 // Seals and unseals against swtpm (keyring/tpm_seal.h): unbound and PCR 7
-// bound passwords round-trip, a changed PCR 7 or another TPM refuses them.
+// bound passwords round-trip, a changed PCR 7, another TPM, or a blob sealed
+// by the other backend refuses them.
 // Exits 77 (skipped) when swtpm isn't installed.
 
 #include <arpa/inet.h>
@@ -104,9 +105,9 @@ class Swtpm {
   std::string conf() const { return "host=127.0.0.1,port=" + std::to_string(port_); }
 
   // Retries while swtpm starts listening.
-  std::unique_ptr<biopass::TpmContext> connect() const {
+  std::unique_ptr<biopass::TpmSeal> connect() const {
     for (int i = 0; i < 50; ++i) {
-      if (auto ctx = biopass::TpmContext::open(Tss2_Tcti_Swtpm_Init, conf().c_str())) {
+      if (auto ctx = biopass::TpmSeal::openTpm2Tcti(Tss2_Tcti_Swtpm_Init, conf().c_str())) {
         return ctx;
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -148,6 +149,17 @@ class Swtpm {
 
 bool haveSwtpm() { return system("command -v swtpm >/dev/null 2>&1") == 0; }
 
+// The same password as a TPM 1.2 file would hold it: a payload of the right
+// size, tagged with the other backend.
+biopass::SealedBlob tpm12Sealed(const biopass::SealedBlob& blob) {
+  biopass::SealedBlob out;
+  out.uid = blob.uid;
+  out.pcr7 = blob.pcr7;
+  out.backend = biopass::TpmBackend::Tpm12;
+  out.payload.assign(128, 0x5a);
+  return out;
+}
+
 }  // namespace
 
 int main() {
@@ -158,18 +170,21 @@ int main() {
   setenv("TSS2_LOG", "all+NONE", 1);
   const int port = 20000 + (getpid() % 20000);
   Swtpm tpm(port);
-  std::unique_ptr<biopass::TpmContext> ctx = tpm.connect();
+  std::unique_ptr<biopass::TpmSeal> ctx = tpm.connect();
   expect(ctx != nullptr, "connect to swtpm");
   if (!ctx) {
     return 1;
   }
+  expect(ctx->backend() == biopass::TpmBackend::Tpm20, "the facade uses the TPM 2.0 strategy");
 
   biopass::SecretBuffer secret;
   const std::string pw = "p\xc3\xa4ss word 123";
   secret.assign(pw.data(), pw.size());
 
   biopass::SealedBlob unbound;
-  expect(ctx->seal(secret, false, 1000, unbound) == biopass::TpmStatus::Ok, "seal unbound");
+  expect(ctx->seal(secret, false, 1000, unbound) == biopass::TpmStatus::Ok &&
+             unbound.backend == biopass::TpmBackend::Tpm20 && unbound.uid == 1000,
+         "seal unbound");
   biopass::SecretBuffer out;
   expect(ctx->unseal(unbound, out) == biopass::TpmStatus::Ok && out.equals(secret),
          "unseal unbound");
@@ -188,9 +203,14 @@ int main() {
          "128-byte password");
 
   biopass::SealedBlob tampered = unbound;
-  tampered.priv.buffer[tampered.priv.size / 2] ^= 0xff;
+  tampered.payload[tampered.payload.size() / 2] ^= 0xff;
   expect(ctx->unseal(tampered, out) == biopass::TpmStatus::LoadFailed && out.empty(),
          "tampered blob refused");
+
+  // A password saved on a TPM 1.2 machine, read on this one.
+  biopass::SealedBlob foreign = tpm12Sealed(unbound);
+  expect(ctx->unseal(foreign, out) == biopass::TpmStatus::LoadFailed && out.empty(),
+         "TPM 1.2 blob refused by a TPM 2.0");
 
   expect(tpm.extendPcr7(), "extend PCR 7");
   expect(ctx->unseal(bound, out) == biopass::TpmStatus::PolicyFailed && out.empty(),
@@ -200,7 +220,7 @@ int main() {
 
   ctx.reset();
   Swtpm other(port + 2);
-  std::unique_ptr<biopass::TpmContext> other_ctx = other.connect();
+  std::unique_ptr<biopass::TpmSeal> other_ctx = other.connect();
   expect(other_ctx != nullptr, "connect to a second swtpm");
   if (other_ctx) {
     expect(other_ctx->unseal(unbound, out) == biopass::TpmStatus::LoadFailed && out.empty(),
