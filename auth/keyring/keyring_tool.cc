@@ -155,8 +155,15 @@ int sealPassword(uid_t uid, const std::string& username, biopass::SecretBuffer& 
       return fail(KeyringExit::OwnerAuthSet, "TPM owner hierarchy has a password");
     case biopass::TpmStatus::PcrUnsupported:
       return fail(KeyringExit::PcrUnsupported, "TPM cannot bind the seal to PCR 7");
-    default:
+    default: {
+      // The backend's failing step, when it has one: the app hides stderr, so
+      // this is for a run by hand and for support reports.
+      const std::string detail = tpm->lastErrorDetail();
+      if (!detail.empty()) {
+        return fail(KeyringExit::TpmError, ("TPM sealing failed (" + detail + ")").c_str());
+      }
       return fail(KeyringExit::TpmError, "TPM sealing failed");
+    }
   }
   password.clear();
 

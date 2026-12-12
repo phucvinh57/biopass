@@ -48,6 +48,8 @@ TpmStatus TpmSeal::seal(const SecretBuffer& secret, bool pcr7, uint32_t uid, Sea
   return TpmStatus::Ok;
 }
 
+std::string TpmSeal::lastErrorDetail() const { return strategy_->lastErrorDetail(); }
+
 TpmStatus TpmSeal::unseal(const SealedBlob& blob, SecretBuffer& out) {
   out.clear();
   if (blob.backend != strategy_->backend() || blob.payload.empty()) {

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "tpm_seal.h"
@@ -26,12 +27,14 @@ class Tpm12Seal final : public TpmSealStrategy {
   TpmStatus seal(const SecretBuffer& secret, bool pcr_bound,
                  std::vector<uint8_t>& payload) override;
   TpmStatus unseal(const std::vector<uint8_t>& payload, bool pcr_bound, SecretBuffer& out) override;
+  std::string lastErrorDetail() const override;
 
  private:
   struct Impl;
 
   explicit Tpm12Seal(std::unique_ptr<Impl> impl);
   std::unique_ptr<Impl> impl_;
+  std::string detail_;
 };
 
 // True when `payload` could be a TPM_SEALED_DATA blob this backend wrote. TPM

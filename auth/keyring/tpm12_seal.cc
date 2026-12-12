@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include <cstdio>
+#include <string>
 #include <vector>
 
 #if defined(BIOPASS_HAVE_TSPI)
@@ -50,6 +52,15 @@ class TssObject {
   TSS_HOBJECT handle_ = kNoObject;
 };
 
+// "Tspi_Data_Seal 0x00000001": the failing call and the TSS result code, for
+// the tool's message. It names the step, which the user's report needs and the
+// app's own text cannot carry.
+std::string tssStep(const char* step, unsigned rc) {
+  char buf[64];
+  std::snprintf(buf, sizeof(buf), "%s 0x%08x", step, rc);
+  return std::string(buf);
+}
+
 }  // namespace
 
 struct Tpm12Seal::Impl {
@@ -96,11 +107,14 @@ std::unique_ptr<Tpm12Seal> Tpm12Seal::openDevice() {
 TpmStatus Tpm12Seal::seal(const SecretBuffer& secret, bool pcr_bound,
                           std::vector<uint8_t>& payload) {
   payload.clear();
+  detail_.clear();
   if (secret.empty() || secret.size() > kMaxSecretLen) {
+    detail_ = "secret is empty or too long";
     return TpmStatus::Error;
   }
   TssObject enc(impl_->ctx, TSS_OBJECT_TYPE_ENCDATA, TSS_ENCDATA_SEAL);
   if (!enc.ok()) {
+    detail_ = "Tspi_Context_CreateObject (ENCDATA_SEAL)";
     return TpmStatus::Error;
   }
 
@@ -108,8 +122,13 @@ TpmStatus Tpm12Seal::seal(const SecretBuffer& secret, bool pcr_bound,
   std::unique_ptr<TssObject> pcr_info;
   if (pcr_bound) {
     pcr_info.reset(new TssObject(impl_->ctx, TSS_OBJECT_TYPE_PCRS, TSS_PCRS_STRUCT_INFO));
-    if (!pcr_info->ok() ||
-        Tspi_PcrComposite_SelectPcrIndex(pcr_info->get(), kPcr7) != TSS_SUCCESS) {
+    if (!pcr_info->ok()) {
+      detail_ = "Tspi_Context_CreateObject (PCRS)";
+      return TpmStatus::PcrUnsupported;
+    }
+    const TSS_RESULT sel = Tspi_PcrComposite_SelectPcrIndex(pcr_info->get(), kPcr7);
+    if (sel != TSS_SUCCESS) {
+      detail_ = tssStep("Tspi_PcrComposite_SelectPcrIndex", sel);
       return TpmStatus::PcrUnsupported;
     }
     pcrs = pcr_info->get();
@@ -121,6 +140,7 @@ TpmStatus Tpm12Seal::seal(const SecretBuffer& secret, bool pcr_bound,
       Tspi_Data_Seal(enc.get(), impl_->srk, static_cast<UINT32>(copy.size()), copy.data(), pcrs);
   explicit_bzero(copy.data(), copy.size());
   if (rc != TSS_SUCCESS) {
+    detail_ = tssStep("Tspi_Data_Seal", rc);
     return TpmStatus::Error;
   }
 
@@ -132,11 +152,14 @@ TpmStatus Tpm12Seal::seal(const SecretBuffer& secret, bool pcr_bound,
     if (blob != nullptr) {
       Tspi_Context_FreeMemory(impl_->ctx, blob);
     }
+    detail_ = blob == nullptr ? std::string("Tspi_GetAttribData: empty blob")
+                              : tssStep("Tspi_GetAttribData", get);
     return TpmStatus::Error;
   }
   payload.assign(blob, blob + blob_size);
   Tspi_Context_FreeMemory(impl_->ctx, blob);
   if (!tpm12PayloadValid(payload)) {
+    detail_ = "sealed blob size " + std::to_string(payload.size());
     payload.clear();
     return TpmStatus::Error;
   }
@@ -144,9 +167,12 @@ TpmStatus Tpm12Seal::seal(const SecretBuffer& secret, bool pcr_bound,
   // Prove the blob unseals again before anything is stored.
   SecretBuffer check;
   if (unseal(payload, pcr_bound, check) != TpmStatus::Ok || !check.equals(secret)) {
+    detail_ =
+        detail_.empty() ? std::string("unsealed secret differs") : "unseal after seal: " + detail_;
     payload.clear();
     return TpmStatus::Error;
   }
+  detail_.clear();
   return TpmStatus::Ok;
 }
 
@@ -161,8 +187,11 @@ TpmStatus Tpm12Seal::unseal(const std::vector<uint8_t>& payload, bool pcr_bound,
     return TpmStatus::Error;
   }
   std::vector<uint8_t> copy = payload;
-  if (Tspi_SetAttribData(enc.get(), TSS_TSPATTRIB_ENCDATA_BLOB, TSS_TSPATTRIB_ENCDATABLOB_BLOB,
-                         static_cast<UINT32>(copy.size()), copy.data()) != TSS_SUCCESS) {
+  const TSS_RESULT set =
+      Tspi_SetAttribData(enc.get(), TSS_TSPATTRIB_ENCDATA_BLOB, TSS_TSPATTRIB_ENCDATABLOB_BLOB,
+                         static_cast<UINT32>(copy.size()), copy.data());
+  if (set != TSS_SUCCESS) {
+    detail_ = tssStep("Tspi_SetAttribData (blob)", set);
     return TpmStatus::LoadFailed;
   }
 
@@ -170,6 +199,11 @@ TpmStatus Tpm12Seal::unseal(const std::vector<uint8_t>& payload, bool pcr_bound,
   UINT32 secret_size = 0;
   const TSS_RESULT rc = Tspi_Data_Unseal(enc.get(), impl_->srk, &secret_size, &secret);
   if (rc != TSS_SUCCESS || secret == nullptr) {
+    if (rc != TSS_SUCCESS) {
+      detail_ = tssStep("Tspi_Data_Unseal", rc);
+    } else {
+      detail_ = "Tspi_Data_Unseal: no secret returned";
+    }
     // TPM 1.2 reports a changed PCR 7 and a blob from another TPM the same way;
     // with the binding on, the PCR value is the one to tell the user about.
     return pcr_bound ? TpmStatus::PolicyFailed : TpmStatus::LoadFailed;
@@ -209,5 +243,7 @@ TpmStatus Tpm12Seal::unseal(const std::vector<uint8_t>& payload, bool pcr_bound,
 }
 
 #endif
+
+std::string Tpm12Seal::lastErrorDetail() const { return detail_; }
 
 }  // namespace biopass

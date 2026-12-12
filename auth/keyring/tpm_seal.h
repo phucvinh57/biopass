@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "sealed_file.h"
@@ -38,6 +39,11 @@ class TpmSealStrategy {
   // Unseals a payload this backend made for a blob bound as `pcr_bound`.
   virtual TpmStatus unseal(const std::vector<uint8_t>& payload, bool pcr_bound,
                            SecretBuffer& out) = 0;
+
+  // The step and result code of the last failure, for the tool's message on
+  // stderr. Empty when the backend has nothing to add. Not user-facing: the
+  // app shows its own text for each exit code.
+  virtual std::string lastErrorDetail() const { return std::string(); }
 };
 
 // Seals and unseals the saved login password with the best TPM this computer
@@ -64,6 +70,9 @@ class TpmSeal {
 
   // Unseals `blob` into `out`.
   TpmStatus unseal(const SealedBlob& blob, SecretBuffer& out);
+
+  // See TpmSealStrategy::lastErrorDetail().
+  std::string lastErrorDetail() const;
 
  private:
   explicit TpmSeal(std::unique_ptr<TpmSealStrategy> strategy);
