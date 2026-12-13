@@ -21,17 +21,14 @@
 
 namespace biopass {
 
-// A colour capture already waiting when the run is cancelled can't be
-// interrupted. It must still end, with teardown, before the PAM module kills
-// the helper, or a result reached within the budget could be lost.
+// A colour capture already waiting at cancel can't be interrupted. It must still end
+// before the PAM module kills the helper, or a result within the budget could be lost.
 static_assert(kAuthBudget + std::chrono::milliseconds(kColorCaptureTimeoutMs) + kTeardownMargin <=
                   kHelperTimeout,
               "kAuthBudget leaves no room for an in-flight capture before kHelperTimeout");
 
 namespace {
 
-// Builds a face engine from a model in the store. nullptr, logged, if that
-// throws.
 template <typename Engine, typename... Args>
 std::unique_ptr<Engine> loadModel(const char* what, const std::string& username,
                                   const StoreRoot& root, const std::string& sha256,
@@ -44,8 +41,7 @@ std::unique_ptr<Engine> loadModel(const char* what, const std::string& username,
   }
 }
 
-// Same string, or both name the same character device (a /dev/v4l/by-id
-// symlink and its /dev/videoN).
+// Same string, or both name the same character device (by-id symlink and /dev/videoN).
 bool sameCameraDevice(const std::string& a, const std::string& b) {
   if (a == b) {
     return true;
@@ -76,9 +72,8 @@ bool FaceAuth::irIsMainCamera() const {
          sameCameraDevice(*camera, *ir_camera);
 }
 
-// An IR main camera may offer only NV12/YUYV, which a colour request would not
-// treat as grey. Ask for grey so every capture warms up and keeps the
-// brightest of several frames. The colour timeout still bounds the capture.
+// An IR main camera may offer only NV12/YUYV, which a colour request would not treat
+// as grey. Ask for grey so every capture warms up and keeps the brightest of several frames.
 std::unique_ptr<ICameraCaptureSession> FaceAuth::openMainCamera() const {
   if (irIsMainCamera()) {
     return open_camera_(face_config_.camera, CameraCaptureFormat::V4L2Grey, kIrCaptureWarmupFrames,
@@ -88,11 +83,8 @@ std::unique_ptr<ICameraCaptureSession> FaceAuth::openMainCamera() const {
                       kColorCaptureTimeoutMs);
 }
 
-// The session opened to check is kept. Later attempts capture from it
-// instead of reopening the camera.
 bool FaceAuth::isAvailable() const {
   if (!camera_session_ || !camera_session_->isOpen()) {
-    // Free a dead session before opening the camera again.
     camera_session_.reset();
     camera_session_ = openMainCamera();
   }
@@ -197,9 +189,8 @@ void FaceAuth::endAuthenticationSession() {
   camera_session_.reset();
 }
 
-// ONNX Runtime, the image code and the recognizer can throw. A thrown attempt
-// is a failed attempt, never a match. The camera sessions are dropped since
-// they may be mid-capture.
+// Anything thrown is a failed attempt, never a match. Camera sessions are dropped
+// since they may be mid-capture.
 AuthResult FaceAuth::authenticate(const std::string& username, const AuthConfig& config,
                                   std::atomic<bool>* cancel_signal) {
   try {
@@ -221,8 +212,7 @@ AuthResult FaceAuth::attempt(const std::string& username, const AuthConfig& conf
   }
   if (!camera_session_ || !camera_session_->isOpen()) {
     spdlog::error("FaceAuth: Could not open camera");
-    // One more open tells a missing camera (Unavailable) from a passing failure
-    // (Retry). A session it gets is kept for the next attempt.
+    // One more open tells a missing camera (Unavailable) from a passing failure (Retry).
     camera_session_.reset();
     camera_session_ = openMainCamera();
     if (!camera_session_ || !camera_session_->isOpen()) {
@@ -249,7 +239,6 @@ AuthResult FaceAuth::attempt(const std::string& username, const AuthConfig& conf
     return AuthResult::Failure;
   }
 
-  // Announce once per session, once scanning will really happen.
   if (!scan_announced_) {
     scan_announced_ = true;
     reportScanStart("Looking for you...");
@@ -279,7 +268,6 @@ AuthResult FaceAuth::attempt(const std::string& username, const AuthConfig& conf
   face_detected_ = true;
   ImageRGB face = detectedImages[0].image;
 
-  // The capture may have run past a sibling's success or the time budget.
   // Don't open the IR camera or match faces for a run that is over.
   if (cancel_signal && cancel_signal->load()) {
     return AuthResult::Failure;
@@ -298,9 +286,8 @@ AuthResult FaceAuth::attempt(const std::string& username, const AuthConfig& conf
   }
   if (!anti_spoof_passed) {
     spdlog::warn("FaceAuth: Anti-spoofing failed — returning Failure (no retry allowed)");
-    // Always tear down the IR session so a later call can't reuse a partially
-    // warmed camera to bypass the check. When the IR camera is the main camera,
-    // that is the main session.
+    // Always tear down the IR session so a later call can't reuse a partially warmed
+    // camera to bypass the check.
     ir_camera_session_.reset();
     if (irIsMainCamera()) {
       camera_session_.reset();

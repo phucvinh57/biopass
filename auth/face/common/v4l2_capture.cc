@@ -31,7 +31,6 @@ constexpr uint32_t kBufferCount = 4;
 // VIDEO_MAJOR in the kernel: /dev/video*, also v4l-subdev/vbi/radio (which
 // QUERYCAP then rejects).
 constexpr unsigned int kVideoMajor = 81;
-// Bounds the ENUM_FMT / ENUM_FRAMESIZES loops against a misbehaving driver.
 constexpr uint32_t kMaxEnumEntries = 256;
 
 struct FourccMapping {
@@ -114,8 +113,6 @@ int openDevice(const std::string& device_path) {
   return fd;
 }
 
-// The node must stream single-planar video capture (metadata and output
-// nodes are rejected).
 bool isStreamingCapture(int fd, const std::string& device_path) {
   v4l2_capability cap{};
   if (xioctl(fd, VIDIOC_QUERYCAP, &cap) < 0) {
@@ -405,14 +402,11 @@ ImageRGB V4l2CaptureSession::capture() {
   const auto deadline = std::chrono::steady_clock::now() +
                         std::chrono::milliseconds(std::max(0, capture_timeout_ms_));
 
-  // A long-idle session must never return a stale frame.
   if (!drainPending()) {
     close();
     return {};
   }
 
-  // Same rules as LibcameraCaptureSession: colour warms up once, grey/IR on
-  // every capture.
   const int discard_count = (is_grey_ || !warmed_up_) ? warmup_frames_ : 0;
   warmed_up_ = true;
   for (int i = 0; i < discard_count; ++i) {
@@ -426,8 +420,6 @@ ImageRGB V4l2CaptureSession::capture() {
     }
   }
 
-  // Keep the brightest non-over-exposed of several IR frames (strobing
-  // emitters), as the libcamera path does.
   const int samples = is_grey_ ? kIrCaptureSampleFrames : 1;
   FrameSampling sampling(samples, kMaxDroppedFrames);
   ImageRGB best;
@@ -465,7 +457,6 @@ ImageRGB V4l2CaptureSession::capture() {
   return best;
 }
 
-// False after closing the session (timeout, disconnect or ioctl error).
 bool V4l2CaptureSession::waitForBuffer(std::chrono::steady_clock::time_point deadline,
                                        bool has_timeout, Dequeued& out) {
   while (true) {
@@ -525,7 +516,6 @@ bool V4l2CaptureSession::waitForBuffer(std::chrono::steady_clock::time_point dea
   }
 }
 
-// Requeues every frame already filled. False on error, and the caller closes.
 bool V4l2CaptureSession::drainPending() {
   for (size_t i = 0; i < buffers_.size(); ++i) {
     v4l2_buffer buffer{};
@@ -559,7 +549,6 @@ bool V4l2CaptureSession::requeue(uint32_t index) {
   return true;
 }
 
-// An errored or empty buffer holds partial or stale data.
 bool V4l2CaptureSession::frameUsable(const Dequeued& frame) const {
   if (!frame.error && frame.bytes_used > 0) {
     return true;
@@ -631,7 +620,6 @@ std::vector<CameraFormatDesc> listV4l2Formats(const std::string& device_path) {
         desc.sizes.emplace_back(static_cast<int>(size.width), static_cast<int>(size.height));
       }
       if (format.range) {
-        // A range shows as its min and max.
         for (const auto& size : {format.range->min, format.range->max}) {
           desc.sizes.emplace_back(static_cast<int>(size.width), static_cast<int>(size.height));
         }

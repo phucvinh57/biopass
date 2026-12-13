@@ -4,14 +4,12 @@
 
 namespace biopass {
 
-// The models Biopass ships (release assets, auth/face/models). `sha256` is
-// the Git LFS oid of the file. The app keeps the same table
-// (app/src-tauri/src/models.rs, KNOWN_MODELS); test/builtin_models compares
-// both against test/config/builtin_models.yaml.
+// `sha256` is the Git LFS oid. Must match KNOWN_MODELS in
+// app/src-tauri/src/models.rs (checked by test/builtin_models).
 struct BuiltinModel {
   std::string_view id;
-  std::string_view task;          // detection | recognition | anti_spoofing
-  std::string_view architecture;  // anti_spoofing only, else empty
+  std::string_view task;
+  std::string_view architecture;
   std::string_view sha256;
 };
 

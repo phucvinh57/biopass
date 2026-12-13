@@ -1,6 +1,4 @@
-// Types from the Rust side, generated into @/bindings (see
-// app/src-tauri/src/bindings.rs). The `_Serialize` shapes are what commands
-// return: every field present.
+// Generated from the Rust side (@/bindings). `_Serialize` shapes have every field present.
 import type {
   BiopassConfig_Serialize,
   DownloadProgress_Serialize,
@@ -20,11 +18,8 @@ export type Model = Model_Serialize;
 export type StoreView = StoreView_Serialize;
 export type ModelDownloadProgress = DownloadProgress_Serialize;
 
-// A `strategy.order` entry the helper knows (MethodKind in
-// auth/core/auth_config.h). `order` stays string[]: the app keeps whatever
-// config.yaml holds, and the helper drops unknown names.
+// `order` stays string[] because the app keeps whatever config.yaml holds and the helper drops unknown names.
 export type MethodKind = "face" | "fingerprint";
 
-// Anti-spoofing only. Auth picks preprocessing and output decoding from it.
-// The app stores it as a string (Model.architecture).
+// Anti-spoofing only. The app stores it as a string (Model.architecture).
 export type AntiSpoofArchitecture = "mobilenetv3" | "minifasv2";

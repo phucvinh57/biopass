@@ -1,14 +1,8 @@
-//! The model list and installing model files.
-//!
 //! Model files live in /var/lib/biopass/models/<sha256>.onnx, shared by all
-//! users and writable only by root. The app downloads a model as the user
-//! (into $XDG_RUNTIME_DIR, not the home folder) and streams it to
-//! `pkexec biopass-models install`, which checks the hash and the ONNX file
-//! before it keeps it (auth/models/model_tool.cc).
-//!
-//! The list is the built-in models (KNOWN_MODELS) plus the user's custom
-//! ones, which are entries in the store's models.yaml (auth/core/
-//! user_models.h) and are saved with the rest of the settings.
+//! users and writable only by root. The app downloads as the user (into
+//! $XDG_RUNTIME_DIR, not the home folder) and streams the file to
+//! `pkexec biopass-models install`, which verifies it (auth/models/model_tool.cc).
+//! Custom models are saved with the settings (auth/core/user_models.h).
 
 use std::collections::BTreeMap;
 use std::fs::File;
@@ -43,7 +37,6 @@ const MAX_ID_LEN: usize = 64;
 const MAX_CUSTOM_MODELS: usize = 64;
 const MODELS_SCHEMA_VERSION: u32 = 1;
 
-/// The model's job in the face pipeline.
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum ModelTask {
@@ -85,10 +78,9 @@ pub struct Model {
     pub name: String,
     pub task: ModelTask,
     pub architecture: Option<String>,
-    /// Names the file: /var/lib/biopass/models/<sha256>.onnx.
+    /// Names the installed file.
     pub sha256: String,
     pub source: ModelSource,
-    /// The file is in /var/lib/biopass/models.
     pub installed: bool,
 }
 
@@ -105,8 +97,6 @@ pub struct KnownModel {
     pub size: u64,
 }
 
-/// Built-in models. Every user has them in their list. The files are
-/// installed once for the computer (install_default_models).
 pub const KNOWN_MODELS: &[KnownModel] = &[
     KnownModel {
         slug: "yolov8n-face",
@@ -159,7 +149,6 @@ fn known_model(id: &str) -> Option<&'static KnownModel> {
     KNOWN_MODELS.iter().find(|m| m.slug == id)
 }
 
-/// One entry of the store's models.yaml.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct CustomModel {
@@ -170,7 +159,6 @@ pub struct CustomModel {
     pub sha256: String,
 }
 
-/// Custom models by id.
 pub type CustomModels = BTreeMap<String, CustomModel>;
 
 #[derive(Serialize, Deserialize)]
@@ -256,8 +244,6 @@ fn is_installed(sha256: &str) -> bool {
     is_installed_in(Path::new(STORE_ROOT), sha256)
 }
 
-/// The custom models as the user last edited them: unsaved edits, else the
-/// saved list.
 fn current_custom(pending: &Pending, snap: &Snapshot) -> Result<CustomModels, String> {
     match &pending.models {
         Some(models) => Ok(models.clone()),
@@ -265,7 +251,6 @@ fn current_custom(pending: &Pending, snap: &Snapshot) -> Result<CustomModels, St
     }
 }
 
-/// Keeps `models` as the unsaved list, or nothing when it is what is saved.
 fn set_custom(pending: &mut Pending, snap: &Snapshot, models: CustomModels) {
     let saved = snap.custom_models().ok();
     pending.models = (saved.as_ref() != Some(&models)).then_some(models);
@@ -305,7 +290,6 @@ fn all_models(custom: &CustomModels, installed: impl Fn(&str) -> bool) -> Vec<Mo
     builtin.chain(custom).collect()
 }
 
-/// The hash of the model `id` names for this user, unsaved edits included.
 pub fn resolve_sha256(
     pending: &Pending,
     snap: &Snapshot,
@@ -319,7 +303,6 @@ pub fn resolve_sha256(
         .map(|m| m.sha256.clone()))
 }
 
-/// Whether the model with this hash can be loaded.
 pub fn model_file_installed(sha256: &str) -> bool {
     is_installed(sha256)
 }
@@ -332,7 +315,6 @@ pub fn list_models(
     let task = match task.as_deref().map(ModelTask::parse) {
         None => None,
         Some(Some(task)) => Some(task),
-        // No model has an unknown task.
         Some(None) => return Ok(Vec::new()),
     };
     let custom = current_custom(&pending.lock(), &store::snapshot()?)?;
@@ -341,7 +323,6 @@ pub fn list_models(
     Ok(models)
 }
 
-/// Payload of the "model-download-progress" event.
 #[derive(Clone, Serialize, specta::Type)]
 pub struct DownloadProgress {
     id: String,
@@ -352,8 +333,7 @@ pub struct DownloadProgress {
     total: Option<u64>,
 }
 
-/// Only anti-spoofing models take an architecture. Auth picks preprocessing
-/// and output decoding from it.
+/// Only anti-spoofing models take an architecture (auth picks preprocessing).
 fn validate_task(task: &str, architecture: Option<&str>) -> Result<ModelTask, String> {
     let parsed = ModelTask::parse(task).ok_or_else(|| {
         let names: Vec<&str> = ModelTask::ALL.iter().map(|t| t.as_str()).collect();
@@ -405,10 +385,7 @@ fn slugify(name: &str) -> String {
     }
 }
 
-/// An id for a model called `name` that `taken` does not hold: the slug,
-/// else the slug with -2, -3, ... Always passes is_model_id.
 fn unique_id(name: &str, taken: impl Fn(&str) -> bool) -> String {
-    // Room for a "-NN" suffix.
     let mut base = slugify(name);
     base.truncate(MAX_ID_LEN - 4);
     let base = base.trim_matches('-');
@@ -454,9 +431,7 @@ fn check_size(bytes: u64, max_bytes: u64) -> Result<(), String> {
     Ok(())
 }
 
-/// A model file ready to hand to biopass-models: its hash, its size and the
-/// open file. A download's file is already unlinked, so it is gone when
-/// this is dropped.
+/// A download's file is already unlinked, so it is gone when this is dropped.
 #[derive(Debug)]
 struct ToInstall {
     sha256: String,
@@ -464,8 +439,6 @@ struct ToInstall {
     file: File,
 }
 
-/// Hashes an open file from its start. Errors on a file over `max_bytes`
-/// or one that does not start like an ONNX model.
 fn hash_model_file(mut file: File, max_bytes: u64) -> Result<ToInstall, String> {
     let fail = |e: io::Error| format!("Failed to read model file: {e}");
     file.seek(SeekFrom::Start(0)).map_err(fail)?;
@@ -494,8 +467,6 @@ fn hash_model_file(mut file: File, max_bytes: u64) -> Result<ToInstall, String> 
     })
 }
 
-/// The `biopass-models install` request (auth/core/store_request.h): each
-/// file follows its record line directly.
 fn write_install_request(out: &mut impl Write, models: &mut [ToInstall]) -> io::Result<()> {
     out.write_all(b"BIOPASS-MODELS 1\n")?;
     for model in models {
@@ -512,8 +483,6 @@ fn write_install_request(out: &mut impl Write, models: &mut [ToInstall]) -> io::
     out.write_all(b"end\n")
 }
 
-/// The message for biopass-models' exit code (auth/models/models_exit.h) or
-/// pkexec's own. None on success.
 fn exit_message(code: Option<i32>) -> Option<String> {
     let msg = match code {
         Some(0) => return None,
@@ -534,8 +503,6 @@ fn exit_message(code: Option<i32>) -> Option<String> {
     Some(msg.to_string())
 }
 
-/// Installs the files that are not in the store yet: one request, one
-/// administrator prompt. Blocks until the tool exits.
 fn install(mut models: Vec<ToInstall>) -> Result<(), String> {
     models.retain(|m| !is_installed(&m.sha256));
     if models.is_empty() {
@@ -550,8 +517,7 @@ fn install(mut models: Vec<ToInstall>) -> Result<(), String> {
     }
 }
 
-/// Where downloads wait until they are installed: the user's runtime
-/// directory (tmpfs, 0700, emptied at logout), never the home folder.
+/// The user's runtime directory (tmpfs, 0700), never the home folder.
 fn download_dir() -> Result<PathBuf, String> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
@@ -591,9 +557,6 @@ impl From<DownloadError> for String {
     }
 }
 
-/// Streams `url` into an unlinked temp file in `dir`, hashing as it goes.
-/// Rejects bodies over `max_bytes`, empty bodies and anything that does not
-/// start like an ONNX model.
 async fn download(
     client: &reqwest::Client,
     url: &str,
@@ -681,7 +644,6 @@ fn require_https(url: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Adds an installed file to the user's (unsaved) model list.
 fn add_custom(
     pending: &PendingState,
     name: String,
@@ -713,9 +675,8 @@ fn add_custom(
     Ok(entry)
 }
 
-/// Downloads a model, installs it for the computer (administrator prompt)
-/// and adds it to the user's model list. The list itself is saved with the
-/// next Save.
+/// Installs the model for the computer (administrator prompt) and adds it to
+/// the unsaved list.
 #[tauri::command]
 pub async fn add_model_from_url(
     app: AppHandle,
@@ -755,8 +716,7 @@ pub async fn add_model_from_url(
     add_custom(&pending, name, task, architecture, sha256)
 }
 
-/// As add_model_from_url, from a .onnx file the user picked. The file is
-/// read in place. biopass-models hashes what it receives.
+/// As add_model_from_url, from a file the user picked, read in place.
 #[tauri::command]
 pub async fn add_model_from_file(
     pending: State<'_, PendingState>,
@@ -787,7 +747,6 @@ pub async fn add_model_from_file(
     add_custom(&pending, name, task, architecture, sha256)
 }
 
-/// Downloads `known` and checks it against its pin.
 async fn download_builtin(
     client: &reqwest::Client,
     dir: &Path,
@@ -807,8 +766,7 @@ async fn download_builtin(
     Err(fail(DownloadError::NotFound.into()))
 }
 
-/// Downloads the built-in models that are not installed and installs them
-/// with one administrator prompt. Returns the installed names. If a
+/// Installs the missing built-in models with one administrator prompt. If a
 /// download fails, the others are still installed and the errors returned.
 #[tauri::command]
 pub async fn install_default_models(app: AppHandle) -> Result<Vec<String>, String> {
@@ -850,10 +808,8 @@ pub async fn install_default_models(app: AppHandle) -> Result<Vec<String>, Strin
     }
 }
 
-/// Delete protection: a model stays referenced while a disabled method (or
-/// disabled anti-spoofing) still names it, so re-enabling never resolves to a
-/// deleted model. Same rule as `referencedModelIds(config, { includeDisabled:
-/// true })` in app/src/lib/models.ts.
+/// A disabled method still counts, so re-enabling never resolves to a deleted
+/// model. Same rule as `referencedModelIds` in app/src/lib/models.ts.
 fn is_model_referenced(config: &BiopassConfig, id: &str) -> bool {
     let face = &config.methods.face;
     !id.is_empty()
@@ -866,8 +822,7 @@ fn is_model_referenced(config: &BiopassConfig, id: &str) -> bool {
         .any(|m| m.as_str() == id)
 }
 
-/// Takes a custom model off the user's list (saved with the next Save). The
-/// file stays in /var/lib/biopass/models: other users may name it.
+/// The file stays in /var/lib/biopass/models because other users may name it.
 #[tauri::command]
 pub fn delete_model(pending: State<'_, PendingState>, id: String) -> Result<(), String> {
     if known_model(&id).is_some() {
@@ -1047,7 +1002,6 @@ mod tests {
         );
         let yaml = models_yaml(&models).unwrap();
         assert!(yaml.starts_with("schema_version: 1\n"), "{yaml}");
-        // No architecture key for tasks that take none.
         assert_eq!(yaml.matches("architecture").count(), 1, "{yaml}");
         assert_eq!(parse_models_yaml(&yaml).unwrap(), models);
 
@@ -1167,7 +1121,6 @@ mod tests {
             unique_id("My Model", |id| id == "my-model" || id == "my-model-2"),
             "my-model-3"
         );
-        // A name that slugs to a built-in id does not take it.
         assert_eq!(
             unique_id("YOLOv8n Face", |id| known_model(id).is_some()),
             "yolov8n-face-2"
@@ -1245,7 +1198,6 @@ mod tests {
         .concat();
         assert_eq!(out, expected);
 
-        // A file that shrank since it was hashed is not sent short.
         models[0].file.set_len(2).unwrap();
         assert!(write_install_request(&mut Vec::new(), &mut models).is_err());
     }
@@ -1333,7 +1285,6 @@ mod tests {
             let Ok(file) = File::open(repo_models.join(known.filename)) else {
                 continue;
             };
-            // An LFS pointer does not start like a model.
             let Ok(model) = hash_model_file(file, MAX_MODEL_BYTES) else {
                 continue;
             };

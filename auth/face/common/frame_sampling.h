@@ -2,13 +2,11 @@
 
 namespace biopass {
 
-// Dropped (failed or unconvertible) frames one capture tolerates before
-// giving up: about a second at 30 fps.
+// Dropped frames tolerated per capture (about a second at 30 fps).
 constexpr int kMaxDroppedFrames = 30;
 
-// Failed or unconvertible frames don't count as samples, so a capture keeps
-// pulling frames after one is dropped. The drop cap bounds the loop when there
-// is no capture deadline.
+// Failed or unconvertible frames don't count as samples. The drop cap bounds the
+// loop when there is no capture deadline.
 class FrameSampling {
  public:
   FrameSampling(int wanted, int max_dropped) : wanted_(wanted), max_dropped_(max_dropped) {}

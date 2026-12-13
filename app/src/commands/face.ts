@@ -1,6 +1,5 @@
 import { commands } from "@/bindings";
 
-// Saved faces and the ones captured since the last save (`pending`).
 function listImages() {
   return commands.listFaces();
 }
@@ -13,17 +12,16 @@ async function stopPreview(): Promise<void> {
   await commands.stopFacePreview();
 }
 
-// Keeps the captured face in memory until the next save. Returns its name.
+// Held in memory until the next save.
 function captureInSession() {
   return commands.captureFaceInSession();
 }
 
-// An unsaved face is forgotten. A saved one is removed by the next save.
+// A saved face is only removed by the next save.
 async function deleteImage(name: string): Promise<void> {
   await commands.deleteFace(name);
 }
 
-// The image as a data: URL.
 function image(name: string) {
   return commands.getFaceImage(name);
 }

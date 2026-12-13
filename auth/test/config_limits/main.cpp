@@ -1,7 +1,3 @@
-// Checks validateConfig (core/auth_config.h): retry counts, delays and
-// timeouts from the user's config are kept in ranges that can't stall the
-// helper. Exits non-zero on any failure.
-
 #include <chrono>
 #include <cstdio>
 
@@ -122,7 +118,6 @@ int main() {
            "budget + fingerprint tail + teardown margin fits before the PAM kill");
     expect(biopass::kFprintdCallTimeoutMs > 0 && biopass::kFprintdStopTimeoutMs > 0,
            "fprintd calls have explicit, finite timeouts");
-    // Every single clamped wait fits in the budget, so each can run once.
     expect(biopass::kMaxRetryDelayMs < budget_ms && biopass::kMaxFingerprintTimeoutMs < budget_ms &&
                biopass::kMaxIrWarmupDelayMs + biopass::kMaxIrPresenceTimeoutMs + capture_ms <
                    budget_ms,

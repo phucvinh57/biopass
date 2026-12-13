@@ -1,6 +1,3 @@
-// Checks which logind sessions count as a running desktop session
-// (keyring/user_session.h), where biopass-helper skips the keyring unlock.
-
 #include <cstdio>
 #include <string>
 

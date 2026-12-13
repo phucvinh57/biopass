@@ -1,8 +1,3 @@
-// Bounds checks for face/image.h and resize.h, the MJPEG decoder and detector box
-// clamping: degenerate, oversized and out-of-frame inputs must give an empty
-// result instead of reading or writing out of bounds. Valid images are pinned
-// by output hashes. Exits non-zero on any failure.
-
 #include <turbojpeg.h>
 
 #include <cstdint>
@@ -30,7 +25,6 @@ void expect(bool cond, const char* what) {
   }
 }
 
-// Deterministic non-uniform test pattern.
 ImageRGB pattern(int w, int h) {
   ImageRGB img(w, h);
   for (int y = 0; y < img.height; ++y) {
@@ -43,7 +37,6 @@ ImageRGB pattern(int w, int h) {
   return img;
 }
 
-// FNV-1a over dims and pixels.
 uint64_t hashImage(const ImageRGB& img) {
   uint64_t h = 1469598103934665603ull;
   auto mix = [&h](uint8_t b) {
@@ -63,7 +56,6 @@ bool consistent(const ImageRGB& img) {
 
 bool isEmptyImage(const ImageRGB& img) { return img.empty() && img.width == 0 && img.height == 0; }
 
-// True if any pixel differs from the pad colour.
 bool hasContent(const ImageRGB& img, uint8_t pad) {
   for (uint8_t b : img.data) {
     if (b != pad) {
@@ -74,7 +66,6 @@ bool hasContent(const ImageRGB& img, uint8_t pad) {
 }
 
 void checkGolden() {
-  // Valid inputs are pinned by hashes.
   const ImageRGB src = pattern(64, 48);
   const ImageRGB face = pattern(30, 41);
   struct Case {
@@ -171,13 +162,11 @@ void checkCrop() {
          "reflect101Index mirrors and handles n <= 1");
 }
 
-// Last: a huge box must not trigger a huge allocation.
 void checkHugeBox() {
   expect(isEmptyImage(imageSquareCropReflect101(pattern(20, 10), 0, 0, 1 << 29, 1 << 29, 2.7f)),
          "square crop with a huge box is empty");
 }
 
-// Encodes a w x h test pattern as a baseline JPEG with libjpeg-turbo.
 std::vector<uint8_t> encodeJpeg(int w, int h) {
   const ImageRGB img = pattern(w, h);
   tjhandle handle = tjInitCompress();
@@ -193,7 +182,6 @@ std::vector<uint8_t> encodeJpeg(int w, int h) {
   return out;
 }
 
-// Rewrites the frame size in the JPEG's SOF0 header (the data is left as is).
 bool patchJpegSize(std::vector<uint8_t>& jpeg, int w, int h) {
   for (size_t i = 2; i + 8 < jpeg.size(); ++i) {
     if (jpeg[i] == 0xFF && jpeg[i + 1] == 0xC0) {
@@ -207,7 +195,6 @@ bool patchJpegSize(std::vector<uint8_t>& jpeg, int w, int h) {
   return false;
 }
 
-// Encodes a w x h mid-grey single-channel PNG with stb_image_write.
 std::string encodeGreyPng(int w, int h) {
   const std::vector<uint8_t> grey(static_cast<size_t>(w) * h, 0x40);
   std::string out;
@@ -269,8 +256,6 @@ void checkMjpeg() {
   expect(!biopass::mjpegToRgb(jpeg.data(), 1, out), "truncated MJPEG is rejected");
 }
 
-// Raw converters must refuse a frame size ImageRGB can't hold instead of
-// writing into an empty image.
 bool clampsTo(float x1, float y1, float x2, float y2, int ex1, int ey1, int ex2, int ey2) {
   const biopass::RawDet d{x1, y1, x2, y2, 0.9f, 0};
   const auto box = biopass::clampBoxToImage(d, 640, 480);

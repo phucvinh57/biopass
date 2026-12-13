@@ -1,8 +1,4 @@
-// Golden test against the app (app/src-tauri/src/models.rs), which writes
-// auth/test/config/builtin_models.yaml from its KNOWN_MODELS (its tests fail
-// when the file is out of date): the helper's kBuiltinModels
-// (core/builtin_models.h) must be the same models, in the same order, with
-// the same pins. Exits non-zero on any failure.
+// Golden test. app/src-tauri/src/models.rs writes auth/test/config/builtin_models.yaml.
 
 #include <yaml-cpp/yaml.h>
 

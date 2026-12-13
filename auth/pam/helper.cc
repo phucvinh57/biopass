@@ -60,20 +60,15 @@ std::string todayDateString() {
   return std::string(buf);
 }
 
-// Never write to stdout/stderr here. They are inherited from the PAM caller,
-// which may parse them as a line protocol (GNOME Shell's polkit agent reads
-// polkit-agent-helper-1's output). A stray line makes it retry auth in a loop.
-// Logs go only to a per-day file under /var/log/biopass/<uid>
-// (core/user_log.h), and only in Debug Mode.
+// Never write to stdout/stderr here. The PAM caller may parse them as a line
+// protocol (GNOME Shell's polkit agent), and a stray line makes it retry auth
+// in a loop.
 void setupBiopassLogger(const std::string& username, bool debug) {
   std::vector<spdlog::sink_ptr> sinks;
 
   const std::optional<biopass::UserPaths> user =
       debug ? biopass::resolveUser(username) : std::nullopt;
   if (user) {
-    // Root-owned all the way down, so the user can't swap a path for a
-    // symlink. The sink opens the file through the checked directory fd and
-    // keeps its own fd.
     const biopass::LogRoot root;
     biopass::UniqueFd dir(biopass::openUserLogDir(root, user->uid));
     const std::string log_path =
@@ -85,7 +80,6 @@ void setupBiopassLogger(const std::string& username, bool debug) {
         sinks.push_back(std::make_shared<spdlog::sinks::basic_file_sink_mt>(log_path,
                                                                             /*truncate=*/false));
       } catch (const spdlog::spdlog_ex&) {
-        // Nowhere safe to report this; run with no sinks.
       }
     }
   }
@@ -95,7 +89,6 @@ void setupBiopassLogger(const std::string& username, bool debug) {
   spdlog::set_level(debug ? spdlog::level::debug : spdlog::level::off);
 }
 
-// An unseal running on its own thread (see unsealWithDeadline).
 struct UnsealJob {
   std::mutex mutex;
   std::condition_variable done_cv;
@@ -140,15 +133,11 @@ std::shared_ptr<UnsealJob> unsealWithDeadline(const biopass::SealedBlob& blob,
   return job;
 }
 
-// Past this, unlock the keyring as usual.
 constexpr std::chrono::milliseconds kSessionQueryTimeout{500};
 
-// After a match on a login screen: unseals the saved password and writes it
-// to `fd`, from where pam.cc sets PAM_AUTHTOK (docs/Keyring.md). Never
-// changes the authentication result. On any problem the keyring stays locked.
-// `kill_deadline` is when pam.cc gives up on the helper. Returns false when a
-// stalled TPM was abandoned. The caller must then _exit() (see
-// unsealWithDeadline).
+// Never changes the authentication result. On any problem the keyring stays
+// locked. Returns false when a stalled TPM was abandoned, and the caller must
+// then _exit() (see unsealWithDeadline).
 bool releaseKeyringPassword(const std::string& username, const std::string& service, int fd,
                             std::chrono::steady_clock::time_point kill_deadline) {
   // The sealed files are root-only, so a locker that runs PAM as the user
@@ -174,7 +163,6 @@ bool releaseKeyringPassword(const std::string& username, const std::string& serv
     spdlog::warn("Biopass: saved keyring password is malformed");
     return true;
   }
-  // Lock screen: the keyring is already unlocked, so skip the slow TPM work.
   if (biopass::hasGraphicalSession(user->uid, kSessionQueryTimeout)) {
     spdlog::info("Biopass: user already has a desktop session, keyring left as is");
     return true;
@@ -192,7 +180,6 @@ bool releaseKeyringPassword(const std::string& username, const std::string& serv
   const struct rlimit no_core = {0, 0};
   setrlimit(RLIMIT_CORE, &no_core);
 
-  // Leaves time for the shadow check and exit after the TPM work.
   const std::shared_ptr<UnsealJob> job =
       unsealWithDeadline(*blob, kill_deadline - biopass::kKeyringMinBudget / 2);
   if (!job) {
@@ -260,21 +247,18 @@ bool releaseKeyringPassword(const std::string& username, const std::string& serv
 //   CAPTURE        -> detect + crop the face, as a JPEG:
 //                     OK <byte_count>\n<bytes> | NO_FACE\n | ERR <msg>\n
 //   QUIT           -> exit
-// The camera stays open across commands so preview and capture share one
-// handle. The app runs this as the user. A captured face goes back over
-// stdout, never into a file, so nothing the user's other processes can write
-// sits between the capture and biopass-store.
+// A captured face goes back over stdout, never into a file, so nothing the
+// user's other processes can write sits between the capture and
+// biopass-store.
 int previewSession(const std::string& cameraPath, const std::string& modelSha256, int jpegQuality) {
   std::optional<std::string> deviceOpt;
   if (!cameraPath.empty()) {
     deviceOpt = cameraPath;
   }
 
-  // stdout is the protocol channel. A stray log line desyncs it.
   spdlog::set_default_logger(std::make_shared<spdlog::logger>(
       "biopass", std::make_shared<spdlog::sinks::stderr_sink_mt>()));
 
-  // Silence libcamera's info-level setup noise.
   spdlog::set_level(spdlog::level::err);
   auto session = biopass::openCameraSession(deviceOpt);
   spdlog::set_level(spdlog::level::info);
@@ -370,19 +354,17 @@ int previewSession(const std::string& cameraPath, const std::string& modelSha256
 biopass::HelperExit authenticate(const std::string& username, const std::string& service) {
   using biopass::HelperExit;
   const char* pUsername = username.c_str();
-  // Counted from here so config and model loading come out of the budget too.
   const auto deadline = std::chrono::steady_clock::now() + biopass::kAuthBudget;
 
-  // Config, model ids and faces all come from the root-owned store. No store
-  // (or one failing its checks) means Biopass is not set up for this user, so
-  // step aside.
+  // No store (or one failing its checks) means Biopass is not set up for this
+  // user, so step aside.
   const biopass::UserData data = biopass::UserData::load(username);
   if (!data.store) {
     return HelperExit::Ignore;
   }
   const std::optional<biopass::BiopassConfig> loaded = biopass::readConfig(*data.store);
   if (!loaded) {
-    return HelperExit::Ignore;  // no usable config.yaml
+    return HelperExit::Ignore;
   }
   const biopass::BiopassConfig& config = *loaded;
 
@@ -426,7 +408,6 @@ biopass::HelperExit authenticate(const std::string& username, const std::string&
   }
 
   const biopass::AuthOutcome outcome = manager.authenticate(pUsername);
-  // Greet only at login. On the lock screen it would delay the unlock.
   if (outcome == biopass::AuthOutcome::Success) {
     const std::optional<biopass::UserPaths> user = biopass::resolveUser(username);
     if (!user || !biopass::hasGraphicalSession(user->uid, kSessionQueryTimeout)) {
@@ -439,7 +420,6 @@ biopass::HelperExit authenticate(const std::string& username, const std::string&
 }
 
 int main(int argc, char** argv) {
-  // pam.cc kills the helper kHelperTimeout after forking it.
   const auto kill_deadline =
       std::chrono::steady_clock::now() + biopass::kHelperTimeout - biopass::kTeardownMargin;
 
@@ -517,7 +497,7 @@ int main(int argc, char** argv) {
     // ScopedFsUser switches only the fsuid/fsgid. Root's supplementary groups
     // would still grant group access, so drop them before any thread starts.
     if (geteuid() == 0 && setgroups(0, nullptr) != 0) {
-      return biopass::exitCode(biopass::HelperExit::AuthErr);  // fail closed
+      return biopass::exitCode(biopass::HelperExit::AuthErr);
     }
     // Only methods that start scanning report, so skipped runs stay silent.
     biopass::setStatusFd(statusFd);

@@ -1,10 +1,4 @@
-// Golden test against the app (app/src-tauri/src/config.rs), which writes
-// auth/test/config/defaults.yaml and limits.yaml (its tests fail when the
-// files are out of date):
-// - parseConfig reads the app's default config as the helper's own
-//   BiopassConfig{}, field by field, and validateConfig leaves it unchanged.
-// - The app's value ranges match kMax*, kMinThreshold and kMaxThreshold.
-// Exits non-zero on any failure.
+// Golden test. app/src-tauri/src/config.rs writes auth/test/config/defaults.yaml and limits.yaml.
 
 #include <yaml-cpp/yaml.h>
 
@@ -37,7 +31,6 @@ std::string readFile(const char* path) {
   return text.str();
 }
 
-// Each field of `a` against `b`, so a failure names the field.
 void expectSameConfig(const BiopassConfig& a, const BiopassConfig& b, const std::string& what) {
   const auto field = [&](bool same, const char* name) { expect(same, what + ": " + name); };
   field(a.schema_version == b.schema_version, "schema_version");

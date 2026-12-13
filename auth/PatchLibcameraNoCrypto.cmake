@@ -1,5 +1,3 @@
-# Patch step for the bundled libcamera (see BundleLibcamera.cmake).
-#
 # libcamera auto-links gnutls or libcrypto (no meson option) only to verify
 # IPA signatures; libcrypto.so.3 then breaks on OpenSSL 4 systems (#176).
 # Force both lookups to not-found, so every IPA runs isolated in a proxy.
@@ -8,7 +6,7 @@
 # messages.
 #
 # Usage: cmake -DLIBCAMERA_SOURCE_DIR=<dir> -P PatchLibcameraNoCrypto.cmake
-# Idempotent; fails loudly if a libcamera bump changes the patched lines.
+# Idempotent. Fails loudly if a libcamera bump changes the patched lines.
 
 set(_marker "# biopass: crypto disabled")
 
@@ -18,7 +16,6 @@ function(_patch_lines _rel_file)
     if(_content MATCHES "${_marker}")
         return()
     endif()
-    # Remaining arguments come in (old, new) pairs.
     set(_pairs ${ARGN})
     list(LENGTH _pairs _len)
     math(EXPR _last "${_len} - 1")

@@ -1,6 +1,3 @@
-// How many frames a capture pulls when some are dropped
-// (face/common/frame_sampling.h). Exits non-zero on any failure.
-
 #include <cstdio>
 #include <string>
 
@@ -19,8 +16,7 @@ void expect(bool cond, const char* what) {
   }
 }
 
-// Feeds `frames` ('g' = usable, 'b' = dropped) while the policy wants more and
-// returns how many it consumed.
+// 'g' = usable frame, 'b' = dropped frame.
 int run(FrameSampling sampling, const std::string& frames) {
   int used = 0;
   for (char frame : frames) {

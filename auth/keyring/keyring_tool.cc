@@ -78,8 +78,6 @@ std::optional<uid_t> uidFor(const std::string& username) {
   return pw.pw_uid;
 }
 
-// Reads stdin to EOF into `out`. False when it is empty, longer than
-// kMaxSecretLen, holds a NUL, or doesn't end within kStdinTimeout.
 bool readPassword(biopass::SecretBuffer& out) {
   const auto deadline = std::chrono::steady_clock::now() + kStdinTimeout;
   uint8_t chunk[biopass::kMaxSecretLen + 1];
@@ -123,8 +121,6 @@ bool readPassword(biopass::SecretBuffer& out) {
   return ok;
 }
 
-// Verifies `password` against /etc/shadow, TPM-seals it and stores it for
-// `uid`, replacing any saved one.
 int sealPassword(uid_t uid, const std::string& username, biopass::SecretBuffer& password,
                  bool pcr7) {
   switch (biopass::verifyLocalPassword(username, password.c_str())) {
@@ -156,8 +152,7 @@ int sealPassword(uid_t uid, const std::string& username, biopass::SecretBuffer& 
     case biopass::TpmStatus::PcrUnsupported:
       return fail(KeyringExit::PcrUnsupported, "TPM cannot bind the seal to PCR 7");
     default: {
-      // The backend's failing step, when it has one: the app hides stderr, so
-      // this is for a run by hand and for support reports.
+      // The app hides stderr, so this is for hand runs and support reports.
       const std::string detail = tpm->lastErrorDetail();
       if (!detail.empty()) {
         return fail(KeyringExit::TpmError, ("TPM sealing failed (" + detail + ")").c_str());
@@ -195,7 +190,6 @@ int seal(uid_t uid, const std::string& username, bool pcr7) {
   return code;
 }
 
-// Replaces the saved password of `username`, if any, with the one on stdin.
 // Nothing saved is success: there is nothing to keep in sync.
 int update(const std::string& username) {
   biopass::SecretBuffer password;

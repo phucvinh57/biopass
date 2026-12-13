@@ -25,7 +25,6 @@ interface Props {
   unset?: boolean;
 }
 
-/** A camera picker that shows device info and saves its stable path. */
 export function VideoDeviceSelect({
   id,
   value,
@@ -92,7 +91,6 @@ export function VideoDeviceSelect({
   );
 }
 
-/** Include the node and saved path so RGB and IR streams are distinguishable. */
 function DeviceLabel({ device }: { device: VideoDeviceInfo }) {
   return (
     <span className="flex min-w-0 flex-col">

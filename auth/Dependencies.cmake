@@ -14,7 +14,6 @@ FetchContent_Declare(
     onnxruntime
     URL https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/${ONNXRUNTIME_VERSION}/microsoft.ml.onnxruntime.${ONNXRUNTIME_VERSION}.nupkg
     URL_HASH SHA256=a9150bc2992cbbb6722070da9910e1ffa989a8bfc67bdd5bb8e745ca755641db
-    # .nupkg is a zip; the name tells CMake how to extract it.
     DOWNLOAD_NAME onnxruntime-${ONNXRUNTIME_VERSION}.zip
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 )
@@ -47,11 +46,9 @@ file(CREATE_LINK "libonnxruntime.so.1"
 unset(ONNXRUNTIME_LIB CACHE)
 find_library(ONNXRUNTIME_LIB onnxruntime PATHS ${ONNXRUNTIME_LIB_DIR} NO_DEFAULT_PATH)
 
-# libturbojpeg: system package (stable soname)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(TURBOJPEG REQUIRED IMPORTED_TARGET libturbojpeg)
 
-# libcamera: built from source and bundled; provides `libcamera_bundled`.
 include(${CMAKE_CURRENT_LIST_DIR}/BundleLibcamera.cmake)
 
 FetchContent_Declare(
@@ -62,7 +59,6 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(stb)
 set(STB_INCLUDE_DIRS "${stb_SOURCE_DIR}")
 
-# yaml-cpp
 set(YAML_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(YAML_CPP_BUILD_CONTRIB OFF CACHE BOOL "" FORCE)
 set(YAML_CPP_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
@@ -75,10 +71,8 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(yaml-cpp)
 
-# CLI11
 find_package(CLI11 REQUIRED)
 
-# spdlog
 FetchContent_Declare(
     spdlog
     GIT_REPOSITORY https://github.com/gabime/spdlog.git

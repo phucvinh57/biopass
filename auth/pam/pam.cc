@@ -19,9 +19,7 @@
 
 namespace {
 
-// Shows one message through the application's conversation function. A
-// missing conversation or a failure is ignored. Status text must never change
-// the authentication result.
+// Status text must never change the authentication result.
 void sendMessage(pam_handle_t* pamh, int style, const std::string& text) {
   const void* item = nullptr;
   if (pam_get_item(pamh, PAM_CONV, &item) != PAM_SUCCESS || item == nullptr) {
@@ -43,8 +41,6 @@ void sendMessage(pam_handle_t* pamh, int style, const std::string& text) {
   }
 }
 
-// Relays one "<KIND> <text>" line from biopass-helper (see
-// core/status_reporter.h). Unknown kinds are dropped.
 void relayStatusLine(pam_handle_t* pamh, const std::string& line) {
   static constexpr char kInfo[] = "INFO ";
   static constexpr char kError[] = "ERROR ";
@@ -55,9 +51,7 @@ void relayStatusLine(pam_handle_t* pamh, const std::string& line) {
   }
 }
 
-// Sets PAM_AUTHTOK from what the helper wrote to `fd` (see docs/Keyring.md),
-// unless another module set it first. Only called after a match. Cannot
-// change the result.
+// Does not override a PAM_AUTHTOK another module set. Cannot change the result.
 void takeAuthtok(pam_handle_t* pamh, int fd) {
   char buf[biopass::kMaxAuthtokLen + 2];
   if (biopass::readAuthtok(fd, buf, sizeof(buf)) > 0) {
@@ -69,19 +63,13 @@ void takeAuthtok(pam_handle_t* pamh, int fd) {
   explicit_bzero(buf, sizeof(buf));
 }
 
-// Forks and execs biopass-helper for `username`, relays its status lines
-// unless `quiet`, and returns the PAM result. Any failure, or a helper still
-// running after kHelperTimeout, is PAM_AUTH_ERR.
 int runHelperWithDeadline(pam_handle_t* pamh, const char* username, const char* service, bool quiet,
                           bool want_authtok) {
-  // Status pipe. Both ends are close-on-exec and the child clears the flag on
-  // its write end only. Without the pipe, authenticate with no status.
   int status_pipe[2] = {-1, -1};
   if (!quiet && pipe2(status_pipe, O_CLOEXEC) != 0) {
     status_pipe[0] = -1;
     status_pipe[1] = -1;
   }
-  // Same for the authtok pipe. Without it, auth goes on with no keyring.
   int authtok_pipe[2] = {-1, -1};
   if (want_authtok && pipe2(authtok_pipe, O_CLOEXEC) != 0) {
     authtok_pipe[0] = -1;
@@ -148,7 +136,6 @@ int runHelperWithDeadline(pam_handle_t* pamh, const char* username, const char* 
   // noexcept: kills the helper and fails closed if relaying throws.
   const int result = biopass::waitForHelper(pid, status_pipe[0], biopass::kHelperTimeout, on_line);
   if (authtok_pipe[0] >= 0) {
-    // The helper is reaped, so everything it wrote is in the pipe.
     if (result == PAM_SUCCESS) {
       takeAuthtok(pamh, authtok_pipe[0]);
     }
@@ -157,13 +144,8 @@ int runHelperWithDeadline(pam_handle_t* pamh, const char* username, const char* 
   return result;
 }
 
-// biopass-keyring seals with the TPM. Past this it is killed and the password
-// change goes on without it.
 constexpr std::chrono::seconds kKeyringUpdateTimeout{30};
 
-// Hands the new `password` for `username` to `biopass-keyring update`, which
-// replaces the saved keyring password if there is one (docs/Keyring.md). True
-// when it did, or when there was nothing to replace.
 bool updateSavedPassword(const char* username, const char* password) {
   const size_t len = strlen(password);
   if (!biopass::isValidAuthtok(password, len)) {
@@ -205,14 +187,12 @@ bool updateSavedPassword(const char* username, const char* password) {
   if (pid < 0) {
     return false;
   }
-  // Exit 0 maps to PAM_SUCCESS; anything else, or the timeout, does not.
   return biopass::waitForHelper(pid, -1, kKeyringUpdateTimeout, nullptr) == PAM_SUCCESS;
 }
 
 }  // namespace
 
 PAM_EXTERN int pam_sm_authenticate(pam_handle_t* pamh, int flags, int argc, const char** argv) {
-  // PAM_SILENT or the "quiet" option suppresses status messages.
   bool quiet = (flags & PAM_SILENT) != 0;
   // "authtok": after a match, hand the saved password to the modules below
   // (pam_gnome_keyring, pam_kwallet). Opt-in, because pam_unix with
@@ -248,7 +228,6 @@ PAM_EXTERN int pam_sm_authenticate(pam_handle_t* pamh, int flags, int argc, cons
   }
 }
 
-// Required by PAM, unused here.
 PAM_EXTERN int pam_sm_open_session(pam_handle_t* pamh, int flags, int argc, const char** argv) {
   (void)pamh;
   (void)flags;
@@ -273,9 +252,8 @@ PAM_EXTERN int pam_sm_close_session(pam_handle_t* pamh, int flags, int argc, con
   return PAM_IGNORE;
 }
 
-// Keeps the saved keyring password in sync with the login password. Must run
-// after the rule that changes the password and only when it succeeded (the
-// Debian/Ubuntu "Additional" block). Always PAM_IGNORE.
+// Must run after the rule that changes the password and only when it
+// succeeded (the Debian/Ubuntu "Additional" block). Always PAM_IGNORE.
 PAM_EXTERN int pam_sm_chauthtok(pam_handle_t* pamh, int flags, int argc, const char** argv) {
   // PAM_PRELIM_CHECK runs before anything changed. Only root can replace a
   // saved password.

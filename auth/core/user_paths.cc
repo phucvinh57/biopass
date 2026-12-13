@@ -10,7 +10,6 @@ namespace biopass {
 
 namespace {
 
-// Large enough for any sane passwd entry; ERANGE beyond it means "unknown".
 constexpr size_t kMaxPwBuf = 1 << 20;
 
 }  // namespace

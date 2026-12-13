@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { cmd } from "@/commands";
 import type { VideoDeviceInfo } from "@/types/config";
 
-/** The system's video devices, listed once on mount. Empty on failure. */
 export function useVideoDevices(): VideoDeviceInfo[] {
   const [videoDevices, setVideoDevices] = useState<VideoDeviceInfo[]>([]);
 

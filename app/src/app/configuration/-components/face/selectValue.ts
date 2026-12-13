@@ -1,13 +1,8 @@
 import type { BiopassConfig, VideoDeviceInfo } from "@/types/config";
 
-/** Select value for "off": auto-select camera, or a disabled feature. */
 export const DISABLED_OPTION = "__disabled__";
 
-/**
- * The value a config-backed <Select> shows. `selected` is null when the
- * setting is off. A selected value missing from `options` shows as
- * `unavailableOption` so the user sees it is gone instead of a blank.
- */
+/** Shows `unavailableOption` when the selected value is missing from `options`, instead of a blank. */
 export function selectValueFor(
   selected: string | null,
   options: readonly string[],
@@ -17,11 +12,7 @@ export function selectValueFor(
   return options.includes(selected) ? selected : unavailableOption;
 }
 
-/**
- * The listed device path for a saved camera value. A config saved before
- * stable IDs holds /dev/videoN (or another /dev/v4l link). It matches the
- * device that lists it in `aliases`. Unmatched values come back unchanged.
- */
+/** Maps a legacy /dev/videoN (or /dev/v4l link) to the listed device that has it in `aliases`. */
 export function devicePathFor(
   selected: string | null,
   devices: readonly VideoDeviceInfo[],
@@ -36,18 +27,7 @@ export function devicePathFor(
 type FaceConfig = BiopassConfig["methods"]["face"];
 type CameraProfile = FaceConfig["camera_profiles"][number];
 
-/**
- * `config` with the pre-profile camera settings moved into profiles, as the
- * camera UI edits profiles only. Auth picks the same cameras before and
- * after (pickCameraProfile, auth/core/camera_profile.h):
- * - no profiles: one profile from `camera` + `anti_spoofing.ir_camera`.
- * - else `camera` was unused, and each profile without an IR camera (and
- *   not allowed without one) gets the fallback IR it used:
- *   `anti_spoofing.ir_camera`, else the first profile IR.
- * Both legacy fields are then cleared. A profile still without an IR camera
- * and not allowed without one is left for the user to choose (see
- * hasIrChoice).
- */
+/** Moves pre-profile camera settings into profiles, picking the same cameras as auth (pickCameraProfile, auth/core/camera_profile.h). */
 export function migrateCameraProfiles(config: BiopassConfig): BiopassConfig {
   const face = config.methods.face;
   const camera = face.camera || null;
@@ -84,23 +64,12 @@ function isListed(path: string, devices: readonly VideoDeviceInfo[]) {
   return devices.some((d) => d.path === path || d.aliases.includes(path));
 }
 
-/**
- * Whether the user chose the profile's IR camera: a device, or none
- * (allow_without_ir). Without a choice auth falls back to another
- * profile's IR camera, which the UI doesn't offer.
- */
+/** Without a choice auth falls back to another profile's IR camera, which the UI doesn't offer. */
 export function hasIrChoice(profile: CameraProfile): boolean {
   return Boolean(profile.ir_camera) || profile.allow_without_ir;
 }
 
-/**
- * The camera + IR camera auth would use. Mirrors pickCameraProfile
- * (auth/core/camera_profile.h) with the legacy fields cleared (see
- * migrateCameraProfiles), and the device list in place of stat():
- * - the first profile whose camera is listed (no camera = auto-select),
- *   with its IR camera, else the fallback IR unless allow_without_ir.
- * - none listed, or no profiles: auto-select with the fallback IR.
- */
+/** Mirrors pickCameraProfile (auth/core/camera_profile.h), with the device list in place of stat(). */
 export function activeCameraProfile(
   profiles: readonly CameraProfile[],
   devices: readonly VideoDeviceInfo[],
@@ -119,11 +88,7 @@ export function activeCameraProfile(
 
 const RAW_NODE = /^\/dev\/video\d+$/;
 
-/**
- * `config` with each profile camera saved as a raw /dev/videoN (from before
- * stable IDs) pinned to the stable path of the device at that number now:
- * the device the pickers show, and the one auth opens today.
- */
+/** Pins legacy /dev/videoN values to the stable path of the device holding that number now. */
 export function withStablePaths(
   config: BiopassConfig,
   devices: readonly VideoDeviceInfo[],

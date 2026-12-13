@@ -11,19 +11,17 @@ namespace biopass {
 
 namespace {
 
-// Detection letterboxes to 640px and recognition uses 112x112 crops, so
-// anything beyond 720p only costs USB bandwidth. Uncompressed streams are
-// capped harder: 1280x720 YUYV (~1.8 MB/frame) runs at a few fps on USB 2.0,
-// or truncates once the IR stream shares the bus.
+// Beyond 720p only costs USB bandwidth (detection letterboxes to 640, recognition crops
+// 112x112). Uncompressed streams are capped harder: 1280x720 YUYV runs at a few fps on
+// USB 2.0, or truncates when the IR stream shares the bus.
 const libcamera::Size kMaxCompressedCaptureSize(1280, 720);
 const libcamera::Size kMaxUncompressedCaptureSize(640, 480);
 // Narrower frames leave too few pixels for a face at arm's length. Prefer a
 // size above the cap over one below it.
 constexpr unsigned int kMinCaptureWidth = 640;
 
-// Some emitters also produce washed-out (near all-white) frames, which hold no
-// more face detail than dark ones. Above this mean, a frame counts as
-// over-exposed and only wins when every sample is.
+// Washed-out (near all-white) emitter frames hold no more detail than dark ones. Above
+// this mean a frame is over-exposed and only wins when every sample is.
 constexpr double kIrOverexposedMeanLuma = 220.0;
 
 const libcamera::Size& maxCaptureSize(const libcamera::PixelFormat& pixel_format) {
@@ -31,7 +29,6 @@ const libcamera::Size& maxCaptureSize(const libcamera::PixelFormat& pixel_format
                                                    : kMaxUncompressedCaptureSize;
 }
 
-// Largest grid value (min + k * step) <= `want`, clamped into [min, max].
 unsigned int snapToGrid(unsigned int want, unsigned int min, unsigned int max, unsigned int step) {
   const unsigned int clamped = std::clamp(want, min, max);
   return min + (clamped - min) / step * step;
@@ -109,7 +106,6 @@ std::optional<libcamera::Size> pickCaptureSizeInRange(const libcamera::SizeRange
   const libcamera::Size& cap = maxCaptureSize(pixel_format);
 
   unsigned int width = snapToGrid(cap.width, range.min.width, range.max.width, h_step);
-  // Rounding down may land below the minimum width. One step up fixes it.
   if (width < kMinCaptureWidth && h_step <= range.max.width - width) {
     width += h_step;
   }
@@ -138,7 +134,6 @@ double meanChroma(const ImageRGB& image) {
   if (pixels == 0 || image.data.size() < pixels * 3) {
     return -1.0;
   }
-  // Every 4th pixel, like meanLuma: enough to tell colour from grey.
   const uint8_t* data = image.data.data();
   uint64_t sum = 0;
   size_t count = 0;

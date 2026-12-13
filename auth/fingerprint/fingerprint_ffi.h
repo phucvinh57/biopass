@@ -4,8 +4,6 @@
 extern "C" {
 #endif
 
-// C interface to FingerprintAuth for the Rust app.
-
 typedef enum {
   AUTH_SUCCESS = 0,
   AUTH_FAILURE = 1,

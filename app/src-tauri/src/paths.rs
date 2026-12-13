@@ -1,13 +1,8 @@
-//! Private directory helpers. Biopass data is in /var/lib/biopass (see
-//! store.rs), never the home folder.
-
 use std::fs;
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::Path;
 
-/// Creates `dir` and any missing parents as 0700, then drops group/other
-/// bits from `dir` if it already existed.
 pub fn ensure_private_dir(dir: &Path) -> io::Result<()> {
     fs::DirBuilder::new()
         .recursive(true)
@@ -16,8 +11,7 @@ pub fn ensure_private_dir(dir: &Path) -> io::Result<()> {
     restrict_mode(dir, 0o700)
 }
 
-/// Clears the mode bits of `path` outside `max`. Symlinks and paths we
-/// don't own are left alone (the latter is logged, not failed).
+/// Symlinks and paths we don't own are left alone (logged, not failed).
 fn restrict_mode(path: &Path, max: u32) -> io::Result<()> {
     let meta = fs::symlink_metadata(path)?;
     if meta.file_type().is_symlink() {
@@ -78,7 +72,6 @@ mod tests {
         ensure_private_dir(&faces).unwrap();
         assert_eq!(mode(&faces), 0o700);
 
-        // Only removes bits.
         chmod(&faces, 0o500);
         ensure_private_dir(&faces).unwrap();
         assert_eq!(mode(&faces), 0o500);

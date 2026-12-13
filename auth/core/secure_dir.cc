@@ -71,7 +71,7 @@ int openDirAt(int parent, const std::string& name, bool create, mode_t mode, uid
     }
     fd = openat(parent, name.c_str(), kFlags);
     // mkdir applies the umask and the caller's group (under a display
-    // manager, the user's); set the intended mode and group.
+    // manager, the user's). Set the intended mode and group.
     if (fd >= 0 && isSafeDir(fd, owner) &&
         (fchmod(fd, mode) != 0 || (owner == 0 && fchown(fd, static_cast<uid_t>(-1), 0) != 0))) {
       const int saved = errno;

@@ -1,8 +1,7 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-/// Bump on incompatible config.yaml changes. Keep in sync with
-/// CURRENT_SCHEMA_VERSION in auth/core/auth_config.h.
+/// Keep in sync with CURRENT_SCHEMA_VERSION in auth/core/auth_config.h.
 pub const CURRENT_SCHEMA_VERSION: u32 = 2;
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Type)]
@@ -56,8 +55,8 @@ pub struct FaceMethodConfig {
     pub retries: u32,
     pub retry_delay: u32,
     pub camera: Option<String>,
-    /// Tried in order at each auth. Empty means `camera` + `anti_spoofing.ir_camera`.
-    /// See pickCameraProfile in auth/core/camera_profile.h.
+    /// Tried in order. Empty means `camera` + `anti_spoofing.ir_camera`
+    /// (pickCameraProfile in auth/core/camera_profile.h).
     pub camera_profiles: Vec<CameraProfile>,
     pub detection: DetectionConfig,
     pub recognition: RecognitionConfig,
@@ -172,9 +171,7 @@ fn get_default_config() -> BiopassConfig {
     }
 }
 
-// Missing fields take these defaults (#[serde(default)] on each struct), so a
-// config that lacks a field keeps the rest of the user's values. Unknown
-// fields are ignored on load and dropped on save.
+// Unknown fields are ignored on load and dropped on save.
 impl Default for BiopassConfig {
     fn default() -> Self {
         get_default_config()
@@ -202,18 +199,15 @@ default_from_config! {
     FingerprintMethodConfig => methods.fingerprint;
 }
 
-/// An inclusive range a config value must be in.
 #[derive(Debug, Serialize, Clone, Copy, PartialEq)]
 pub struct Range<T> {
     pub min: T,
     pub max: T,
 }
 
-/// The one copy of the config value ranges. Exported as CONFIG_LIMITS in
-/// app/src/bindings.ts and to auth/test/config/limits.yaml, which the
-/// config_golden ctest checks against the constants in auth/core/auth_config.h.
-/// Minima other than the threshold's are the app's own: the helper only
-/// clamps from above.
+/// Exported as CONFIG_LIMITS and to auth/test/config/limits.yaml, which the
+/// config_golden ctest checks against auth/core/auth_config.h. Minima other
+/// than the threshold's are the app's own: the helper only clamps from above.
 #[derive(Debug, Serialize, Clone, Copy, PartialEq)]
 pub struct ConfigLimits {
     pub face_retries: Range<u32>,
@@ -235,8 +229,7 @@ pub const CONFIG_LIMITS: ConfigLimits = ConfigLimits {
     threshold: Range { min: 0.0, max: 1.0 },
 };
 
-/// Clamps retry, delay and timeout values into the ranges the helper uses,
-/// so a hand-edited config.yaml shows what actually applies.
+/// So a hand-edited config.yaml shows what the helper actually applies.
 fn clamp_limits(methods: &mut MethodsConfig) {
     let limits = CONFIG_LIMITS;
     let face = &mut methods.face;
@@ -264,16 +257,13 @@ fn clamp_limits(methods: &mut MethodsConfig) {
     }
 }
 
-/// Parses config.yaml. A config the app can't read is an error, never
-/// defaults: the UI must not show (and then save) defaults over it.
+/// An unreadable config is an error, never defaults: the UI must not save
+/// defaults over it.
 ///
-/// - YAML that doesn't parse, isn't a mapping, or has a value of the wrong
-///   type: error.
-/// - schema_version newer than ours: error, so an older app can't downgrade
-///   a config written by a newer helper.
-/// - schema_version older than ours or missing (pre-v2): defaults. The helper
-///   ignores such a config, and the v2 migration drops the old settings.
-///   Nothing is written until the user saves.
+/// - schema_version newer than ours is an error, so an older app can't
+///   downgrade a config.
+/// - schema_version older or missing (pre-v2) gives defaults. The helper
+///   ignores such a config too.
 pub(crate) fn parse_config(content: &str) -> Result<BiopassConfig, String> {
     let value: yaml_serde::Value = yaml_serde::from_str(content)
         .map_err(|e| format!("config.yaml is not valid YAML: {}", e))?;
@@ -311,14 +301,11 @@ pub(crate) fn parse_config(content: &str) -> Result<BiopassConfig, String> {
     Ok(config)
 }
 
-/// config.yaml as the store keeps it (see store::save_store).
 pub(crate) fn to_yaml(config: &BiopassConfig) -> Result<String, String> {
     yaml_serde::to_string(config).map_err(|e| format!("Failed to serialize config: {}", e))
 }
 
-/// Settings that make face login easier to fool than the defaults. A config
-/// imported from Biopass 1.x keeps its values, so the app points them out
-/// (as `biopass-store import` does).
+/// Imported 1.x configs keep their values, so the app points these out.
 pub(crate) fn weaker_than_defaults(config: &BiopassConfig) -> Vec<String> {
     let face = &config.methods.face;
     if !face.enable {
@@ -365,7 +352,6 @@ mod tests {
             .unwrap_or_else(|| panic!("default model '{slug}' is not a built-in model"))
     }
 
-    /// `value` as YAML under a header naming the test that writes it.
     fn generated_yaml<T: Serialize>(test: &str, value: &T) -> String {
         format!(
             "# Generated by {test} in app/src-tauri/src/config.rs. Do not edit.\n{}",
@@ -447,7 +433,6 @@ mod tests {
     fn default_disables_ai_anti_spoofing() {
         let anti_spoofing = get_default_config().methods.face.anti_spoofing;
         assert!(!anti_spoofing.enable);
-        // Preselected model if the user turns it on in the UI.
         assert_eq!(anti_spoofing.model.model_id, "mobilenetv3-antispoof");
         assert_eq!(anti_spoofing.model.threshold, 0.8);
         assert_eq!(anti_spoofing.ir_camera, None);
@@ -610,7 +595,6 @@ mod tests {
             loaded.methods.face.detection,
             defaults.methods.face.detection
         );
-        // Everything else keeps the user's values.
         assert!(!loaded.methods.face.enable);
         assert!(loaded.strategy.debug);
     }
@@ -650,13 +634,11 @@ mod tests {
         let yaml = yaml_serde::to_string(&config).unwrap();
         assert_eq!(parse_config(&yaml).unwrap(), get_default_config());
 
-        // No schema_version: a pre-v2 config, which the helper also ignores.
         let unversioned = "appearance: dark\nmodels: []\n";
         assert_eq!(parse_config(unversioned).unwrap(), get_default_config());
         assert_eq!(parse_config("").unwrap(), get_default_config());
     }
 
-    /// The theme belongs to the webview, not config.yaml.
     #[test]
     fn saved_config_has_no_appearance() {
         let yaml = format!("schema_version: {CURRENT_SCHEMA_VERSION}\nappearance: dark\n");
@@ -684,7 +666,6 @@ mod tests {
         assert!(weaker_than_defaults(&config).is_empty());
     }
 
-    /// The execution_mode a save writes back after loading `value`.
     fn reloaded_execution_mode(value: &str) -> Result<String, String> {
         let yaml = format!(
             "schema_version: {CURRENT_SCHEMA_VERSION}\nstrategy:\n  execution_mode: {value}\n"
@@ -708,7 +689,6 @@ mod tests {
         assert_eq!(json["strategy"]["execution_mode"], "parallel");
     }
 
-    /// The frontend gets and sends the same strings.
     #[test]
     fn execution_mode_json_is_the_yaml_string() {
         let mut config = get_default_config();
@@ -723,7 +703,6 @@ mod tests {
 
     #[test]
     fn unknown_execution_mode_loads_as_parallel() {
-        // As the helper reads it.
         for mode in ["bogus", "Sequential", "''"] {
             assert_eq!(reloaded_execution_mode(mode).unwrap(), "parallel", "{mode}");
         }

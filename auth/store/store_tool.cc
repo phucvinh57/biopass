@@ -3,12 +3,10 @@
 // models and enrolled faces from there and nowhere else, so every change is
 // validated here before it is written.
 //
-//   apply     a change on stdin (core/store_request.h): config, custom
-//             models, faces to add and remove
-//   reset     delete the user's store
-//   import    copy Biopass 1.x data from the user's home into a store that
-//             does not exist yet (legacy_import.h)
-//   gc        delete stores of accounts that no longer exist (root only)
+//  apply     a change on stdin (core/store_request.h)
+//  reset     delete the user's store
+//  import    copy Biopass 1.x data into a store that does not exist yet (legacy_import.h)
+//  gc        delete stores of accounts that no longer exist (root only)
 //
 // From the Biopass app these run as `pkexec biopass-store <cmd>`. The polkit
 // action asks the user to authenticate as themselves, and the user is always

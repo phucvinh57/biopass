@@ -1,7 +1,3 @@
-// Runs the PAM module's helper wait loop (pam/helper_wait.h) against fake
-// helpers: forked children that exit, write status lines or hang. Exits
-// non-zero on any failure.
-
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -44,8 +40,6 @@ struct Fake {
   int fd;  // read end of the status pipe, -1 without one
 };
 
-// Forks a fake helper running `body(write_fd)`. It exits with whatever
-// `body` returns. `write_fd` is -1 without a pipe.
 template <typename Body>
 Fake spawn(bool with_pipe, Body body) {
   int p[2] = {-1, -1};
@@ -77,13 +71,10 @@ int waitFake(const Fake& f, std::vector<std::string>* lines = nullptr,
   });
 }
 
-// Body of a helper that never exits.
 int hang(int) {
   for (;;) pause();
 }
 
-// Runs a wait with a short deadline. Checks it returned PAM_AUTH_ERR in time
-// and left no helper behind.
 void expectKilled(const Fake& f, const char* what, std::vector<std::string>* lines = nullptr) {
   const milliseconds deadline(300);
   const auto start = std::chrono::steady_clock::now();
@@ -94,7 +85,6 @@ void expectKilled(const Fake& f, const char* what, std::vector<std::string>* lin
   expect(rc == PAM_AUTH_ERR, (label + " -> PAM_AUTH_ERR").c_str());
   expect(took >= deadline && took < deadline + milliseconds(700),
          (label + ": returns within deadline + slack").c_str());
-  // Reaped by waitForHelper: the pid is no longer our child.
   expect(waitpid(f.pid, nullptr, WNOHANG) < 0 && errno == ECHILD,
          (label + ": helper killed and reaped").c_str());
 }
@@ -167,7 +157,6 @@ int main() {
   }
 
   {
-    // Same, with a hung helper: it must still be killed (through its pidfd).
     struct sigaction old_sa;
     struct sigaction sa;
     std::memset(&sa, 0, sizeof(sa));
@@ -182,7 +171,6 @@ int main() {
     expect(gone, "SIGCHLD ignored, hung helper: killed");
   }
 
-  // A hung helper (camera or fprintd stuck) must not hold the login.
   expectKilled(spawn(true, hang), "hung helper");
   expectKilled(spawn(false, hang), "hung helper, no status pipe");
   {
@@ -200,7 +188,6 @@ int main() {
            "lines from a hung helper are relayed until the deadline");
   }
   {
-    // A helper that exits after closing its status pipe early.
     int rc = waitFake(spawn(true, [](int fd) {
       close(fd);
       usleep(100 * 1000);

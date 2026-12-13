@@ -1,7 +1,3 @@
-/**
- * Service names from the comma-separated "Ignored PAM Services" input:
- * trimmed, without empties, first occurrence kept.
- */
 export function parseIgnoredServicesInput(raw: string): string[] {
   return raw
     .split(",")

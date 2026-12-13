@@ -11,8 +11,6 @@ namespace biopass {
 
 namespace {
 
-// Opens `name` under `parent`, creating it (readable by `reader`) when
-// missing.
 int openOrMakeDir(int parent, const std::string& name, uid_t owner, uid_t reader) {
   UniqueFd dir(openDirAt(parent, name, /*create=*/false, 0750, owner));
   if (dir.ok()) {

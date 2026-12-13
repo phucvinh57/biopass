@@ -1,8 +1,6 @@
-//! Saving the login password so a face or fingerprint login can unlock the
-//! keyring (docs/Keyring.md). The app never stores it. It hands it to
-//! `pkexec biopass-keyring seal`, which checks it against /etc/shadow and
-//! seals it with the TPM under /var/lib/biopass/keyring/<uid>.sealed.
-//! <uid>.mode beside it says whether it is locked to Secure Boot (PCR 7).
+//! Seals the login password for keyring unlock (docs/Keyring.md). The app never
+//! stores it. It pipes it to `pkexec biopass-keyring seal`, which checks it
+//! against /etc/shadow.
 
 use crate::blocking::run_blocking;
 use crate::pkexec::{self, current_uid};
@@ -13,8 +11,7 @@ use std::time::UNIX_EPOCH;
 
 const TASK: &str = "Keyring";
 const TPM_DEVICE: &str = "/dev/tpmrm0";
-/// TPM 1.2 has no resource manager device. biopass-keyring reaches it through
-/// tcsd instead (auth/keyring/tpm12_seal.cc).
+/// TPM 1.2 has no resource manager device. biopass-keyring uses tcsd instead.
 const TPM12_DEVICE: &str = "/dev/tpm0";
 const STORE_DIR: &str = "/var/lib/biopass/keyring";
 const KEYRING_TOOL: &str = "/usr/libexec/biopass/biopass-keyring";
@@ -23,16 +20,11 @@ pub const MAX_PASSWORD_BYTES: usize = 128;
 
 #[derive(Debug, Clone, Serialize, specta::Type)]
 pub struct KeyringStatus {
-    /// A TPM device exists: a TPM 2.0 resource manager, or a TPM 1.2 chip for
-    /// the tcsd fallback.
     tpm_available: bool,
-    /// A sealed password is stored for this user.
     saved: bool,
-    /// When it was saved, in ms since the Unix epoch.
     #[specta(type = Option<specta_typescript::Number>)]
     saved_at_ms: Option<u64>,
-    /// Whether the saved password is locked to Secure Boot settings (PCR 7).
-    /// None when nothing is saved or the mode is unknown.
+    /// Locked to Secure Boot settings (PCR 7). None if unknown.
     pcr7: Option<bool>,
 }
 
@@ -45,7 +37,6 @@ fn mode_path(uid: u32) -> PathBuf {
     PathBuf::from(STORE_DIR).join(format!("{uid}.mode"))
 }
 
-/// The contents of `<uid>.mode`: "pcr7" or "none". None for anything else.
 fn parse_mode(text: &str) -> Option<bool> {
     match text {
         "pcr7\n" => Some(true),
@@ -88,7 +79,6 @@ pub fn get_keyring_status() -> Result<KeyringStatus, String> {
     })
 }
 
-/// Validates what the user typed, as biopass-keyring will.
 fn check_password(password: &str) -> Result<(), String> {
     if password.is_empty() {
         return Err("Enter your password.".to_string());
@@ -104,8 +94,6 @@ fn check_password(password: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The message for biopass-keyring's exit code (auth/keyring/keyring_exit.h)
-/// or pkexec's own (126, 127). None on success.
 fn exit_message(code: Option<i32>) -> Option<String> {
     let msg = match code {
         Some(0) => return None,
@@ -131,7 +119,6 @@ fn exit_message(code: Option<i32>) -> Option<String> {
     Some(msg.to_string())
 }
 
-/// Overwrites `bytes` in a way the optimizer can't drop.
 fn wipe(bytes: &mut [u8]) {
     for b in bytes.iter_mut() {
         // SAFETY: `b` is a valid, exclusive reference.
@@ -140,8 +127,6 @@ fn wipe(bytes: &mut [u8]) {
     std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
 }
 
-/// Runs `pkexec biopass-keyring <args>`, writing `stdin_data` (if any) to its
-/// stdin, and maps the exit code.
 fn run_tool(args: &[&str], stdin_data: Option<&[u8]>) -> Result<(), String> {
     let code = pkexec::run(KEYRING_TOOL, args, |stdin| {
         stdin.write_all(stdin_data.unwrap_or_default())

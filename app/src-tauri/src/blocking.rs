@@ -1,5 +1,4 @@
-/// Runs `f` on Tauri's blocking pool. A panic in `f` comes back as
-/// "`what` task failed: ...".
+/// A panic in `f` comes back as an error.
 pub async fn run_blocking<T: Send + 'static>(
     what: &'static str,
     f: impl FnOnce() -> Result<T, String> + Send + 'static,

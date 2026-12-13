@@ -4,12 +4,10 @@ set -e
 
 case "$1" in
     configure)
-        # Drops the entries of the old /etc/ld.so.conf.d/biopass.conf from the
-        # linker cache. Libraries are found through RUNPATH.
+        # Drops entries of the old /etc/ld.so.conf.d/biopass.conf from the cache.
         ldconfig
-        # Rewrite /etc/pam.d/common-* from the current profile, so an upgrade
-        # replaces an old "sufficient" line. --package only refreshes profiles
-        # the admin already enabled. It never enables this one (Default: no).
+        # Refreshes /etc/pam.d/common-* on upgrade. --package never enables the
+        # profile (Default: no), it only updates one the admin enabled.
         if command -v pam-auth-update >/dev/null 2>&1; then
             pam-auth-update --package
         fi

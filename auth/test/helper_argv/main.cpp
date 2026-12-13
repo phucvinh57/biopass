@@ -1,7 +1,3 @@
-// Checks the argv the PAM module builds for biopass-helper
-// (pam/helper_argv.h): untrusted values must each stay inside their own
-// `--option=value` argument. Exits non-zero on any failure.
-
 #include <cstdio>
 #include <string>
 #include <vector>

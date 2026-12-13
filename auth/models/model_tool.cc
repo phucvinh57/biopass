@@ -2,15 +2,12 @@
 // /var/lib/biopass/models (docs/Data.md). The root helper loads models from
 // there and nowhere else, so everything is checked before it is stored.
 //
-//   install                     models on stdin (core/store_request.h): each
-//                               must hash to the name it is sent under and be
-//                               an ONNX model without external data
-//   remove SHA256               delete one model
-//   install-builtin --from-user UID DIR
-//                               install the files in DIR, read as that user,
-//                               whose hash is a built-in model's
-//                               (core/builtin_models.h). Used by
-//                               biopass-migrate
+//  install                     models on stdin (core/store_request.h). Each must hash to
+//                              its name and be an ONNX model without external data
+//  remove SHA256               delete one model
+//  install-builtin --from-user UID DIR
+//                              install the files in DIR, read as that user, whose hash
+//                              is a built-in model's. Used by biopass-migrate
 //
 // install and remove run as `pkexec biopass-models <cmd>` from the Biopass
 // app (the polkit action asks for an administrator) or under sudo.
@@ -54,8 +51,6 @@ int fail(ModelsExit code, const char* message) {
   return biopass::modelsExitCode(code);
 }
 
-// Checks one model and stores it. `sha256` is already known to be 64
-// lowercase hex characters.
 ModelsExit installOne(const biopass::StoreRoot& root, const std::string& sha256,
                       const std::string& bytes) {
   if (biopass::sha256Hex(bytes) != sha256) {

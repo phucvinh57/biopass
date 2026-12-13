@@ -6,8 +6,7 @@
 namespace biopass {
 
 std::unique_ptr<TpmSeal> TpmSeal::openDevice() {
-  // Prefer TPM 2.0. A computer has one TPM, so TPM 1.2 is only tried when
-  // TPM 2.0 is not there to open.
+  // A computer has one TPM, so TPM 1.2 is only tried when TPM 2.0 is not there to open.
   if (std::unique_ptr<Tpm2Seal> tpm2 = Tpm2Seal::openDevice()) {
     return std::unique_ptr<TpmSeal>(new TpmSeal(std::move(tpm2)));
   }

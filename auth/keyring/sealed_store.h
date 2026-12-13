@@ -23,14 +23,11 @@ enum class StoreResult { Ok, NotFound, Unsafe, Error };
 
 std::string sealedFileName(uid_t uid);
 
-// Atomically replaces the file for `uid` (temp file, fsync, rename, fsync
-// dir), creating the directories as needed.
+// Atomic replace (temp file, fsync, rename, fsync dir).
 StoreResult writeSealed(const SealedStore& store, uid_t uid, const std::vector<uint8_t>& data);
 
-// Reads the file for `uid` (at most kMaxSealedFileSize bytes).
 StoreResult readSealed(const SealedStore& store, uid_t uid, std::vector<uint8_t>& out);
 
-// Deletes the file for `uid`. NotFound when there was none.
 StoreResult removeSealed(const SealedStore& store, uid_t uid);
 
 // <uid>.mode, 0644: "pcr7\n" or "none\n", how <uid>.sealed is bound. Not
@@ -38,10 +35,8 @@ StoreResult removeSealed(const SealedStore& store, uid_t uid);
 // means unknown (saved by an older version, or an interrupted save).
 std::string sealedModeFileName(uid_t uid);
 
-// Atomically replaces the mode file for `uid`, like writeSealed().
 StoreResult writeSealedMode(const SealedStore& store, uid_t uid, bool pcr7);
 
-// Deletes the mode file for `uid`. NotFound when there was none.
 StoreResult removeSealedMode(const SealedStore& store, uid_t uid);
 
 }  // namespace biopass

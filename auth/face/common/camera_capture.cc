@@ -37,7 +37,6 @@ std::string device_label(const std::optional<std::string>& linux_video_device_pa
   return linux_video_device_path.has_value() ? *linux_video_device_path : std::string("<default>");
 }
 
-// Routes libcamera's logging through spdlog (see setupBiopassLogger in helper.cc).
 class SpdlogStreambuf : public std::streambuf {
  public:
   int overflow(int ch) override {
@@ -70,8 +69,7 @@ class SpdlogStreambuf : public std::streambuf {
   std::string line_;
 };
 
-// Process-wide and outlives all sessions. RGB and IR capture run
-// concurrently as two Cameras from this one manager.
+// Process-wide. RGB and IR capture run concurrently as two Cameras from it.
 std::shared_ptr<libcamera::CameraManager> cameraManager() {
   static std::mutex init_mutex;
   static std::shared_ptr<libcamera::CameraManager> manager;
@@ -133,8 +131,7 @@ std::shared_ptr<libcamera::Camera> findCamera(
   return cameras.front();
 }
 
-// Maps the camera's SystemDevices dev_t entries back to /dev/video* paths
-// (field debugging via listCameraDevices).
+// Maps SystemDevices dev_t entries back to /dev/video* paths (field debugging).
 std::vector<std::string> videoPathsForCamera(const libcamera::Camera& camera) {
   std::vector<std::string> paths;
   const auto devices = camera.properties().get(libcamera::properties::SystemDevices);
@@ -169,8 +166,7 @@ std::vector<std::string> videoPathsForCamera(const libcamera::Camera& camera) {
   return paths;
 }
 
-// Packed RGB formats produced by libcamera's SoftISP (simple pipeline, e.g.
-// IPU6 MIPI laptop cameras). See PackedRgbLayout for the byte order.
+// Packed RGB formats from libcamera's SoftISP (e.g. IPU6 MIPI cameras).
 std::optional<PackedRgbLayout> packedRgbLayout(const libcamera::PixelFormat& format) {
   if (format == libcamera::formats::RGB888) {
     return PackedRgbLayout::kBgr24;
@@ -211,8 +207,6 @@ std::string listAvailableFormats(const libcamera::StreamFormats& formats) {
   return oss.str();
 }
 
-// Picks the most preferred format the camera offers, sets a capped size and
-// validates the configuration.
 bool negotiate(libcamera::CameraConfiguration& config, CameraCaptureFormat requested_format,
                const std::string& camera_label) {
   libcamera::StreamConfiguration& stream_config = config.at(0);
@@ -382,8 +376,8 @@ class LibcameraCaptureSession : public ICameraCaptureSession {
       return {};
     }
 
-    // Colour sessions warm up once. Grey/IR sessions warm up on every capture
-    // to let the IR emitter and auto-exposure settle.
+    // Colour warms up once. Grey/IR warms up on every capture so the emitter and
+    // auto-exposure settle.
     const int discard_count = (is_grey_ || !warmed_up_) ? warmup_frames_ : 0;
     warmed_up_ = true;
     for (int i = 0; i < discard_count; ++i) {
@@ -544,8 +538,7 @@ class LibcameraCaptureSession : public ICameraCaptureSession {
     return true;
   }
 
-  // Maps every plane: one mmap per distinct fd (planes often share one),
-  // covering the furthest plane end on it.
+  // One mmap per distinct fd (planes often share one), covering the furthest plane end.
   bool mapBuffer(libcamera::FrameBuffer* buffer) {
     const auto& planes = buffer->planes();
     if (planes.empty()) {
@@ -606,8 +599,7 @@ class LibcameraCaptureSession : public ICameraCaptureSession {
     return request;
   }
 
-  // Requeues every completed request. False if one couldn't be requeued, and
-  // the caller must then close() (outside the lock).
+  // False if one couldn't be requeued. The caller must then close() (outside the lock).
   bool drainPending() {
     std::lock_guard<std::mutex> lock(events_->mutex);
     while (!events_->completed.empty()) {
@@ -673,14 +665,12 @@ class LibcameraCaptureSession : public ICameraCaptureSession {
     return true;
   }
 
-  // After a real stop() every request has completed or been cancelled.
   bool anyRequestPending() const {
     return std::any_of(requests_.begin(), requests_.end(), [](const auto& request) {
       return request->status() == libcamera::Request::RequestPending;
     });
   }
 
-  // Safe to call more than once.
   void close() {
     // After an unplug stop() is a no-op that leaves requests in the pipeline.
     if (events_->disconnected) {
@@ -727,7 +717,6 @@ class LibcameraCaptureSession : public ICameraCaptureSession {
     }
   }
 
-  // A buffer's mmapped regions (address, size) and its planes within them.
   struct Mapping {
     std::vector<std::pair<void*, size_t>> regions;
     std::vector<PlaneView> planes;
@@ -766,7 +755,6 @@ class LibcameraCaptureSession : public ICameraCaptureSession {
     std::mutex mutex;
     std::condition_variable ready;
     std::deque<libcamera::Request*> completed;
-    // Set from libcamera's thread when the camera is unplugged.
     std::atomic<bool> disconnected{false};
   };
   std::shared_ptr<Events> events_ = std::make_shared<Events>();

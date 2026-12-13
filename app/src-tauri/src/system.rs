@@ -4,27 +4,19 @@ use std::path::Path;
 
 #[derive(Debug, Serialize, Clone, specta::Type)]
 pub struct VideoDeviceInfo {
-    /// What config.yaml saves: a stable /dev/v4l link (see stable_path), or
-    /// the node when there is none.
+    /// Saved in config.yaml: a stable /dev/v4l link, else the node.
     pub path: String,
-    /// The /dev/videoN node. Its number can change across boots and docking.
     pub node: String,
-    /// `node` and every /dev/v4l link to it, so an older saved value (e.g.
-    /// /dev/video0) still matches this device.
+    /// So an older saved value (e.g. /dev/video0) still matches.
     pub aliases: Vec<String>,
     pub name: String,
-    /// What the UI shows: the USB interface name (e.g. "Integrated IR
-    /// Camera"), else `name`.
     pub label: String,
-    /// Built-in/external, maker and model, USB port and ID, joined with
-    /// " · ". Empty for non-USB cameras.
     pub details: String,
 }
 
 const BY_ID_DIR: &str = "/dev/v4l/by-id";
 const BY_PATH_DIR: &str = "/dev/v4l/by-path";
 
-/// (link, canonical target) for each symlink in `dir`. Empty if it is missing.
 fn read_links(dir: &str) -> Vec<(String, String)> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
@@ -42,9 +34,7 @@ fn read_links(dir: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The USB device and stream index a by-path link names, without the
-/// interface: `…-usb-0:8:1.2-video-index0` -> (`…-usb-0:8`, `0`). None for
-/// other links (e.g. platform cameras).
+/// `…-usb-0:8:1.2-video-index0` -> (`…-usb-0:8`, `0`). The interface is dropped.
 fn usb_group(by_path_link: &str) -> Option<(&str, &str)> {
     let name = by_path_link.rsplit('/').next()?;
     let (head, index) = name.rsplit_once("-video-index")?;
@@ -54,7 +44,6 @@ fn usb_group(by_path_link: &str) -> Option<(&str, &str)> {
     (device.contains("-usb") && digits(config) && digits(number)).then_some((device, index))
 }
 
-/// Links in `links` that point to `node`, sorted.
 fn links_to<'a>(node: &str, links: &'a [(String, String)]) -> Vec<&'a str> {
     let mut found: Vec<&str> = links
         .iter()
@@ -65,11 +54,10 @@ fn links_to<'a>(node: &str, links: &'a [(String, String)]) -> Vec<&'a str> {
     found
 }
 
-/// The path to save for `node`: its by-id link, else its by-path link, else
-/// `node`. udev's by-id name has no USB interface number, so two interfaces
-/// of one device (an RGB + IR module with one serial) share it and the link
-/// can flip between them across boots. by-id is skipped when another node of
-/// the same USB device has the same stream index.
+/// udev's by-id name has no USB interface number, so two interfaces of one
+/// device (an RGB + IR module) share it and the link can flip across boots.
+/// by-id is skipped when another node of the same USB device has the same
+/// stream index.
 fn stable_path(node: &str, by_id: &[(String, String)], by_path: &[(String, String)]) -> String {
     let own_paths = links_to(node, by_path);
     let shared = own_paths.iter().filter_map(|l| usb_group(l)).any(|group| {
@@ -90,20 +78,18 @@ fn stable_path(node: &str, by_id: &[(String, String)], by_path: &[(String, Strin
 
 const CLASS_DIR: &str = "/sys/class/video4linux";
 
-/// A trimmed, non-empty sysfs attribute.
 fn read_attr(dir: &Path, name: &str) -> Option<String> {
     let value = fs::read_to_string(dir.join(name)).ok()?;
     let value = value.trim();
     (!value.is_empty()).then(|| value.to_string())
 }
 
-/// Capture capabilities distinguish RGB/IR streams from metadata. The BRIO
-/// uses indices 0 and 2 for capture, so index 0 alone is not enough.
+/// The BRIO captures on indices 0 and 2, so index 0 alone is not enough.
 fn is_capture_node(class_dir: &Path, udev_data: &Path) -> bool {
     if let Some(caps) = udev_property(udev_data, class_dir, "ID_V4L_CAPABILITIES") {
         return caps.split(':').any(|cap| cap == "capture");
     }
-    // Without udev data only index 0 passes. QUERYCAP would be needed for secondary nodes.
+    // Without udev data only index 0 passes.
     read_attr(class_dir, "index")
         .and_then(|index| index.parse::<u32>().ok())
         .is_none_or(|index| index == 0)
@@ -111,8 +97,6 @@ fn is_capture_node(class_dir: &Path, udev_data: &Path) -> bool {
 
 const UDEV_DATA_DIR: &str = "/run/udev/data";
 
-/// A udev property of a sysfs device with a `dev` attribute (major:minor).
-/// Used for video capture capabilities and USB vendor/model descriptions.
 fn udev_property(udev_data: &Path, usb: &Path, key: &str) -> Option<String> {
     let dev = read_attr(usb, "dev")?;
     let data = fs::read_to_string(udev_data.join(format!("c{dev}"))).ok()?;
@@ -122,8 +106,7 @@ fn udev_property(udev_data: &Path, usb: &Path, key: &str) -> Option<String> {
         .map(|(_, v)| v.trim().to_string())
 }
 
-/// (label, details) for the node at `class_dir`. `device` links to the USB
-/// interface, whose parent is the USB device.
+/// `device` links to the USB interface, whose parent is the USB device.
 fn describe(class_dir: &Path, name: &str) -> (String, String) {
     describe_with(class_dir, name, Path::new(UDEV_DATA_DIR))
 }
@@ -184,11 +167,8 @@ pub fn get_current_username() -> Result<String, String> {
         .ok_or_else(|| "Could not determine current username".to_string())
 }
 
-/// The login name from the environment: USER, then LOGNAME, then USERNAME.
-/// Empty values are skipped. Only a hint: fprintd's polkit check on the D-Bus
-/// caller is the real guarantee (claiming a device for another name needs
-/// net.reactivated.fprint.device.setusername). A uid lookup would need a libc
-/// crate, which isn't a direct dependency.
+/// Only a hint. fprintd's polkit check on the D-Bus caller is the real
+/// guarantee (net.reactivated.fprint.device.setusername).
 fn username_from(var: impl Fn(&str) -> Option<String>) -> Option<String> {
     ["USER", "LOGNAME", "USERNAME"]
         .into_iter()
@@ -356,9 +336,7 @@ mod tests {
         );
     }
 
-    // An RGB + IR module (one USB device, interfaces 1.0 and 1.2, one
-    // serial): udev keeps one by-id link per index, here pointing at the IR
-    // node. Every node falls back to its by-path link.
+    // An RGB + IR module with one serial: one by-id link, pointing at the IR node.
     #[test]
     fn by_id_shared_by_two_interfaces_falls_back_to_by_path() {
         let by_id = links(&[
@@ -398,7 +376,6 @@ mod tests {
     #[test]
     fn no_links_keeps_the_node() {
         assert_eq!(stable_path("/dev/video7", &[], &[]), "/dev/video7");
-        // Links to other nodes don't count.
         let by_id = links(&[("/dev/v4l/by-id/usb-X-video-index0", "/dev/video0")]);
         assert_eq!(stable_path("/dev/video7", &by_id, &[]), "/dev/video7");
     }

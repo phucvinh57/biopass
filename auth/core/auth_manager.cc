@@ -15,9 +15,7 @@ namespace biopass {
 
 namespace {
 
-// end() lets a throwing teardown reach the caller. If end() was never reached
-// (an exception is unwinding) the destructor ends the session and swallows
-// anything it throws.
+// The destructor swallows exceptions because it may run during unwinding.
 class MethodSessionGuard {
  public:
   explicit MethodSessionGuard(IAuthMethod& method) : method_(method) {}
@@ -45,8 +43,8 @@ class MethodSessionGuard {
   bool ended_ = false;
 };
 
-// A method that got past its first attempt was tried, so going unavailable
-// later (e.g. camera unplugged mid-scan) is a failure, not "nothing ran".
+// Unavailable after the first attempt (camera unplugged mid-scan) is a
+// failure, not "nothing ran".
 AuthResult finalResult(AuthResult last, uint32_t attempts) {
   if (last == AuthResult::Unavailable && attempts > 1) {
     return AuthResult::Failure;
@@ -54,8 +52,6 @@ AuthResult finalResult(AuthResult last, uint32_t attempts) {
   return last;
 }
 
-// Sets `cancel` once `deadline` passes, until destroyed. No thread when there
-// is no deadline.
 class DeadlineWatch {
  public:
   DeadlineWatch(std::chrono::steady_clock::time_point deadline, std::atomic<bool>& cancel) {
@@ -91,8 +87,6 @@ class DeadlineWatch {
   std::thread thread_;
 };
 
-// Runs attempts until one is final, retries run out or `cancel` is set.
-// Cancelled before the first attempt = Failure.
 AuthResult runAttempts(IAuthMethod& method, const std::string& username, const AuthConfig& config,
                        std::atomic<bool>& cancel) {
   RetryStrategy retry_strategy(method.getRetries());
@@ -119,7 +113,6 @@ AuthResult runAttempts(IAuthMethod& method, const std::string& username, const A
   return finalResult(result, attempts);
 }
 
-// A throwing availability check counts as unavailable.
 bool isAvailableNoThrow(const IAuthMethod& method) {
   try {
     return method.isAvailable();
@@ -131,13 +124,11 @@ bool isAvailableNoThrow(const IAuthMethod& method) {
   return false;
 }
 
-// Any exception (ONNX Runtime, bad_alloc, non-std) ends as a Failure, never
-// Success. It must not escape to a std::async future or main, which would
-// terminate the helper.
+// Any exception ends as a Failure, never Success, and must not escape to a
+// std::async future or main.
 AuthResult runMethod(IAuthMethod& method, const std::string& username, const AuthConfig& config,
                      std::atomic<bool>& cancel) {
   try {
-    // Guard first so a begin that throws halfway still ends the session.
     MethodSessionGuard session_guard(method);
     method.beginAuthenticationSession();
     const AuthResult result = runAttempts(method, username, config, cancel);
@@ -179,7 +170,6 @@ AuthOutcome AuthManager::authenticate(const std::string& username) {
     spdlog::set_level(spdlog::level::off);
   }
 
-  // Set when the deadline passes or (parallel) a method succeeds.
   std::atomic<bool> cancel{false};
   DeadlineWatch watch(this->deadline_, cancel);
 

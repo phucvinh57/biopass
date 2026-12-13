@@ -8,11 +8,9 @@
 namespace biopass {
 
 struct ModelInfo {
-  // 64 lowercase hex characters: the model's file in the store
-  // (core/model_store.h).
   std::string sha256;
-  std::string task;  // detection | recognition | anti_spoofing
-  // e.g. "minifasv2"; empty for tasks with a single implementation.
+  std::string task;
+  // Empty for tasks with a single implementation.
   std::string architecture;
 };
 
@@ -24,19 +22,19 @@ struct ModelInfo {
 //     <id>: {name: ..., task: ..., architecture: ..., sha256: ...}
 //
 // Strict: an id is 1-64 characters of [a-z0-9-] and never a built-in id;
-// task is one of the three above; architecture is mobilenetv3 or minifasv2
-// for anti_spoofing and absent otherwise; sha256 is 64 lowercase hex
-// characters; name is 1-128 bytes without control characters; no other keys.
+// task is detection, recognition or anti_spoofing. architecture is
+// mobilenetv3 or minifasv2 for anti_spoofing and absent otherwise. sha256 is
+// 64 lowercase hex characters. name is 1-128 bytes without control
+// characters. No other keys.
 class UserModels {
  public:
-  // Built-in models only.
   UserModels() = default;
 
   // nullopt when anything in `text` breaks the rules above. Empty text is
   // "no custom models".
   static std::optional<UserModels> parse(const std::string& text);
 
-  // nullopt for an unknown id; never throws.
+  // nullopt for an unknown id. Never throws.
   std::optional<ModelInfo> resolve(std::string_view model_id) const;
 
   size_t customCount() const { return custom_.size(); }
@@ -49,7 +47,6 @@ inline constexpr int kModelsSchemaVersion = 1;
 inline constexpr size_t kMaxModelsYamlBytes = 256 << 10;
 inline constexpr size_t kMaxCustomModels = 64;
 
-// 1-64 characters of [a-z0-9-].
 bool isModelId(std::string_view id);
 
 }  // namespace biopass

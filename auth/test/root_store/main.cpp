@@ -1,10 +1,3 @@
-// Checks the root-owned stores in a temp dir owned by the test user:
-// - core/secure_dir.h: every directory on the way is checked.
-// - core/model_store.h: models named by hash, refused when unsafe or not
-//   plain ONNX.
-// - core/user_store.h: a user's config, models and faces, replaced as one
-//   generation, with every input validated before anything is written.
-
 #include <endian.h>
 #include <fcntl.h>
 #include <pwd.h>
@@ -127,7 +120,6 @@ void modelStoreChecks(const std::string& tmp) {
          "group-writable store dir is refused for writes");
   chmod(models.c_str(), 0755);
 
-  // Content that is not plain ONNX is refused on read, whatever its name.
   const std::string external = externalDataModel("weights.bin");
   const std::string external_sha = biopass::sha256Hex(external);
   expect(biopass::installStoreModel(root, external_sha, external) == StoreWrite::Ok,
@@ -239,7 +231,6 @@ void userStoreChecks(const std::string& tmp, const std::string& defaults_yaml) {
   expect(biopass::applyStoreChange(root, user, stale) == ApplyResult::Conflict,
          "a change against an old generation is refused");
 
-  // Second generation: one face removed, one added, custom model selected.
   const std::string sha(64, 'd');
   biopass::StoreChange second;
   second.expect_generation = 1;
@@ -265,7 +256,6 @@ void userStoreChecks(const std::string& tmp, const std::string& defaults_yaml) {
   expect(!exists(tmp + "/var/biopass/users/." + std::to_string(user.uid) + ".new"),
          "no temp directory left");
 
-  // Refused changes leave the generation alone.
   const auto refused = [&](const std::string& what, biopass::StoreChange change) {
     change.expect_generation = 2;
     expect(biopass::applyStoreChange(root, user, change) == ApplyResult::BadInput, what);
@@ -318,7 +308,6 @@ void userStoreChecks(const std::string& tmp, const std::string& defaults_yaml) {
            "refused changes wrote nothing");
   }
 
-  // Tampering with the store: the reader gives nothing.
   chmod(dir.c_str(), 0770);
   expect(!biopass::UserStore::open(user.username, root).has_value(),
          "group-writable user dir is refused");
@@ -356,7 +345,6 @@ void userStoreChecks(const std::string& tmp, const std::string& defaults_yaml) {
   expect(!biopass::UserStore::open(user.username, wrong_owner).has_value(),
          "store owned by someone else is refused");
 
-  // A store written for another account name (a reused uid).
   biopass::StoreUser renamed = user;
   renamed.username = "someone-else";
   biopass::StoreChange takeover;
@@ -370,7 +358,6 @@ void userStoreChecks(const std::string& tmp, const std::string& defaults_yaml) {
          "replace-stale starts a new store");
   expect(!biopass::UserStore::open(user.username, root).has_value(),
          "the old account name no longer opens the store");
-  // The account's own store, which it could not read: replaced as well.
   expect(biopass::applyStoreChange(root, renamed, takeover) == ApplyResult::Ok,
          "replace-stale replaces the account's own store");
   {

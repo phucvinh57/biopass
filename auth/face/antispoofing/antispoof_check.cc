@@ -27,8 +27,6 @@ AntiSpoofTask make_task(const std::string& name, std::future<bool> future) {
   return task;
 }
 
-// nullptr, logged, when the model id is unknown or its architecture
-// is unknown. Throws if building the engine fails.
 std::unique_ptr<FaceAntiSpoofing> loadAntiSpoofModel(const FaceMethodConfig& faceCfg,
                                                      const std::string& username,
                                                      const UserData& data) {

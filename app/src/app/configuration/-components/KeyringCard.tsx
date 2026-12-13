@@ -31,9 +31,7 @@ function lockText(pcr7?: boolean | null): string | null {
     : "Not locked to Secure Boot settings.";
 }
 
-// Shows whether the login password is saved, sealed by the TPM, so a face or
-// fingerprint login can unlock the keyring. Saving happens in a dialog and
-// goes straight through pkexec, not through the config page's Save button.
+// Saving goes through a dialog and pkexec, not the config page's Save button.
 export function KeyringCard() {
   const [status, setStatus] = useState<KeyringStatus | null>(null);
   const [setupOpen, setSetupOpen] = useState(false);
@@ -157,8 +155,7 @@ export function KeyringCard() {
 interface KeyringSetupDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  // The switch's value when the dialog opens: the saved password's lock, or
-  // the default (on) when nothing is saved or it is unknown.
+  // Default (on) when nothing is saved or the saved lock is unknown.
   initialPcr7: boolean;
   onSaved: () => void;
 }
@@ -175,7 +172,6 @@ function KeyringSetupDialog({
 
   const tooLong = byteLength(password) > MAX_KEYRING_PASSWORD_BYTES;
 
-  // Reset the form each time the dialog opens. Clear the password on close.
   useEffect(() => {
     setPassword("");
     if (open) setBindPcr7(initialPcr7);

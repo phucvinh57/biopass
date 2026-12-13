@@ -53,8 +53,7 @@ bool checkAntispoofByIRCamera(const std::string& device_path, FaceDetection* det
                     attempt);
       frame = session->capture();
     } else if (session) {
-      // The session was open at the start of the retry loop but a prior capture
-      // timed out and tore it down. Nothing is left to retry against.
+      // A prior capture timed out and tore the session down. Nothing is left to retry against.
       spdlog::error("FaceAuth: IR presence check — session closed, aborting retries (device='{}')",
                     device_path);
       break;

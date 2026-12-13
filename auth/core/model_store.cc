@@ -21,7 +21,7 @@ constexpr mode_t kNoGroupOtherWrite = S_IWGRP | S_IWOTH;
 constexpr time_t kStaleTempSeconds = 600;
 
 int openModelsDir(const StoreRoot& root, bool create) {
-  // <rel> and <rel>/models may be created; what is above them must exist.
+  // <rel> and <rel>/models may be created. What is above them must exist.
   return openOwnedPath(root.base, root.rel + "/models", root.owner, create ? 2 : 0, 0755);
 }
 
@@ -119,7 +119,6 @@ StoreWrite installStoreModel(const StoreRoot& root, std::string_view sha256,
       return StoreWrite::Ok;
     }
     if (errno != ENOENT) {
-      // Something unsafe holds the name: replace it below.
       unlinkat(dir.get(), name.c_str(), 0);
     }
   }

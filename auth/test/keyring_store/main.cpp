@@ -1,6 +1,3 @@
-// Checks the sealed password store (keyring/sealed_store.h) in a temp dir:
-// modes, atomic replace, and refusing symlinks and loose permissions.
-
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>

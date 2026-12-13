@@ -1,7 +1,3 @@
-// Checks how the MobileNetV3 and MiniFASv2 anti-spoofing outputs are turned
-// into a spoof decision (face/antispoofing/antispoof_output.h). Exits non-zero
-// on failure.
-
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -45,7 +41,6 @@ void testScoreIsSpoofProbability() {
   expect(decode({0.9f, 0.1f}).score == 0.9f, "spoof face: score is the spoof probability");
 }
 
-// A model without a final Softmax: must not pass as real.
 void expectFailClosed(const std::vector<float>& out, size_t size, const char* what) {
   const AntiSpoofDecision d = decodeMobileNetV3Output(out.data(), size, kThreshold);
   expect(!d.valid && d.spoof, what);

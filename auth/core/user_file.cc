@@ -40,7 +40,6 @@ std::optional<std::string> readRegularFile(const std::string& path, size_t max_b
       if (n == 0) {
         break;
       }
-      // The file may have grown since fstat().
       if (data.size() + static_cast<size_t>(n) > max_bytes) {
         ok = false;
         break;

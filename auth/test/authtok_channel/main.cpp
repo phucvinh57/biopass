@@ -1,7 +1,3 @@
-// Checks the helper -> PAM module password channel (pam/authtok_channel.h):
-// only 1..128 bytes without NUL get through, and a write end left open
-// never blocks the reader.
-
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -33,8 +29,6 @@ int finish() {
 
 }  // namespace
 
-// Writes `data` into a fresh pipe, closes the write end unless `keep_open`,
-// and reads it back. Returns the length read (0 = refused).
 size_t roundTrip(const std::string& data, bool keep_open, std::string* out) {
   int fds[2];
   if (pipe2(fds, O_CLOEXEC) != 0) {

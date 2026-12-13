@@ -10,57 +10,36 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 export const commands = {
 	loadStore: (options?: InvokeOptions) => __TAURI_INVOKE<StoreView_Serialize>("load_store", undefined, options),
 	/**
-	 * Saves the settings together with the pending faces and models: one
-	 * request, one password prompt. If the store changed since it was loaded,
-	 * nothing is written (SAVE_CONFLICT). Pending changes are kept on any
-	 * failure and cleared on success.
+	 * One request, one password prompt. Nothing is written if the store changed
+	 * since it was loaded (SAVE_CONFLICT). Pending changes survive a failure.
 	 */
 	saveStore: (request: SaveRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_store", { request }, options),
-	/**
-	 * Forgets captured faces, face removals and model list edits that were
-	 * not saved. Returns whether there was anything.
-	 */
 	discardPending: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("discard_pending", undefined, options),
 	getCurrentUsername: (options?: InvokeOptions) => __TAURI_INVOKE<string>("get_current_username", undefined, options),
 	startFacePreview: (camera: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("start_face_preview", { camera }, options),
 	stopFacePreview: (options?: InvokeOptions) => __TAURI_INVOKE<null>("stop_face_preview", undefined, options),
-	/**
-	 * Captures a face and keeps it in memory until the next Save. Returns the
-	 * name it will be saved under.
-	 */
 	captureFaceInSession: (options?: InvokeOptions) => __TAURI_INVOKE<string>("capture_face_in_session", undefined, options),
 	listFaces: (options?: InvokeOptions) => __TAURI_INVOKE<FaceEntry[]>("list_faces", undefined, options),
 	listVideoDevices: (options?: InvokeOptions) => __TAURI_INVOKE<VideoDeviceInfo[]>("list_video_devices", undefined, options),
 	deleteFace: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_face", { name }, options),
-	/**
-	 * A face image as a data: URL, from memory (unsaved) or the store. The
-	 * webview has no file access to either.
-	 */
+	/** A face image as a data: URL, because the webview has no file access. */
 	getFaceImage: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("get_face_image", { name }, options),
 	enrollFingerprint: (username: string, fingerName: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("enroll_fingerprint", { username, fingerName }, options),
 	removeFingerprint: (username: string, fingerName: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("remove_fingerprint", { username, fingerName }, options),
 	listEnrolledFingerprints: (username: string, options?: InvokeOptions) => __TAURI_INVOKE<string[]>("list_enrolled_fingerprints", { username }, options),
 	listModels: (task: string | null, options?: InvokeOptions) => __TAURI_INVOKE<Model_Serialize[]>("list_models", { task }, options),
 	/**
-	 * Downloads a model, installs it for the computer (administrator prompt)
-	 * and adds it to the user's model list. The list itself is saved with the
-	 * next Save.
+	 * Installs the model for the computer (administrator prompt) and adds it to
+	 * the unsaved list.
 	 */
 	addModelFromUrl: (name: string, task: string, architecture: string | null, url: string, options?: InvokeOptions) => __TAURI_INVOKE<Model_Serialize>("add_model_from_url", { name, task, architecture, url }, options),
-	/**
-	 * As add_model_from_url, from a .onnx file the user picked. The file is
-	 * read in place. biopass-models hashes what it receives.
-	 */
+	/** As add_model_from_url, from a file the user picked, read in place. */
 	addModelFromFile: (name: string, task: string, architecture: string | null, srcPath: string, options?: InvokeOptions) => __TAURI_INVOKE<Model_Serialize>("add_model_from_file", { name, task, architecture, srcPath }, options),
-	/**
-	 * Takes a custom model off the user's list (saved with the next Save). The
-	 * file stays in /var/lib/biopass/models: other users may name it.
-	 */
+	/** The file stays in /var/lib/biopass/models because other users may name it. */
 	deleteModel: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_model", { id }, options),
 	renameModel: (id: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<Model_Serialize>("rename_model", { id, name }, options),
 	/**
-	 * Downloads the built-in models that are not installed and installs them
-	 * with one administrator prompt. Returns the installed names. If a
+	 * Installs the missing built-in models with one administrator prompt. If a
 	 * download fails, the others are still installed and the errors returned.
 	 */
 	installDefaultModels: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("install_default_models", undefined, options),
@@ -202,17 +181,14 @@ export type DetectionConfig_Serialize = {
 	threshold: number,
 };
 
-/**  Payload of the "model-download-progress" event. */
 export type DownloadProgress = DownloadProgress_Serialize | DownloadProgress_Deserialize;
 
-/**  Payload of the "model-download-progress" event. */
 export type DownloadProgress_Deserialize = {
 	id: string,
 	downloaded: number,
 	total?: number | null,
 };
 
-/**  Payload of the "model-download-progress" event. */
 export type DownloadProgress_Serialize = {
 	id: string,
 	downloaded: number,
@@ -229,7 +205,6 @@ export type ExecutionMode = "sequential" | "parallel";
 
 export type FaceEntry = {
 	name: string,
-	/**  Captured but not saved yet. */
 	pending: boolean,
 };
 
@@ -241,8 +216,8 @@ export type FaceMethodConfig_Deserialize = {
 	retry_delay?: number,
 	camera?: string | null,
 	/**
-	 *  Tried in order at each auth. Empty means `camera` + `anti_spoofing.ir_camera`.
-	 *  See pickCameraProfile in auth/core/camera_profile.h.
+	 *  Tried in order. Empty means `camera` + `anti_spoofing.ir_camera`
+	 *  (pickCameraProfile in auth/core/camera_profile.h).
 	 */
 	camera_profiles?: CameraProfile_Deserialize[],
 	detection?: DetectionConfig_Deserialize,
@@ -256,8 +231,8 @@ export type FaceMethodConfig_Serialize = {
 	retry_delay: number,
 	camera: string | null,
 	/**
-	 *  Tried in order at each auth. Empty means `camera` + `anti_spoofing.ir_camera`.
-	 *  See pickCameraProfile in auth/core/camera_profile.h.
+	 *  Tried in order. Empty means `camera` + `anti_spoofing.ir_camera`
+	 *  (pickCameraProfile in auth/core/camera_profile.h).
 	 */
 	camera_profiles: CameraProfile_Serialize[],
 	detection: DetectionConfig_Serialize,
@@ -282,36 +257,18 @@ export type FingerprintMethodConfig_Serialize = {
 export type KeyringStatus = KeyringStatus_Serialize | KeyringStatus_Deserialize;
 
 export type KeyringStatus_Deserialize = {
-	/**
-	 *  A TPM device exists: a TPM 2.0 resource manager, or a TPM 1.2 chip for
-	 *  the tcsd fallback.
-	 */
 	tpm_available: boolean,
-	/**  A sealed password is stored for this user. */
 	saved: boolean,
-	/**  When it was saved, in ms since the Unix epoch. */
 	saved_at_ms?: number | null,
-	/**
-	 *  Whether the saved password is locked to Secure Boot settings (PCR 7).
-	 *  None when nothing is saved or the mode is unknown.
-	 */
+	/**  Locked to Secure Boot settings (PCR 7). None if unknown. */
 	pcr7?: boolean | null,
 };
 
 export type KeyringStatus_Serialize = {
-	/**
-	 *  A TPM device exists: a TPM 2.0 resource manager, or a TPM 1.2 chip for
-	 *  the tcsd fallback.
-	 */
 	tpm_available: boolean,
-	/**  A sealed password is stored for this user. */
 	saved: boolean,
-	/**  When it was saved, in ms since the Unix epoch. */
 	saved_at_ms: number | null,
-	/**
-	 *  Whether the saved password is locked to Secure Boot settings (PCR 7).
-	 *  None when nothing is saved or the mode is unknown.
-	 */
+	/**  Locked to Secure Boot settings (PCR 7). None if unknown. */
 	pcr7: boolean | null,
 };
 
@@ -331,7 +288,6 @@ export type Model = Model_Serialize | Model_Deserialize;
 
 export type ModelSource = "builtin" | "user";
 
-/**  The model's job in the face pipeline. */
 export type ModelTask = "detection" | "recognition" | "anti_spoofing";
 
 export type Model_Deserialize = {
@@ -339,10 +295,9 @@ export type Model_Deserialize = {
 	name: string,
 	task: ModelTask,
 	architecture?: string | null,
-	/**  Names the file: /var/lib/biopass/models/<sha256>.onnx. */
+	/**  Names the installed file. */
 	sha256: string,
 	source: ModelSource,
-	/**  The file is in /var/lib/biopass/models. */
 	installed: boolean,
 };
 
@@ -351,10 +306,9 @@ export type Model_Serialize = {
 	name: string,
 	task: ModelTask,
 	architecture: string | null,
-	/**  Names the file: /var/lib/biopass/models/<sha256>.onnx. */
+	/**  Names the installed file. */
 	sha256: string,
 	source: ModelSource,
-	/**  The file is in /var/lib/biopass/models. */
 	installed: boolean,
 };
 
@@ -380,57 +334,36 @@ export type SaveRequest = SaveRequest_Serialize | SaveRequest_Deserialize;
 
 export type SaveRequest_Deserialize = {
 	config: BiopassConfig_Deserialize,
-	/**  The generation load_store gave. */
 	generation: number,
 };
 
 export type SaveRequest_Serialize = {
 	config: BiopassConfig_Serialize,
-	/**  The generation load_store gave. */
 	generation: number,
 };
 
-export type StoreState = 
-/**  Nothing saved yet for this user. */
-"absent" | "ok" | 
-/**  Written for another account name: the uid was given to a new account. */
-"stale" | 
-/**  There, but the app could not read it. */
-"unreadable";
+export type StoreState = "absent" | "ok" | 
+/**  Written for another account name (the uid was reused). */
+"stale" | "unreadable";
 
-/**  What the configuration page starts from. */
 export type StoreView = StoreView_Serialize | StoreView_Deserialize;
 
-/**  What the configuration page starts from. */
 export type StoreView_Deserialize = {
 	state: StoreState,
-	/**  Pass back to save_store. */
 	generation: number,
-	/**  The saved settings, or the defaults when nothing is saved. */
 	config: BiopassConfig_Deserialize,
-	/**
-	 *  Biopass 1.x data is still in the home folder and nothing is saved
-	 *  here: the user has to run `sudo biopass-migrate`.
-	 */
+	/**  1.x data is still in the home folder. The user must run `sudo biopass-migrate`. */
 	legacy_data: boolean,
-	/**  Saved settings that are less safe than the defaults. */
 	warnings: string[],
 	pending: PendingSummary,
 };
 
-/**  What the configuration page starts from. */
 export type StoreView_Serialize = {
 	state: StoreState,
-	/**  Pass back to save_store. */
 	generation: number,
-	/**  The saved settings, or the defaults when nothing is saved. */
 	config: BiopassConfig_Serialize,
-	/**
-	 *  Biopass 1.x data is still in the home folder and nothing is saved
-	 *  here: the user has to run `sudo biopass-migrate`.
-	 */
+	/**  1.x data is still in the home folder. The user must run `sudo biopass-migrate`. */
 	legacy_data: boolean,
-	/**  Saved settings that are less safe than the defaults. */
 	warnings: string[],
 	pending: PendingSummary,
 };
@@ -452,28 +385,13 @@ export type StrategyConfig_Serialize = {
 };
 
 export type VideoDeviceInfo = {
-	/**
-	 *  What config.yaml saves: a stable /dev/v4l link (see stable_path), or
-	 *  the node when there is none.
-	 */
+	/**  Saved in config.yaml: a stable /dev/v4l link, else the node. */
 	path: string,
-	/**  The /dev/videoN node. Its number can change across boots and docking. */
 	node: string,
-	/**
-	 *  `node` and every /dev/v4l link to it, so an older saved value (e.g.
-	 *  /dev/video0) still matches this device.
-	 */
+	/**  So an older saved value (e.g. /dev/video0) still matches. */
 	aliases: string[],
 	name: string,
-	/**
-	 *  What the UI shows: the USB interface name (e.g. "Integrated IR
-	 *  Camera"), else `name`.
-	 */
 	label: string,
-	/**
-	 *  Built-in/external, maker and model, USB port and ID, joined with
-	 *  " · ". Empty for non-USB cameras.
-	 */
 	details: string,
 };
 

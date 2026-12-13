@@ -11,10 +11,8 @@
 
 namespace biopass {
 
-// One-way status channel from biopass-helper to pam.cc, which relays each
-// line through the PAM conversation (the helper's stdout/stderr must stay
-// silent, see helper.cc). Format: "<KIND> <text>\n", KIND is INFO
-// (PAM_TEXT_INFO) or ERROR (PAM_ERROR_MSG). No fd configured = no-op.
+// One-way status channel from biopass-helper to pam.cc. stdout/stderr must
+// stay silent (see helper.cc). Format: "<KIND> <text>\n" with INFO or ERROR.
 //
 // Header-only: the Tauri app links libbiopass_fingerprint.a alone, so methods
 // must not depend on biopass_core to report status.
@@ -22,7 +20,7 @@ namespace biopass {
 namespace status_detail {
 
 struct State {
-  // Methods may run in parallel; serialize so lines never interleave.
+  // Methods may run in parallel. Serialize so lines never interleave.
   std::mutex mutex;
   int fd = -1;
   std::atomic<bool> scan_announced{false};
@@ -57,7 +55,7 @@ inline void writeLine(const char* kind, const std::string& message) {
       if (errno == EINTR) {
         continue;
       }
-      // Reader is gone; stop reporting rather than affect authentication.
+      // Reader is gone. Stop reporting rather than affect authentication.
       close(s.fd);
       s.fd = -1;
       return;
@@ -69,7 +67,6 @@ inline void writeLine(const char* kind, const std::string& message) {
 
 }  // namespace status_detail
 
-// Takes ownership of `fd`. A negative or invalid fd disables reporting.
 inline void setStatusFd(int fd) {
   status_detail::State& s = status_detail::state();
   std::lock_guard<std::mutex> lock(s.mutex);

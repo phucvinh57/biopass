@@ -7,13 +7,10 @@
 
 namespace biopass {
 
-// SHA-256 (FIPS 180-4). Used to name and check model files; small enough to
-// keep in the repo instead of pulling a crypto library into the root tools.
 class Sha256 {
  public:
   Sha256();
   void update(const void* data, size_t len);
-  // 64 lowercase hex characters. Call once; the object is spent afterwards.
   std::string hex();
 
  private:

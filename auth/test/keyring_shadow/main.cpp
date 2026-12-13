@@ -1,6 +1,3 @@
-// Checks password verification against crypt(3) hashes
-// (keyring/shadow_check.h), with hashes made here for yescrypt and SHA-512.
-
 #include <crypt.h>
 #include <errno.h>
 #include <unistd.h>

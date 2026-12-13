@@ -5,16 +5,10 @@ import { referencedModelIds } from "@/lib/models";
 import type { Model } from "@/types/config";
 import type { ModelStatusType } from "./ModelStatus";
 
-/**
- * The user's models and each one's status. Loads on mount and again when
- * the default models are updated. `setModels` applies a local add, rename or
- * delete without reloading.
- */
 export function useModelStatuses() {
   const [models, setModels] = useState<Model[]>([]);
   const [loading, setLoading] = useState(true);
-  // null until the saved config is read. If that fails, every model stays
-  // "checking" and undeletable.
+  // null until the saved config is read. If that fails, models stay "checking" and undeletable.
   const [inUseIds, setInUseIds] = useState<Set<string> | null>(null);
 
   const loadInUseIds = useCallback(async () => {

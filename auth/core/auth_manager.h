@@ -12,10 +12,7 @@
 
 namespace biopass {
 
-enum class ExecutionMode {
-  Sequential,  // Try methods in order, fallback on failure
-  Parallel     // Run all methods concurrently, succeed on first success
-};
+enum class ExecutionMode { Sequential, Parallel };
 
 class AuthManager {
  public:
@@ -30,8 +27,6 @@ class AuthManager {
   void addMethod(std::unique_ptr<IAuthMethod> method);
   void setMode(ExecutionMode mode);
   void setConfig(const AuthConfig& config);
-  // After `deadline` nothing new starts and attempts in flight are cancelled.
-  // Default: none. The helper sets now + kAuthBudget.
   void setDeadline(std::chrono::steady_clock::time_point deadline);
   AuthOutcome authenticate(const std::string& username);
 

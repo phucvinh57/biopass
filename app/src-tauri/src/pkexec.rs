@@ -1,5 +1,4 @@
-//! Running Biopass's root tools (/usr/libexec/biopass/biopass-*) through
-//! pkexec. Requests go to the tool's stdin, never into a file.
+//! Runs the root tools through pkexec. Requests go to stdin, never into a file.
 
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::MetadataExt;
@@ -22,8 +21,6 @@ pub fn current_uid() -> Result<u32, String> {
         .map_err(|e| format!("Could not determine the current user: {e}"))
 }
 
-/// Runs `pkexec <tool> <args>`, lets `feed` write its stdin, then closes it.
-/// Returns the exit code, or None if the tool was killed by a signal.
 pub fn run(
     tool: &str,
     args: &[&str],

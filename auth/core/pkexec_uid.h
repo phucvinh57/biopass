@@ -7,9 +7,7 @@
 
 namespace biopass {
 
-// Parses PKEXEC_UID, which pkexec sets to the uid of the user who ran it.
-// Strict: decimal digits only (no sign, space or leading zero), no overflow,
-// never root (0) or (uid_t)-1. Anything else is nullopt.
+// Strict: decimal digits only, no overflow, never root (0) or (uid_t)-1.
 inline std::optional<uid_t> parsePkexecUid(const char* text) {
   if (text == nullptr || text[0] == '\0' || text[0] == '0') {
     return std::nullopt;

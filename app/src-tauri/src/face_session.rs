@@ -25,13 +25,10 @@ const MAX_FRAME_BYTES: usize = 32 * 1024 * 1024;
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
 const FRAME_TIMEOUT: Duration = Duration::from_secs(5);
 const CAPTURE_TIMEOUT: Duration = Duration::from_secs(15);
-// How long the helper gets to exit after QUIT before it is killed.
 const QUIT_GRACE: Duration = Duration::from_millis(500);
-// How long a kill waits for the helper to exit before reaping it in the background.
 const KILL_WAIT: Duration = Duration::from_secs(2);
 
-/// Reads bytes that a pump thread pulls from the helper's stdout, so a read
-/// can give up at a deadline instead of blocking forever on a stuck helper.
+/// Reads the helper's stdout through a pump thread so a read can time out.
 struct ChanReader {
     rx: Receiver<Vec<u8>>,
     buf: Vec<u8>,
@@ -49,7 +46,6 @@ impl ChanReader {
         }
     }
 
-    // The pump thread ends when the source hits EOF (the helper exited).
     fn spawn<R: Read + Send + 'static>(mut src: R) -> Self {
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
@@ -111,7 +107,6 @@ struct ChildIO<W = ChildStdin> {
 }
 
 impl<W: Write> ChildIO<W> {
-    // Sends one command and starts the reply deadline.
     fn send(&mut self, cmd: &[u8], timeout: Duration) -> io::Result<()> {
         self.stdin.write_all(cmd)?;
         self.stdin.flush()?;
@@ -120,12 +115,10 @@ impl<W: Write> ChildIO<W> {
     }
 }
 
-/// Owns the helper process: it is killed and reaped when the guard drops, so
-/// no early return can leak it or leave a zombie.
+/// Kills and reaps the helper on drop, so no early return leaks it.
 struct ChildGuard(Mutex<Option<Child>>);
 
-// Polls `try_wait` until the process exits or `limit` passes. An error means
-// it can't be waited on any more, which counts as gone.
+// An error from `try_wait` counts as gone.
 fn exited_within(mut try_wait: impl FnMut() -> io::Result<bool>, limit: Duration) -> bool {
     let deadline = Instant::now() + limit;
     loop {
@@ -164,7 +157,6 @@ impl ChildGuard {
         }
     }
 
-    // Lets the helper exit on its own for `grace`, then kills it.
     fn reap(&self, grace: Duration) {
         let exited = {
             let mut slot = self.child();
@@ -201,11 +193,9 @@ impl PreviewSession {
 impl Drop for PreviewSession {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        // The frame loop exits after its current request (bounded by FRAME_TIMEOUT).
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
-        // Best-effort QUIT so the helper releases the camera cleanly.
         if let Ok(mut io) = self.io.lock() {
             let _ = io.stdin.write_all(b"QUIT\n");
             let _ = io.stdin.flush();
@@ -216,7 +206,6 @@ impl Drop for PreviewSession {
 
 type Slot = Arc<Mutex<Option<PreviewSession>>>;
 
-/// The face preview session, managed by Tauri.
 #[derive(Default)]
 pub struct PreviewState(Slot);
 
@@ -224,7 +213,6 @@ fn helper_path() -> String {
     pick_helper(|p| Path::new(p).exists())
 }
 
-/// The installed helper, else a dev build of auth/, else whatever is on $PATH.
 fn pick_helper(exists: impl Fn(&str) -> bool) -> String {
     [
         "/usr/bin/biopass-helper",
@@ -258,9 +246,8 @@ fn read_line_trim<R: BufRead>(reader: &mut R) -> io::Result<String> {
     Ok(line)
 }
 
-// Reads lines until one is a reply the caller expects. Anything else on the
-// helper's stdout (e.g. a stray log line) is skipped, or it would be taken
-// as the reply and leave the real one queued for the next command.
+// Skips stray lines on the helper's stdout, or one would be taken as the reply
+// and leave the real one queued for the next command.
 fn read_reply<R: BufRead>(reader: &mut R, is_reply: impl Fn(&str) -> bool) -> io::Result<String> {
     loop {
         let line = read_line_trim(reader)?;
@@ -274,24 +261,20 @@ fn is_ready_reply(line: &str) -> bool {
     line == "READY" || line.starts_with("ERR")
 }
 
-// Frame length from an `OK <byte_count> ...` header.
 fn frame_len(line: &str) -> Option<usize> {
     line.strip_prefix("OK ")?.split(' ').next()?.parse().ok()
 }
 
-/// Face boxes the helper found in a preview frame, in frame pixels, largest
-/// first (the face a capture would take).
+/// In frame pixels, largest first (the face a capture would take).
 #[derive(Debug, Default, Clone, PartialEq, Serialize)]
 struct FrameFaces {
     width: u32,
     height: u32,
-    /// `[x1, y1, x2, y2]` per face.
     faces: Vec<[u32; 4]>,
 }
 
-/// Parses `OK <n> <w> <h> <count> [<x1> <y1> <x2> <y2>]*count`. A header
-/// without boxes or with malformed ones yields no boxes: they only decorate
-/// the preview, so they never fail a frame.
+/// Parses `OK <n> <w> <h> <count> [<x1> <y1> <x2> <y2>]*count`. Malformed boxes
+/// are dropped, never failing the frame.
 fn frame_faces(line: &str) -> FrameFaces {
     fn parse(line: &str) -> Option<FrameFaces> {
         let mut tokens = line.strip_prefix("OK ")?.split(' ').skip(1);
@@ -305,7 +288,6 @@ fn frame_faces(line: &str) -> FrameFaces {
             }
             faces.push(b);
         }
-        // Any token left over, numeric or not, means a malformed header.
         tokens.next().is_none().then_some(FrameFaces {
             width,
             height,
@@ -315,10 +297,8 @@ fn frame_faces(line: &str) -> FrameFaces {
     parse(line).unwrap_or_default()
 }
 
-/// One preview frame as the `face-preview-frame` event sends it.
 #[derive(Clone, Serialize)]
 struct PreviewFrame {
-    /// Base64 JPEG.
     jpeg: String,
     #[serde(flatten)]
     faces: FrameFaces,
@@ -332,14 +312,13 @@ fn is_capture_reply(line: &str) -> bool {
     frame_len(line).is_some() || line == "NO_FACE" || line.starts_with("ERR")
 }
 
-/// Waits for the helper's `READY`. `Ok(Err(msg))` is a failure the helper reported.
+/// `Ok(Err(msg))` is a failure the helper reported.
 fn wait_ready<W: Write>(io: &mut ChildIO<W>, timeout: Duration) -> io::Result<Result<(), String>> {
     io.stdout.get_mut().set_timeout(timeout);
     let line = read_reply(&mut io.stdout, is_ready_reply)?;
     Ok(if line == "READY" { Ok(()) } else { Err(line) })
 }
 
-// Reads the `<n bytes>` after an `OK <n>` header.
 fn read_payload<R: Read>(reader: &mut R, len: usize, max: usize) -> io::Result<Vec<u8>> {
     if len > max {
         return Err(io::Error::new(
@@ -369,14 +348,12 @@ fn request_frame<W: Write>(
 
 #[derive(Debug, PartialEq)]
 enum CaptureReply {
-    /// The cropped face as a JPEG.
     Face(Vec<u8>),
     NoFace,
     Failed(String),
 }
 
-/// `CAPTURE` -> `OK <n>\n<n bytes>` | `NO_FACE` | `ERR <msg>`. The helper
-/// writes no file: the face comes back over the pipe.
+/// `CAPTURE` -> `OK <n>\n<n bytes>` | `NO_FACE` | `ERR <msg>`. No file is written.
 fn request_capture<W: Write>(io: &mut ChildIO<W>, timeout: Duration) -> io::Result<CaptureReply> {
     io.send(b"CAPTURE\n", timeout)?;
     let line = read_reply(&mut io.stdout, is_capture_reply)?;
@@ -426,7 +403,6 @@ fn lock_slot(slot: &Slot) -> Result<MutexGuard<'_, Option<PreviewSession>>, Stri
     slot.lock().map_err(|e| e.to_string())
 }
 
-/// The installed detection model the saved settings name, by hash.
 fn detection_model_sha256(pending: &PendingState) -> Result<String, String> {
     let snap = store::snapshot()?;
     let model_id = snap.config()?.methods.face.detection.model_id;
@@ -450,7 +426,6 @@ fn start(
     if guard.as_ref().is_some_and(PreviewSession::is_alive) {
         return Ok(());
     }
-    // A session whose helper died is dropped here and restarted below.
     *guard = None;
 
     let mut cmd = Command::new(helper_path());
@@ -496,7 +471,6 @@ fn start(
     Ok(())
 }
 
-/// Asks the helper for a face. Ok(None) when it saw none.
 fn capture(slot: &Slot) -> Result<Option<Vec<u8>>, String> {
     let guard = lock_slot(slot)?;
     let sess = guard.as_ref().ok_or("No active preview session")?;
@@ -516,7 +490,6 @@ fn capture(slot: &Slot) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
-// Helper I/O blocks, so it runs off the main thread.
 const TASK: &str = "Preview";
 
 #[tauri::command]
@@ -535,7 +508,6 @@ pub async fn start_face_preview(
 pub async fn stop_face_preview(state: State<'_, PreviewState>) -> Result<(), String> {
     let slot = state.0.clone();
     run_blocking(TASK, move || {
-        // Dropping the session stops the frame loop and reaps the helper.
         let sess = lock_slot(&slot)?.take();
         drop(sess);
         Ok(())
@@ -543,8 +515,6 @@ pub async fn stop_face_preview(state: State<'_, PreviewState>) -> Result<(), Str
     .await
 }
 
-/// Captures a face and keeps it in memory until the next Save. Returns the
-/// name it will be saved under.
 #[tauri::command]
 pub async fn capture_face_in_session(
     state: State<'_, PreviewState>,
@@ -720,7 +690,6 @@ mod tests {
             request_capture(&mut io, T).unwrap(),
             CaptureReply::Failed("ERR jpeg encode failed".into())
         );
-        // A bare OK is not a capture reply.
         let mut io = io_with(b"OK\n");
         assert!(request_capture(&mut io, T).is_err());
     }
@@ -745,7 +714,6 @@ mod tests {
         );
     }
 
-    // A source that never produces data, like a hung helper.
     struct Stuck;
     impl Read for Stuck {
         fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
@@ -789,7 +757,6 @@ mod tests {
         let start = Instant::now();
         drop(guard);
         assert!(start.elapsed() < Duration::from_secs(5));
-        // Reaped, not a zombie: the /proc entry is gone.
         assert!(!std::path::Path::new(&proc_dir).exists());
     }
 }

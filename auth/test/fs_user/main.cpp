@@ -1,7 +1,5 @@
-// Checks that root-run code can't be tricked into writing through symlinks a
-// user planted in their own data dir (core/fs_user.h). Needs root: run it
-// with sudo or inside `unshare --map-root-user --map-auto`. Exits 77 (ctest
-// SKIP) when not root.
+// Needs root: run with sudo or inside `unshare --map-root-user --map-auto`. Exits 77 (ctest SKIP)
+// when not root.
 
 #include <errno.h>
 #include <fcntl.h>
@@ -48,7 +46,6 @@ bool ownedBy(const std::string& path, uid_t uid) {
   return lstat(path.c_str(), &st) == 0 && st.st_uid == uid;
 }
 
-// Creates <data>/{faces,debugs,logs} (0700), tolerating existing entries.
 int makeDataDirs(const std::string& data) {
   for (const std::string& dir : {data, data + "/faces", data + "/debugs", data + "/logs"}) {
     if (mkdir(dir.c_str(), 0700) != 0 && errno != EEXIST) {
@@ -80,7 +77,6 @@ int main() {
   }
   chmod(victim.c_str(), 0644);
 
-  // The user's home, owned by the user.
   const std::string home = makeTempDir("home");
   expect(chown(home.c_str(), kUser, kGroup) == 0, "chown temp home to user");
   const std::string data = home + "/data";
@@ -93,7 +89,6 @@ int main() {
   expect(ownedBy(data, kUser) && ownedBy(data + "/logs", kUser), "data dirs are owned by the user");
   expect(modeOf(data + "/faces") == 0700, "faces dir is private (0700)");
 
-  // The user plants a symlink where root will write its log.
   const std::string log = data + "/logs/today.log";
   expect(symlink(victim.c_str(), log.c_str()) == 0, "plant symlink to victim");
   {
@@ -108,7 +103,6 @@ int main() {
   expect(readFile(victim) == "secret", "victim content unchanged");
   expect(ownedBy(victim, 0), "victim still owned by root");
 
-  // A whole directory swapped for a symlink to a root-owned dir.
   const std::string debugs = data + "/debugs";
   rmdir(debugs.c_str());
   expect(symlink(victim_dir.c_str(), debugs.c_str()) == 0, "plant symlinked debugs dir");
@@ -123,7 +117,6 @@ int main() {
   }
   expect(ownedBy(victim_dir, 0), "victim dir still owned by root");
 
-  // Root access comes back once the guard is gone.
   {
     FILE* f = std::fopen(victim.c_str(), "a");
     expect(f != nullptr, "root can write again after the guard");

@@ -1,6 +1,4 @@
-// Typings for the part of Bun's built-in test runner (`bun test`) the
-// *.test.ts files use, so tsc checks them without adding @types/bun.
-// Add a matcher here when a test needs one.
+// Typings for the part of `bun:test` the tests use, so tsc works without @types/bun.
 declare module "bun:test" {
   interface Matchers {
     not: Matchers;

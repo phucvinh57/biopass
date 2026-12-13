@@ -43,11 +43,9 @@ struct SealedBlob {
   std::vector<uint8_t> payload;
 };
 
-// Empty on failure: no payload, an unknown backend, or a payload the backend
-// would not have written for that PCR binding.
+// Empty when the payload is invalid for that backend and PCR binding.
 std::vector<uint8_t> serializeSealed(const SealedBlob& blob);
 
-// nullopt for anything that isn't a well-formed version 1 file.
 std::optional<SealedBlob> parseSealed(const uint8_t* data, size_t size);
 
 }  // namespace biopass

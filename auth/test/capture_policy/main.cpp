@@ -1,7 +1,3 @@
-// Which pixel format and frame size a camera session asks for, how IR
-// samples are ranked, and what counts as a monochrome (IR) frame
-// (face/common/capture_policy.h). Exits non-zero on any failure.
-
 #include <libcamera/formats.h>
 
 #include <algorithm>
@@ -121,7 +117,6 @@ void testMeanLuma() {
   expect(meanLuma(bad) == 0.0, "short buffer: 0");
 }
 
-// 8x8 frame of one colour.
 ImageRGB filled(uint8_t r, uint8_t g, uint8_t b) {
   ImageRGB image(8, 8);
   for (size_t i = 0; i < image.data.size(); i += 3) {

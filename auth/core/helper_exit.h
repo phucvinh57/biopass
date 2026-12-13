@@ -6,9 +6,8 @@
 
 namespace biopass {
 
-// What AuthManager decided. Ignore = no method could even try (none
-// configured, no camera, no fprintd), so PAM should fall through rather
-// than count a failed attempt.
+// Ignore = no method could even try, so PAM falls through instead of counting
+// a failed attempt.
 enum class AuthOutcome { Success, Failure, Ignore };
 
 enum class HelperExit : int { Ok = 0, AuthErr = 1, Ignore = 2 };

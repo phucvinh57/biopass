@@ -8,7 +8,6 @@
 
 namespace {
 
-// 4-lobe Lanczos kernel.
 double lanczos4(double x) {
   constexpr double kA = 4.0;
   if (x == 0.0)
@@ -19,7 +18,6 @@ double lanczos4(double x) {
   return kA * std::sin(px) * std::sin(px / kA) / (px * px);
 }
 
-// Lanczos4 sample weights/indices for one output coordinate.
 void lanczos4Weights(double src_pos, int src_size, int* idx, double* w) {
   int center = (int)std::floor(src_pos);
   for (int k = -3; k <= 4; k++) {
@@ -227,12 +225,10 @@ ImageRGB imageSquareCropReflect101(const ImageRGB& src, int x1, int y1, int x2, 
 
   const double max_dim = std::max(w, h);
   const double side = max_dim * (double)scale;
-  // The output is side x side. Past the image size limit it can't be built.
   if (!(side < ImageRGB::kMaxDim + 1.0))
     return {};
   const double fx = x1 + w / 2.0 - side / 2;
   const double fy = y1 + h / 2.0 - side / 2;
-  // A box that far out has no pixels in the frame.
   if (fx <= -side || fy <= -side || fx >= src.width || fy >= src.height)
     return {};
   int x = (int)fx;

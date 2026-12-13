@@ -1,13 +1,4 @@
-# Builds auth/ (C++ PAM module + face/fingerprint libs) and app/ (Tauri).
-# Prerequisites:
-#   auth: cmake, ninja/make, libpam0g-dev, libcli11-dev, libturbojpeg0-dev,
-#         libtss2-dev, libcrypt-dev (swtpm optional, for the TPM test;
-#         libtspi-dev with -DBIOPASS_TPM12=ON for the TPM 1.2 fallback).
-#         libcamera is built from source (auth/BundleLibcamera.cmake) and needs
-#         meson, ninja-build, python3-jinja2, python3-yaml, python3-ply,
-#         libudev-dev, libdrm-dev, libegl-dev, libgles-dev.
-#   app:  bun, rustup/cargo, tauri-cli v2, webkit2gtk, libssl-dev.
-# Full package lists: CONTRIBUTING.md, "Install Dependencies".
+# Dependencies: CONTRIBUTING.md, "Install Dependencies".
 
 .PHONY: all build build-auth build-app test-auth \
         package package-app \
@@ -36,7 +27,6 @@ build-auth:
 	@echo "==> [auth] Building…"
 	cmake --build $(AUTH_BUILD) --config $(BUILD_TYPE) --parallel
 
-# Builds auth with BUILD_TESTS=ON and runs the unit tests registered with ctest.
 test-auth:
 	$(MAKE) build-auth CMAKE_ARGS="$(CMAKE_ARGS) -DBUILD_TESTS=ON"
 	ctest --test-dir $(AUTH_BUILD) --output-on-failure
@@ -45,7 +35,6 @@ clean-auth:
 	@echo "==> [auth] Cleaning build directory…"
 	rm -rf $(AUTH_BUILD)
 
-# Tauri bundles the auth .so files, so build them first.
 # Cargo.toml carries the app version (CARGO_PKG_VERSION, bundle names), so
 # VERSION is stamped in for the build and Cargo.toml/Cargo.lock are put back
 # after, even on failure, so a build never leaves tracked files modified.

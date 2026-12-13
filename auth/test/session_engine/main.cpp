@@ -1,9 +1,3 @@
-// The anti-spoofing model is loaded once per FaceAuth session and reused by
-// every attempt (face/common/session_engine.h), and a model that can't be
-// loaded still fails the check closed (face/antispoofing/antispoof_check.h).
-// Uses a fake engine and an empty model registry, so no model is needed.
-// Exits non-zero on any failure.
-
 #include <cstdio>
 #include <memory>
 #include <stdexcept>
@@ -72,8 +66,6 @@ void checkFailedLoadRetries() {
   expect(ok != nullptr && ok->id == 7, "a later successful load is kept");
 }
 
-// AI anti-spoofing on, IR off, and the model id is not a known one: the
-// check fails on every attempt and keeps no engine.
 void checkMissingModelFailsClosed() {
   biopass::FaceMethodConfig face_config;
   face_config.anti_spoofing.enable = true;

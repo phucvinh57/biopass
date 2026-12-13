@@ -1,7 +1,3 @@
-// Checks pickCameraProfile (core/camera_profile.h) against a fake list of
-// connected cameras, and isCharDevice against real paths. Exits non-zero on
-// any failure.
-
 #include <algorithm>
 #include <cstdio>
 #include <optional>
@@ -25,7 +21,6 @@ void expect(bool cond, const std::string& what) {
   }
 }
 
-// An "exists" predicate for the given connected paths.
 biopass::CameraExists connected(std::vector<std::string> paths) {
   return [paths](const std::string& path) {
     return std::find(paths.begin(), paths.end(), path) != paths.end();
@@ -47,7 +42,6 @@ CameraProfile profile(std::optional<std::string> camera, std::optional<std::stri
   return {std::move(camera), std::move(ir_camera), allow_without_ir};
 }
 
-// Dock camera (no IR of its own) first, then the lid camera with its IR.
 FaceMethodConfig dockThenLid() {
   FaceMethodConfig face;
   face.camera = "/dev/video9";  // legacy colour camera, unused once profiles are set
@@ -114,7 +108,6 @@ int main() {
   }
 
   {
-    // What "Add profile" appends: no camera, no IR.
     FaceMethodConfig f;
     f.anti_spoofing.ir_camera = kLegacyIr;
     f.camera_profiles = {profile(kDock, kLidIr), profile(std::nullopt, std::nullopt)};

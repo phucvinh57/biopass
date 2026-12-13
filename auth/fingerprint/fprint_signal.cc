@@ -10,7 +10,6 @@ std::optional<AuthResult> mapVerifyStatus(const std::string& status, bool done) 
     return AuthResult::Unavailable;
   }
   if (!done) {
-    // Non-final no-match, retry scan, swipe too short, etc.
     return std::nullopt;
   }
   if (status == "verify-no-match") {
@@ -27,11 +26,9 @@ std::optional<bool> mapEnrollStatus(std::string_view status, bool done) {
     return false;
   }
   if (!done) {
-    // Stage passed, retry scan, swipe too short, etc.
     return std::nullopt;
   }
-  // Only enroll-completed means the finger was stored; any other final
-  // status (failed, data-full, duplicate, ...) is a failure.
+  // Only enroll-completed means the finger was stored.
   return false;
 }
 

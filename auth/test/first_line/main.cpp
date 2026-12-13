@@ -1,6 +1,3 @@
-// biopass::firstLine (face/common/onnx_session.h): the part of a model-load
-// error FaceAuth logs. Exits non-zero on any failure.
-
 #include <cstdio>
 #include <string>
 

@@ -16,7 +16,6 @@ message(STATUS "Project version: ${PROJECT_VERSION}")
 set(CMAKE_CXX_STANDARD          20)
 set(CMAKE_CXX_STANDARD_REQUIRED YES)
 
-# Avoid RPATH warnings about shadowed libraries in non-system directories
 set(CMAKE_INSTALL_RPATH_USE_LINK_PATH TRUE)
 set(CMAKE_BUILD_WITH_INSTALL_RPATH FALSE)
 set(CMAKE_SKIP_BUILD_RPATH FALSE)

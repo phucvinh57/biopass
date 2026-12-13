@@ -22,41 +22,32 @@ enum class TpmStatus {
   Error,
 };
 
-// One TPM implementation: the strategy. TpmSeal owns exactly one of these,
-// picked in order of preference, and everything else names only TpmSeal.
 class TpmSealStrategy {
  public:
   virtual ~TpmSealStrategy() = default;
 
   virtual TpmBackend backend() const = 0;
 
-  // Seals `secret` (1..kMaxSecretLen bytes), bound to the current PCR 7 when
-  // `pcr_bound`, and checks that it unseals again. The payload encoding is the
-  // backend's own. An empty payload means failure.
+  // Seals `secret` (1..kMaxSecretLen bytes), bound to the current PCR 7 when `pcr_bound`,
+  // and checks that it unseals again. An empty payload means failure.
   virtual TpmStatus seal(const SecretBuffer& secret, bool pcr_bound,
                          std::vector<uint8_t>& payload) = 0;
 
-  // Unseals a payload this backend made for a blob bound as `pcr_bound`.
   virtual TpmStatus unseal(const std::vector<uint8_t>& payload, bool pcr_bound,
                            SecretBuffer& out) = 0;
 
-  // The step and result code of the last failure, for the tool's message on
-  // stderr. Empty when the backend has nothing to add. Not user-facing: the
-  // app shows its own text for each exit code.
+  // Last failure's step and result code for stderr. Not user-facing: the app shows its own
+  // text per exit code.
   virtual std::string lastErrorDetail() const { return std::string(); }
 };
 
-// Seals and unseals the saved login password with the best TPM this computer
-// has: TPM 2.0 (/dev/tpmrm0) first, then TPM 1.2 (through tcsd, when built
-// with trousers). A blob seals and unseals on the same backend, so a password
-// saved on one kind of TPM is refused, not misread, on the other.
+// Uses the best TPM available: TPM 2.0 first, then TPM 1.2. A blob only unseals on the
+// backend that sealed it, so a password saved on one kind is refused, not misread, on the other.
 class TpmSeal {
  public:
-  // Null when this computer has no TPM either backend can drive.
   static std::unique_ptr<TpmSeal> openDevice();
 
-  // TPM 2.0 on `init`/`conf` (Tss2_Tcti_Swtpm_Init in tests,
-  // Tss2_Tcti_Device_Init in production). Null when it can't be opened.
+  // TPM 2.0 on `init`/`conf` (Tss2_Tcti_Swtpm_Init in tests, Tss2_Tcti_Device_Init in production).
   static std::unique_ptr<TpmSeal> openTpm2Tcti(TSS2_TCTI_INIT_FUNC init, const char* conf);
 
   ~TpmSeal();
@@ -69,7 +60,6 @@ class TpmSeal {
 
   TpmStatus unseal(const SealedBlob& blob, SecretBuffer& out);
 
-  // See TpmSealStrategy::lastErrorDetail().
   std::string lastErrorDetail() const;
 
  private:
@@ -78,8 +68,7 @@ class TpmSeal {
   std::unique_ptr<TpmSealStrategy> strategy_;
 };
 
-// True when `payload` is exactly what `backend` writes for a blob bound as
-// `pcr7`. The stored file is checked with this before anything trusts it.
+// The stored file is checked with this before anything trusts it.
 bool tpmPayloadValid(TpmBackend backend, bool pcr7, const std::vector<uint8_t>& payload);
 
 }  // namespace biopass

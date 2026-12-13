@@ -7,7 +7,6 @@ namespace biopass {
 
 namespace {
 
-// Deeper than any real model nests subgraphs; bounds the recursion.
 constexpr int kMaxDepth = 32;
 
 enum class Msg { Model, Graph, Node, Attribute, Tensor, SparseTensor, Function, TrainingInfo };
@@ -40,8 +39,7 @@ struct Reader {
   }
 };
 
-// Message type of length-delimited field `field` inside `msg`, if it is one
-// that can hold a tensor. Field numbers are from onnx.proto.
+// Field numbers are from onnx.proto.
 bool childOf(Msg msg, uint64_t field, Msg& child) {
   switch (msg) {
     case Msg::Model:
@@ -56,7 +54,6 @@ bool childOf(Msg msg, uint64_t field, Msg& child) {
       }
       return true;
     case Msg::TrainingInfo:
-      // initialization and algorithm graphs.
       if (field == 1 || field == 2) {
         child = Msg::Graph;
         return true;
@@ -97,7 +94,6 @@ bool childOf(Msg msg, uint64_t field, Msg& child) {
       }
       return true;
     case Msg::SparseTensor:
-      // values and indices.
       if (field == 1 || field == 2) {
         child = Msg::Tensor;
         return true;
@@ -168,7 +164,7 @@ OnnxScan scan(Reader r, Msg msg, int depth, bool* saw_ir_version) {
         break;
       }
       default:
-        // Groups (3, 4) are not used by ONNX; 6 and 7 are not wire types.
+        // Groups (3, 4) are not used by ONNX. 6 and 7 are not wire types.
         return OnnxScan::Malformed;
     }
   }

@@ -1,8 +1,3 @@
-// Checks readLegacyData() (store/legacy_import.h): what `biopass-store
-// import` takes from a Biopass 1.x home directory. Only a config the helper
-// would accept and faces that decode are kept. A custom model turns face
-// login off instead of being replaced by another model.
-
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -94,7 +89,6 @@ int main(int argc, char** argv) {
   expect(!biopass::faceImagesDecode({{"x.jpg", "junk"}}, bad) && bad == "x.jpg",
          "faceImagesDecode names the bad image");
 
-  // Weaker than the defaults: imported as is, with a warning.
   writeFile(config_dir + "/config.yaml",
             replaceAll(defaults, "model_id: edgeface-s-gamma-05\n      threshold: 0.5",
                        "model_id: edgeface-s-gamma-05\n      threshold: 0.1"));
@@ -106,7 +100,6 @@ int main(int argc, char** argv) {
     expect(low && low->methods.face.recognition.threshold < 0.2f, "and kept as the user set it");
   }
 
-  // A custom model: face login off, built-in id back in place.
   writeFile(config_dir + "/config.yaml", replaceAll(defaults, "edgeface-s-gamma-05", "my-model"));
   expect(biopass::readLegacyData(home, uid, gid, data) == LegacyRead::Ok, "custom model config");
   {
@@ -125,7 +118,6 @@ int main(int argc, char** argv) {
   expect(biopass::readLegacyData(home, uid, gid, data) == LegacyRead::BadConfig,
          "config that is not YAML");
 
-  // A symlinked config is not followed.
   unlink((config_dir + "/config.yaml").c_str());
   writeFile(home + "/real.yaml", defaults);
   expect(symlink((home + "/real.yaml").c_str(), (config_dir + "/config.yaml").c_str()) == 0,

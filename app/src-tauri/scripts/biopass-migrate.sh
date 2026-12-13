@@ -1,19 +1,14 @@
 #!/bin/sh
-# Moves one account's Biopass 1.x data out of its home folder into the
-# root-owned store (/var/lib/biopass, docs/Data.md). Installed as
-# /usr/bin/biopass-migrate and run by hand, once per account:
+# Moves one account's Biopass 1.x data into the root-owned store
+# (docs/Data.md). Run by hand, once per account:
 #
 #   sudo biopass-migrate [--user NAME] [--keep]
 #
-# The package scripts never call it: installing or upgrading Biopass touches
-# no user data, and face login stays off for an account until this is run
-# (or the account is set up again in the app).
-#
-# Nothing here reads the home folder as root. The two tools do that, with
-# the account's own permissions (auth/models/model_tool.cc,
-# auth/store/legacy_import.cc). This script only runs them and reports.
-# Each step is reported. A failed step does not undo an earlier one, and the
-# script can be run again.
+# The package scripts never call it, so installing touches no user data.
+# Nothing here reads the home folder as root: the two tools do that with the
+# account's own permissions (auth/models/model_tool.cc,
+# auth/store/legacy_import.cc). A failed step does not undo an earlier one,
+# and the script can be run again.
 
 set -u
 
@@ -22,7 +17,6 @@ STORE_TOOL=/usr/libexec/biopass/biopass-store
 MODELS_TOOL=/usr/libexec/biopass/biopass-models
 STORE_ROOT=/var/lib/biopass
 
-# biopass-store's exit codes (auth/store/store_exit.h).
 STORE_ALREADY_IMPORTED=7
 STORE_NOTHING_TO_IMPORT=8
 
@@ -108,9 +102,8 @@ if [ "$keep" = yes ]; then
 fi
 
 echo "==> Removing the old files"
-# As the account, so nothing outside what it owns can be removed whatever
-# these paths turn out to be. rm does not follow symlinks. The data
-# directory itself stays: the app's webview keeps its own files there.
+# Run as the account, so nothing outside what it owns can be removed. rm does
+# not follow symlinks. The data directory stays: the webview keeps files there.
 if ! command -v runuser >/dev/null 2>&1; then
     echo "runuser was not found. Remove these yourself:" >&2
     echo "  $config_dir/config.yaml $config_dir/biopass.db" >&2
@@ -147,7 +140,6 @@ for left in "$data_dir/faces" "$data_dir/models"; do
         echo "Not migrated, so kept: $left"
     fi
 done
-# Only if it is empty now.
 runuser -u "$user" -- rmdir -- "$config_dir" 2>/dev/null || true
 
 echo "Done. Open Biopass to check your settings."

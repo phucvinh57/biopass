@@ -10,9 +10,8 @@
 namespace biopass {
 
 // One-shot channel carrying the saved password from biopass-helper to pam.cc
-// after a match (see docs/Keyring.md). The helper writes the raw bytes and
-// closes the fd. pam.cc reads them once the helper has exited.
-// Dependency-free because pam.cc is loaded into gdm, sudo and others.
+// (docs/Keyring.md). Dependency-free because pam.cc is loaded into gdm, sudo
+// and others.
 
 // Same limit as the sealed secret (keyring/secret_buffer.h).
 inline constexpr size_t kMaxAuthtokLen = 128;
@@ -22,7 +21,6 @@ inline bool isValidAuthtok(const char* data, size_t len) {
   return len > 0 && len <= kMaxAuthtokLen && memchr(data, 0, len) == nullptr;
 }
 
-// Writes all of `data`. False on error.
 inline bool writeAuthtok(int fd, const char* data, size_t len) {
   while (len > 0) {
     const ssize_t n = write(fd, data, len);
@@ -38,11 +36,9 @@ inline bool writeAuthtok(int fd, const char* data, size_t len) {
   return true;
 }
 
-// Reads what the helper left in the pipe into `buf` (at least
-// kMaxAuthtokLen + 2 bytes) and NUL-terminates it. Call only after the helper
-// has exited. The fd is made non-blocking so a write end still held open
-// elsewhere can't hang the read. Returns the length, or 0 when nothing valid
-// (empty, too long, NUL inside, read error). On 0 the buffer is wiped.
+// `buf` needs kMaxAuthtokLen + 2 bytes. Call only after the helper has exited.
+// The fd is made non-blocking so a write end held open elsewhere can't hang
+// the read. Returns 0 and wipes `buf` when nothing valid.
 inline size_t readAuthtok(int fd, char* buf, size_t buf_size) {
   if (buf_size < kMaxAuthtokLen + 2) {
     return 0;
@@ -64,9 +60,9 @@ inline size_t readAuthtok(int fd, char* buf, size_t buf_size) {
       continue;
     }
     if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
-      got = 0;  // read error: drop whatever arrived
+      got = 0;
     }
-    break;  // EOF, or nothing more to come
+    break;
   }
   if (!isValidAuthtok(buf, got)) {
     explicit_bzero(buf, buf_size);

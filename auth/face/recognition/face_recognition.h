@@ -9,8 +9,7 @@
 
 namespace biopass {
 
-// Cosine similarity of two embeddings, in [-1, 1]: higher = more alike.
-// Throws std::runtime_error if either has zero magnitude.
+// Cosine similarity in [-1, 1]. Throws std::runtime_error if either has zero magnitude.
 float cosineSimilarity(const std::vector<float>& feat1, const std::vector<float>& feat2);
 
 // Same face iff the similarity is strictly above the threshold (NaN never is).

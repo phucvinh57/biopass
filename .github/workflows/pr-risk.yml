@@ -1,15 +1,11 @@
 name: PR risk
 
-# Labels each PR risk: low|medium|high from its changed paths and enables
-# auto-merge (squash) for low-risk PRs from collaborators. Medium/high PRs wait
-# for manual review.
+# Labels each PR low|medium|high from its changed paths and enables auto-merge
+# for low-risk PRs from collaborators.
 #
-# pr-risk-trigger.yml runs on pull_request without permissions; this workflow
-# runs after it through workflow_run, from the default branch, so a PR can't
-# change its own classification. GitHub blocks pull_request_target in public
-# repositories by default. Never check out or run PR code here: the token can
-# write. The PR is found from the run's head commit through the API; nothing
-# from the trigger run is trusted.
+# Runs through workflow_run from the default branch, so a PR can't change its
+# own classification. Never check out or run PR code here: the token can write.
+# Nothing from the trigger run is trusted.
 on:
   workflow_run:
     workflows: ["PR risk trigger"]
@@ -43,7 +39,6 @@ jobs:
         run: |
           set -euo pipefail
 
-          # The open PR whose head is still this commit. A newer push gets its own run.
           PR="$(gh api -X GET "repos/$GH_REPO/pulls" -f state=open -f head="$HEAD_OWNER:$HEAD_BRANCH" \
             --jq '.[] | "\(.head.sha) \(.number)"' | awk -v sha="$HEAD_SHA" '$1 == sha && !n++ { print $2 }')"
           if [ -z "$PR" ]; then

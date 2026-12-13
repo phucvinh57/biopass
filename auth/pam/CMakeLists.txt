@@ -3,12 +3,10 @@ add_library(${PAM} SHARED
     pam.cc
 )
 
-# The PAM module only forks biopass-helper; all heavy logic lives there.
 target_link_libraries(${PAM}
     pam
 )
 
-# Header-only: the helper exit-code contract (core/helper_exit.h).
 target_include_directories(${PAM} PRIVATE
     ${CMAKE_SOURCE_DIR}/core
 )
@@ -46,8 +44,6 @@ target_link_libraries(biopass-helper
     -Wl,-rpath,/usr/lib/biopass
 )
 
-# Shipped as /usr/bin/biopass-helper with its libraries in /usr/lib/biopass
-# (tauri.conf.json). BUILD_RPATH entries come first in the RUNPATH.
 set_target_properties(biopass-helper PROPERTIES
     BUILD_RPATH "$ORIGIN/../lib/biopass"
 )

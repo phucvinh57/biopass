@@ -13,7 +13,6 @@ inline uint8_t clamp_u8(int value) {
   return static_cast<uint8_t>(std::min(255, std::max(0, value)));
 }
 
-// BT.601 limited-range YUV -> RGB.
 inline void yuvToRgbPixel(int y, int u, int v, uint8_t* dst) {
   const int c = y - 16;
   const int d = u - 128;
@@ -196,8 +195,6 @@ bool mjpegToRgb(const uint8_t* src, size_t bytes_used, ImageRGB& out) {
     return false;
   }
 
-  // The stream's own header sizes the decode. ImageRGB caps it (an empty out
-  // means the header is over the limit).
   out = ImageRGB(width, height);
   if (out.empty()) {
     tjDestroy(handle);

@@ -6,24 +6,20 @@
 #include <cstring>
 #include <vector>
 
-// Row-major 8-bit RGB image (minimal cv::Mat replacement).
 struct ImageRGB {
   int width = 0;
   int height = 0;
   std::vector<uint8_t> data;  // size = width * height * 3
 
-  // Larger than any camera frame or enrolled photo. Keeps every
-  // width * height * 3 index below INT_MAX and stops absurd allocations.
+  // Keeps width * height * 3 below INT_MAX.
   static constexpr int kMaxDim = 16384;
 
-  // 0 for a size that is non-positive or above kMaxDim on either side.
   static size_t byteSize(int w, int h) {
     if (w <= 0 || h <= 0 || w > kMaxDim || h > kMaxDim)
       return 0;
     return static_cast<size_t>(w) * static_cast<size_t>(h) * 3;
   }
 
-  // A size byteSize() rejects gives an empty 0x0 image.
   ImageRGB() = default;
   ImageRGB(int w, int h) {
     const size_t bytes = byteSize(w, h);

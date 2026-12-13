@@ -1,9 +1,3 @@
-// Checks validateConfig (core/auth_config.h): out-of-range thresholds turn
-// the face method off instead of loosening it, and order and
-// ignore_services come out normalised. parseConfig: execution_mode and
-// order names are read the way the helper always has. Exits non-zero on any
-// failure.
-
 #include <cstdio>
 #include <limits>
 #include <optional>
@@ -30,8 +24,6 @@ void expect(bool cond, const std::string& what) {
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 constexpr float kInf = std::numeric_limits<float>::infinity();
 
-// The range edges and in-range values keep face on. Anything else turns it
-// off.
 const std::vector<std::pair<float, bool>> kThresholdCases = {
     {0.0f, true},   {1.0f, true},  {0.5f, true},  {-0.01f, false}, {1.01f, false},
     {-2.0f, false}, {kNaN, false}, {kInf, false}, {-kInf, false},
@@ -49,8 +41,6 @@ void checkThreshold(const char* name, Setter set) {
   }
 }
 
-// The parsed strategy as config.yaml spells it, so the cases below read
-// like the YAML they come from.
 std::string modeName(const BiopassConfig& c) {
   return c.strategy.execution_mode == biopass::ExecutionMode::Sequential ? "sequential"
                                                                          : "parallel";
@@ -64,7 +54,6 @@ std::vector<std::string> orderNames(const BiopassConfig& c) {
   return names;
 }
 
-// A config expected to parse. A failure shows up as a FAIL line.
 BiopassConfig parseOrDie(const std::string& text) {
   const std::optional<BiopassConfig> c = biopass::parseConfig(text);
   expect(c.has_value(), "parse: config parses");
@@ -222,8 +211,6 @@ void checkParse() {
   }
 }
 
-// execution_mode is matched exactly: only "sequential" picks sequential,
-// anything else (or nothing) means parallel.
 void checkParseExecutionMode() {
   for (const auto& [value, want] : std::vector<std::pair<std::string, std::string>>{
            {"sequential", "sequential"},
@@ -242,8 +229,6 @@ void checkParseExecutionMode() {
   expect(modeName(c) == "parallel", "parse: missing execution_mode -> parallel");
 }
 
-// order keeps each known method once, in the user's order, then appends
-// the missing ones. Names are matched exactly.
 void checkParseOrder() {
   using Names = std::vector<std::string>;
   for (const auto& [value, want] : std::vector<std::pair<std::string, Names>>{
@@ -294,7 +279,6 @@ int main() {
   }
 
   {
-    // Fingerprint doesn't use the face thresholds.
     BiopassConfig c;
     c.methods.fingerprint.enable = true;
     c.methods.face.recognition.threshold = -2.0f;

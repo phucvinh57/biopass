@@ -9,7 +9,6 @@
 
 namespace biopass {
 
-// Fingerprint auth via fprintd over D-Bus.
 class FingerprintAuth : public IAuthMethod {
  public:
   explicit FingerprintAuth(const FingerprintMethodConfig& config) : config_(config) {}
@@ -22,8 +21,8 @@ class FingerprintAuth : public IAuthMethod {
   void beginAuthenticationSession() override { scan_announced_ = false; }
   AuthResult authenticate(const std::string& username, const AuthConfig& config,
                           std::atomic<bool>* cancel_signal = nullptr) override;
-  // Fingers enrolled for `username`; std::nullopt when fprintd can't be asked
-  // (no reader, timeout, permission), which is not the same as none enrolled.
+  // std::nullopt when fprintd can't be asked, which is not the same as none
+  // enrolled.
   std::optional<std::vector<std::string>> listEnrolledFingers(const std::string& username);
   bool enroll(const std::string& username, const std::string& finger_name,
               void (*callback)(bool done, const char* status, void* user_data) = nullptr,

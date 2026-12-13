@@ -9,14 +9,11 @@
 
 namespace biopass {
 
-// The TPM 1.2 strategy. TPM 1.2 has no kernel resource manager, so this talks
-// to the tcsd daemon through trousers (libtspi). Without that library at build
-// time openDevice() returns null and TpmSeal has no TPM 1.2 fallback. Its
-// payload in the sealed file is the TPM_SEALED_DATA blob TPM_Seal returns.
+// TPM 1.2 strategy, through tcsd and trousers (libtspi). Without libtspi at build time
+// openDevice() returns null and TpmSeal has no TPM 1.2 fallback. The payload is the
+// TPM_SEALED_DATA blob TPM_Seal returns.
 class Tpm12Seal final : public TpmSealStrategy {
  public:
-  // Null when libtspi is not built in, tcsd is not running, or the storage root
-  // key cannot be loaded (no TPM 1.2, or the TPM is cleared).
   static std::unique_ptr<Tpm12Seal> openDevice();
 
   ~Tpm12Seal() override;
@@ -37,9 +34,7 @@ class Tpm12Seal final : public TpmSealStrategy {
   std::string detail_;
 };
 
-// True when `payload` could be a TPM_SEALED_DATA blob this backend wrote. TPM
-// 1.2 cannot validate the structure without unsealing it, so this only bounds
-// the size.
+// TPM 1.2 can't validate the structure without unsealing, so this only bounds the size.
 bool tpm12PayloadValid(const std::vector<uint8_t>& payload);
 
 }  // namespace biopass

@@ -77,7 +77,6 @@ function profile(
   return { camera, ir_camera, allow_without_ir };
 }
 
-/** A config with only the camera fields set. The rest is not read. */
 function config(
   camera_profiles: ReturnType<typeof profile>[],
   ir_camera: string | null = null,
@@ -123,7 +122,6 @@ describe("migrateCameraProfiles", () => {
       profile(DOCK, null, true),
       profile(LID, LID_IR),
     ]);
-    // Without a legacy IR, the fallback is the first profile IR.
     expect(migrated(profiles, null, "/dev/video9")).toEqual([
       profile(DOCK, LID_IR),
       profile(DOCK, null, true),
