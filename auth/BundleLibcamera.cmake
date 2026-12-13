@@ -47,6 +47,9 @@ ExternalProject_Add(libcamera_ext
         -Dpipelines=uvcvideo,simple -Dipas=softisp -Dgstreamer=disabled -Dv4l2=disabled
         -Dcam=disabled -Dqcam=disabled -Dlc-compliance=disabled
         -Dtracing=disabled -Ddocumentation=disabled -Dpycamera=disabled -Dtest=false -Dudev=enabled
+        # libyaml (wrap fallback when the system has no yaml-0.1) is third-party:
+        # don't print its compiler warnings.
+        -Dlibyaml:warning_level=0
         <BINARY_DIR> <SOURCE_DIR>
     BUILD_COMMAND   ninja -C <BINARY_DIR>
     INSTALL_COMMAND ${CMAKE_COMMAND} -E env DESTDIR=${LIBCAMERA_STAGING} ninja -C <BINARY_DIR> install

@@ -4,7 +4,8 @@
 # IPA signatures; libcrypto.so.3 then breaks on OpenSSL 4 systems (#176).
 # Force both lookups to not-found, so every IPA runs isolated in a proxy.
 # Also drop the `openssl` signing lookup, which is pointless without a crypto
-# lib and logs "Public key not valid" on every start.
+# lib and logs "Public key not valid" on every start. The configure warnings
+# about the missing crypto become plain messages: it is intended here.
 #
 # Usage: cmake -DLIBCAMERA_SOURCE_DIR=<dir> -P PatchLibcameraNoCrypto.cmake
 # Idempotent; fails loudly if a libcamera bump changes the patched lines.
@@ -37,8 +38,12 @@ endfunction()
 
 _patch_lines(src/libcamera/meson.build
     "dependency('gnutls', required : false)"    "dependency('', required : false)"
-    "dependency('libcrypto', required : false)" "dependency('', required : false)")
+    "dependency('libcrypto', required : false)" "dependency('', required : false)"
+    "warning('Neither gnutls nor libcrypto found, all IPA modules will be isolated')"
+    "message('IPA signature checks disabled, all IPA modules will be isolated')")
 _patch_lines(src/meson.build
-    "find_program('openssl', required : false)" "dependency('', required : false)")
+    "find_program('openssl', required : false)" "dependency('', required : false)"
+    "warning('openssl not found, all IPA modules will be isolated')"
+    "message('IPA signing disabled, all IPA modules will be isolated')")
 
 message(STATUS "libcamera patch: disabled gnutls/libcrypto lookup and IPA signing")
