@@ -27,9 +27,11 @@ template=$(cd "$(dirname "$0")/../../aur" && pwd)
 pool="https://packages.phucvinh57.dev/biopass/apt/pool/main/b/biopass"
 
 # The PKGBUILD points at the immutable apt pool: fail before pushing if the
-# packages are not published there.
-curl -fsSIL -o /dev/null "$pool/$sha_amd64/biopass_${version}_amd64.deb"
-curl -fsSIL -o /dev/null "$pool/$sha_arm64/biopass_${version}_arm64.deb"
+# packages are not published there. Cloudflare bot protection returns 403 to
+# curl's default User-Agent from CI runners, so send our own.
+ua="biopass-package-publisher (+https://github.com/phucvinh57/biopass)"
+curl -fsSIL -A "$ua" -o /dev/null "$pool/$sha_amd64/biopass_${version}_amd64.deb"
+curl -fsSIL -A "$ua" -o /dev/null "$pool/$sha_arm64/biopass_${version}_arm64.deb"
 
 cp "$template/PKGBUILD" "$template/biopass-bin.install" "$aur_dir/"
 sed -i \

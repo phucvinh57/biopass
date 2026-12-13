@@ -125,8 +125,10 @@ If an agent wrote your PR, you are still its author: you answer review comments 
 
 Pushing a stable tag (`X.Y.Z`) runs `.github/workflows/release.yaml`. It builds the `.deb`/`.rpm` packages on Ubuntu 26.04 runners, creates the GitHub release and publishes the apt/rpm repositories. Then, from a tag or `main` and only for the latest stable release:
 
-- `update-aur` renders `aur/` with the new version and `.deb` hashes and pushes it to `aur.archlinux.org/biopass-bin.git`. It needs the `aur` environment with the `AUR_SSH_PRIVATE_KEY` secret (a key registered on the AUR account that maintains `biopass-bin`). Restrict that environment's deployment branches to tags and `main`. The AUR host keys are pinned in `.github/aur_known_hosts`.
-- `update-nix` opens a `chore(nix): bump package to X.Y.Z` pull request for `nix/package.nix`. It is skipped for a `v`-prefixed tag, because `package.nix` uses the version as the tag. Bump it by hand then. It needs "Allow GitHub Actions to create and approve pull requests" in the repository settings. Pull requests opened with `GITHUB_TOKEN` do not start CI, so run `nix build .#biopass` and `nix flake check` before merging.
+- `update-aur` (`.github/workflows/aur.yaml`) renders `aur/` with the new version and `.deb` hashes and pushes it to `aur.archlinux.org/biopass-bin.git`. It needs the `aur` environment with the `AUR_SSH_PRIVATE_KEY` secret (a key registered on the AUR account that maintains `biopass-bin`). Restrict that environment's deployment branches to tags and `main`. The AUR host keys are pinned in `.github/aur_known_hosts`.
+- `update-nix` (`.github/workflows/nix.yaml`) opens a `chore(nix): bump package to X.Y.Z` pull request for `nix/package.nix`. It is skipped for a `v`-prefixed tag, because `package.nix` uses the version as the tag. Bump it by hand then. It needs "Allow GitHub Actions to create and approve pull requests" in the repository settings. Pull requests opened with `GITHUB_TOKEN` do not start CI, so run `nix build .#biopass` and `nix flake check` before merging.
+
+Both are reusable workflows. To retry one without a new release, run it from the Actions tab ("Update AUR" or "Update Nix") on `main`. It uses the latest stable release, or the `release_tag` you give if that is still the latest.
 
 Edit packaging in `aur/` and `nix/`, not in the AUR repository. The next release overwrites it.
 
