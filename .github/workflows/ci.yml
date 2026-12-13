@@ -21,7 +21,7 @@ jobs:
   # instead of `on.paths`.
   changes:
     name: Detect changed areas
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       frontend: ${{ steps.filter.outputs.frontend }}
       shell: ${{ steps.filter.outputs.shell }}
@@ -72,7 +72,7 @@ jobs:
     name: Frontend (Biome + tsc)
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v6
 
@@ -105,7 +105,7 @@ jobs:
     name: Shell scripts (shellcheck)
     needs: changes
     if: needs.changes.outputs.shell == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v6
 
@@ -121,7 +121,12 @@ jobs:
     needs: changes
     # rust covers auth/ too: the Rust crate links the auth fingerprint lib.
     if: needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
+    # The image's GCC targets x86-64-v3 (amd64v3 variant). Build what the
+    # release ships: baseline x86-64, which the golden image hashes assume.
+    env:
+      CFLAGS: -march=x86-64 -mtune=generic
+      CXXFLAGS: -march=x86-64 -mtune=generic
     steps:
       # LFS models: C++ face tests, and the Rust test pinning their hashes.
       - uses: actions/checkout@v6
@@ -153,20 +158,25 @@ jobs:
           # shellcheck disable=SC2086
           sudo apt-get install -y librsvg2-dev libwebkit2gtk-4.1-dev build-essential file libxdo-dev libssl-dev libayatana-appindicator3-dev libpam0g-dev libcli11-dev pkg-config libturbojpeg0-dev libtss2-dev libcrypt-dev meson ninja-build python3-jinja2 python3-yaml python3-ply libudev-dev libdrm-dev libegl-dev libgles-dev $EXTRA
 
+      # Caches below hold host-built objects: key them on the runner image.
+      - name: Runner image
+        id: image
+        run: echo "os=${ImageOS:?}" >> "$GITHUB_OUTPUT"
+
       # Caches deps only (not the workspace crate) and saves from main only,
       # so PR runs don't evict main's cache.
       - name: Cache Cargo
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: app/src-tauri
-          prefix-key: ci-v1
+          prefix-key: ci-v1-${{ steps.image.outputs.os }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Cache auth build
         uses: actions/cache@v5
         with:
           path: auth/build
-          key: ci-${{ runner.os }}-auth-${{ hashFiles('auth/BundleLibcamera.cmake', 'auth/PatchLibcameraNoCrypto.cmake', 'auth/Dependencies.cmake') }}
+          key: ci-${{ runner.os }}-${{ steps.image.outputs.os }}-auth-${{ hashFiles('auth/BundleLibcamera.cmake', 'auth/PatchLibcameraNoCrypto.cmake', 'auth/Dependencies.cmake') }}
 
       - name: Build auth and run C++ unit tests
         if: needs.changes.outputs.cpp == 'true'
@@ -209,7 +219,7 @@ jobs:
     name: CI OK
     needs: [changes, frontend, shell, native]
     if: always()
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Check job results
         env:

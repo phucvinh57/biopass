@@ -29,7 +29,7 @@ env:
 
 jobs:
   prepare:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       release_tag: ${{ steps.get_version.outputs.tag }}
       version: ${{ steps.get_version.outputs.version }}
@@ -76,7 +76,7 @@ jobs:
   export-key:
     needs: prepare
     if: github.repository == 'phucvinh57/biopass' && needs.prepare.outputs.stable == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     environment: package-repositories
     steps:
       - uses: actions/checkout@v6
@@ -102,14 +102,22 @@ jobs:
       !cancelled() && needs.prepare.result == 'success' &&
       (needs.export-key.result == 'success' || needs.export-key.result == 'skipped')
     runs-on: ${{ matrix.runner }}
+    # The ubuntu-26.04 image installs Ubuntu's amd64v3 variant, whose GCC
+    # targets x86-64-v3 (AVX2, FMA) by default. Pin the baseline so the
+    # packages still run on older x86-64 CPUs.
+    env:
+      CFLAGS: ${{ matrix.cflags }}
+      CXXFLAGS: ${{ matrix.cflags }}
     strategy:
       max-parallel: 2
       matrix:
         include:
-          - runner: ubuntu-24.04
+          - runner: ubuntu-26.04
             arch: amd64
-          - runner: ubuntu-24.04-arm
+            cflags: -march=x86-64 -mtune=generic
+          - runner: ubuntu-26.04-arm
             arch: arm64
+            cflags: ""
 
     steps:
       - uses: actions/checkout@v6
@@ -125,6 +133,11 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
 
+      # Caches below hold host-built objects: key them on the runner image.
+      - name: Runner image
+        id: image
+        run: echo "os=${ImageOS:?}" >> "$GITHUB_OUTPUT"
+
       - name: Cache Cargo registry
         uses: actions/cache@v5
         with:
@@ -132,14 +145,14 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             app/src-tauri/target
-          key: ${{ runner.os }}-${{ matrix.arch }}-cargo-${{ hashFiles('app/src-tauri/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ matrix.arch }}-cargo-
+          key: ${{ runner.os }}-${{ steps.image.outputs.os }}-${{ matrix.arch }}-cargo-${{ hashFiles('app/src-tauri/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-${{ steps.image.outputs.os }}-${{ matrix.arch }}-cargo-
 
       - name: Cache libcamera build
         uses: actions/cache@v5
         with:
           path: auth/build
-          key: ${{ runner.os }}-${{ matrix.arch }}-libcamera-${{ hashFiles('auth/BundleLibcamera.cmake', 'auth/PatchLibcameraNoCrypto.cmake', 'auth/Dependencies.cmake') }}
+          key: ${{ runner.os }}-${{ steps.image.outputs.os }}-${{ matrix.arch }}-libcamera-${{ hashFiles('auth/BundleLibcamera.cmake', 'auth/PatchLibcameraNoCrypto.cmake', 'auth/Dependencies.cmake') }}
 
       - name: Install Bun
         uses: oven-sh/setup-bun@v2
@@ -194,7 +207,7 @@ jobs:
 
   release:
     needs: [prepare, build]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
     concurrency:
@@ -257,3 +270,171 @@ jobs:
       PACKAGE_SIGNING_KEY: ${{ secrets.PACKAGE_SIGNING_KEY }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+
+  # The PKGBUILD downloads from the apt pool that publish-packages fills.
+  update-aur:
+    needs: [prepare, publish-packages]
+    if: >-
+      github.repository == 'phucvinh57/biopass' &&
+      needs.prepare.outputs.stable == 'true' && !inputs.replace_packages &&
+      (github.ref_type == 'tag' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-26.04
+    environment: aur
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Hash the release packages
+        id: hashes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ "$latest" != "$RELEASE_TAG" ]]; then
+            echo "Skipping $RELEASE_TAG because the latest stable release is $latest."
+            echo "latest=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "latest=true" >> "$GITHUB_OUTPUT"
+          dir="$RUNNER_TEMP/debs"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir "$dir" \
+            --pattern "biopass_${VERSION}_amd64.deb" --pattern "biopass_${VERSION}_arm64.deb"
+          {
+            echo "amd64=$(sha256sum "$dir/biopass_${VERSION}_amd64.deb" | cut -d' ' -f1)"
+            echo "arm64=$(sha256sum "$dir/biopass_${VERSION}_arm64.deb" | cut -d' ' -f1)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up SSH for the AUR
+        if: steps.hashes.outputs.latest == 'true'
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          install -m 600 .github/aur_known_hosts ~/.ssh/known_hosts
+          (umask 077 && printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/aur)
+          cat > ~/.ssh/config <<'EOF'
+          Host aur.archlinux.org
+            User aur
+            IdentityFile ~/.ssh/aur
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+          EOF
+
+      - name: Update and push biopass-bin
+        if: steps.hashes.outputs.latest == 'true'
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SHA_AMD64: ${{ steps.hashes.outputs.amd64 }}
+          SHA_ARM64: ${{ steps.hashes.outputs.arm64 }}
+        run: |
+          aur="$RUNNER_TEMP/aur"
+          git clone ssh://aur@aur.archlinux.org/biopass-bin.git "$aur"
+          bash .github/scripts/update-aur.sh "$VERSION" "$SHA_AMD64" "$SHA_ARM64" "$aur"
+          cd "$aur"
+          git add PKGBUILD .SRCINFO biopass-bin.install
+          if git diff --cached --quiet; then
+            echo "biopass-bin is already at $VERSION."
+            exit 0
+          fi
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Update biopass-bin to $VERSION"
+          git push origin HEAD:master
+
+  # package.nix downloads from releases/download/${version}/: skip v-prefixed tags.
+  update-nix:
+    needs: [prepare, release]
+    if: >-
+      github.repository == 'phucvinh57/biopass' &&
+      needs.prepare.outputs.stable == 'true' && !inputs.replace_packages &&
+      (github.ref_type == 'tag' || github.ref == 'refs/heads/main') &&
+      needs.prepare.outputs.release_tag == needs.prepare.outputs.version
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Open a pull request bumping nix/package.nix
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ "$latest" != "$RELEASE_TAG" ]]; then
+            echo "Skipping $RELEASE_TAG because the latest stable release is $latest."
+            exit 0
+          fi
+          deb="$RUNNER_TEMP/biopass_${VERSION}_amd64.deb"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP" \
+            --pattern "biopass_${VERSION}_amd64.deb"
+          bash .github/scripts/update-nix.sh "$VERSION" "$deb"
+          if git diff --quiet; then
+            echo "nix/package.nix is already at $VERSION."
+            exit 0
+          fi
+          branch="chore/nix-$VERSION"
+          git switch -c "$branch"
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -am "chore(nix): bump package to $VERSION"
+          git push --force origin "$branch"
+          if [[ -n "$(gh pr list --head "$branch" --state open --json number --jq '.[].number')" ]]; then
+            echo "A pull request for $branch is already open."
+            exit 0
+          fi
+          body="$RUNNER_TEMP/pr-body.md"
+          cat > "$body" <<EOF
+          ## Summary
+
+          Points the Nix package at the $VERSION release .deb. Opened by the release workflow.
+
+          Closes N/A / Discussion: N/A
+
+          ## Changes
+
+          - nix/package.nix: version $VERSION, hash of biopass_${VERSION}_amd64.deb from the $RELEASE_TAG release.
+
+          ## Verification
+
+          \`\`\`text
+          $(sha256sum "$deb")
+          \`\`\`
+
+          Not tested: the workflow does not run \`nix build\`. Check with \`nix build .#biopass\` and \`nix flake check\` before merging.
+
+          ## Review report
+
+          N/A: generated by the release workflow.
+
+          ## Risk
+
+          - [ ] Low
+          - [ ] Medium
+          - [x] High: packaging
+
+          What could break, and for whom: NixOS users of the flake, if $VERSION needs new runtime libraries in nix/package.nix.
+
+          ## How to revert
+
+          \`git revert\` is enough.
+
+          ## Checklist
+
+          - [ ] I read the whole diff and can explain every change.
+          - [ ] Verification above shows real output, not a claim.
+          - [ ] All Important review findings are fixed or answered.
+          - [ ] Docs are updated if behavior, install, packaging, or distro support changed.
+          EOF
+          gh pr create --base "$BASE" --head "$branch" \
+            --title "chore(nix): bump package to $VERSION" --body-file "$body"

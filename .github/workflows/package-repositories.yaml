@@ -21,7 +21,7 @@ permissions:
 jobs:
   publish:
     if: github.repository == 'phucvinh57/biopass'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     environment: package-repositories
     concurrency:
       group: package-repositories-production
