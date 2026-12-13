@@ -282,6 +282,8 @@ jobs:
     uses: ./.github/workflows/aur.yaml
     with:
       release_tag: ${{ needs.prepare.outputs.release_tag }}
+    # The aur environment's secret reaches the called job only with inherit.
+    secrets: inherit
 
   update-nix:
     needs: [prepare, release]

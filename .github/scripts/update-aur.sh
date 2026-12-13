@@ -33,15 +33,35 @@ ua="biopass-package-publisher (+https://github.com/phucvinh57/biopass)"
 curl -fsSIL -A "$ua" -o /dev/null "$pool/$sha_amd64/biopass_${version}_amd64.deb"
 curl -fsSIL -A "$ua" -o /dev/null "$pool/$sha_arm64/biopass_${version}_arm64.deb"
 
-cp "$template/PKGBUILD" "$template/biopass-bin.install" "$aur_dir/"
-sed -i \
-  -e "s/^pkgver=.*/pkgver=$version/" \
-  -e "s/^pkgrel=.*/pkgrel=1/" \
-  -e "s/^sha256sums_x86_64=.*/sha256sums_x86_64=('$sha_amd64')/" \
-  -e "s/^sha256sums_aarch64=.*/sha256sums_aarch64=('$sha_arm64')/" \
-  "$aur_dir/PKGBUILD"
+# A rebuild of the published version (new packages or dependencies) gets the
+# next pkgrel, so installed copies update. A new version starts at 1.
+old_ver=$(sed -n 's/^pkgver=//p' "$aur_dir/PKGBUILD" 2>/dev/null || true)
+old_rel=$(sed -n 's/^pkgrel=//p' "$aur_dir/PKGBUILD" 2>/dev/null || true)
+pkgrel=1
+if [[ "$old_ver" == "$version" && "$old_rel" =~ ^[0-9]+$ ]]; then
+  pkgrel=$old_rel
+fi
+old=$(mktemp -d)
+trap 'rm -rf "$old" "$aur_dir/.SRCINFO.new"' EXIT
+cp "$aur_dir/PKGBUILD" "$aur_dir/biopass-bin.install" "$old/" 2>/dev/null || true
 
-for line in "pkgver=$version" "sha256sums_x86_64=('$sha_amd64')" "sha256sums_aarch64=('$sha_arm64')"; do
+render() {
+  cp "$template/PKGBUILD" "$template/biopass-bin.install" "$aur_dir/"
+  sed -i \
+    -e "s/^pkgver=.*/pkgver=$version/" \
+    -e "s/^pkgrel=.*/pkgrel=$1/" \
+    -e "s/^sha256sums_x86_64=.*/sha256sums_x86_64=('$sha_amd64')/" \
+    -e "s/^sha256sums_aarch64=.*/sha256sums_aarch64=('$sha_arm64')/" \
+    "$aur_dir/PKGBUILD"
+}
+render "$pkgrel"
+if [[ "$old_ver" == "$version" ]] &&
+  ! { cmp -s "$old/PKGBUILD" "$aur_dir/PKGBUILD" && cmp -s "$old/biopass-bin.install" "$aur_dir/biopass-bin.install"; }; then
+  pkgrel=$((pkgrel + 1))
+  render "$pkgrel"
+fi
+
+for line in "pkgver=$version" "pkgrel=$pkgrel" "sha256sums_x86_64=('$sha_amd64')" "sha256sums_aarch64=('$sha_arm64')"; do
   if ! grep -qxF "$line" "$aur_dir/PKGBUILD"; then
     echo "PKGBUILD was not updated: $line" >&2
     exit 1
@@ -49,7 +69,6 @@ for line in "pkgver=$version" "sha256sums_x86_64=('$sha_amd64')" "sha256sums_aar
 done
 
 # makepkg refuses to run as root, so the container runs it as nobody.
-trap 'rm -f "$aur_dir/.SRCINFO.new"' EXIT
 if command -v makepkg >/dev/null 2>&1; then
   (cd "$aur_dir" && makepkg --printsrcinfo) >"$aur_dir/.SRCINFO.new"
 else
