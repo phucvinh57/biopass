@@ -21,8 +21,8 @@ sudo apt install cmake make g++ pkg-config libpam0g-dev libcli11-dev libturbojpe
 # Optional: swtpm, for the TPM seal/unseal test in `make test-auth`.
 sudo apt install swtpm
 # Optional: libtspi-dev (trousers), for the TPM 1.2 keyring fallback. Enable it
-# with `make build-auth CMAKE_ARGS="-DBIOPASS_TPM12=ON"`. The binaries then need
-# the trousers daemon (tcsd) at run time.
+# with `make build-auth CMAKE_ARGS="-DBIOPASS_TPM12=ON"`. The binaries load
+# libtspi.so.1 at run time and reach the TPM through the trousers daemon (tcsd).
 sudo apt install libtspi-dev
 ```
 

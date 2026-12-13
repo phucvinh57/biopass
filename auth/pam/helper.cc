@@ -192,10 +192,11 @@ bool releaseKeyringPassword(const std::string& username, const std::string& serv
       break;
     case biopass::TpmStatus::NoTpm:
       if (blob->backend == biopass::TpmBackend::Tpm12) {
-        // TPM 1.2 goes through tcsd and needs a -DBIOPASS_TPM12=ON build.
+        // TPM 1.2 goes through tcsd, needs libtspi.so.1 (trousers) at run time
+        // and a -DBIOPASS_TPM12=ON build.
         spdlog::warn(
-            "Biopass: no usable TPM 1.2 (needs tcsd and a build with "
-            "-DBIOPASS_TPM12=ON) to unlock the keyring");
+            "Biopass: no usable TPM 1.2 (needs the trousers package with tcsd "
+            "running, and a build with -DBIOPASS_TPM12=ON) to unlock the keyring");
       } else if (access("/dev/tpmrm0", F_OK) == 0) {
         // Present but not openable. On Fedora, SELinux denies xdm_t access
         // without the biopass policy module.

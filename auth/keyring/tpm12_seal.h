@@ -9,8 +9,9 @@
 
 namespace biopass {
 
-// TPM 1.2 strategy, through tcsd and trousers (libtspi). Without libtspi at build time
-// openDevice() returns null and TpmSeal has no TPM 1.2 fallback. The payload is the
+// TPM 1.2 strategy, through tcsd and trousers (libtspi.so.1, loaded at run time).
+// Built without the libtspi headers, or run without libtspi.so.1, openDevice()
+// returns null and TpmSeal has no TPM 1.2 fallback. The payload is the
 // TPM_SEALED_DATA blob TPM_Seal returns.
 class Tpm12Seal final : public TpmSealStrategy {
  public:
