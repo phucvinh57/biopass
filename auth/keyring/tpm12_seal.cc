@@ -13,9 +13,8 @@
 namespace biopass {
 
 bool tpm12PayloadValid(const std::vector<uint8_t>& payload) {
-  // A TPM_SEALED_DATA structure: two digests, an auth session, the parent's
-  // public half and the sealed bytes. The lower bound only catches a file that
-  // is obviously not one; the TPM checks the rest when it unseals.
+  // A TPM_SEALED_DATA structure. The lower bound only catches an obvious non-match,
+  // the TPM checks the rest when it unseals.
   return payload.size() >= 64 && payload.size() <= 1024;
 }
 
@@ -23,11 +22,9 @@ bool tpm12PayloadValid(const std::vector<uint8_t>& payload) {
 
 namespace {
 
-// TPM 1.2 PCR 7 records the Secure Boot configuration, as in TPM 2.0.
 constexpr UINT32 kPcr7 = 7;
 constexpr TSS_HOBJECT kNoObject = 0;
 
-// Closes an object on its context when it goes out of scope.
 class TssObject {
  public:
   TssObject(TSS_HCONTEXT ctx, TSS_FLAG type, TSS_FLAG init) : ctx_(ctx) {
@@ -52,9 +49,7 @@ class TssObject {
   TSS_HOBJECT handle_ = kNoObject;
 };
 
-// "Tspi_Data_Seal 0x00000001": the failing call and the TSS result code, for
-// the tool's message. It names the step, which the user's report needs and the
-// app's own text cannot carry.
+// e.g. "Tspi_Data_Seal 0x00000001": the failing call and TSS result code, for the tool's message.
 std::string tssStep(const char* step, unsigned rc) {
   char buf[64];
   std::snprintf(buf, sizeof(buf), "%s 0x%08x", step, rc);
@@ -65,7 +60,7 @@ std::string tssStep(const char* step, unsigned rc) {
 // that secret again on unseal. trousers has no default for it, so without a
 // policy Tspi_Data_Unseal fails with TSS_E_POLICY_NO_SECRET. The well-known
 // secret (20 zero bytes), the value tpm-tools uses, keeps the blob openable
-// after a reboot; the TPM, not this value, is what protects it. The policy
+// after a reboot. The TPM, not this value, is what protects it. The policy
 // must outlive the call, so it is returned to the caller's scope.
 std::unique_ptr<TssObject> wellKnownPolicy(TSS_HCONTEXT ctx, TSS_HOBJECT object) {
   std::unique_ptr<TssObject> policy(new TssObject(ctx, TSS_OBJECT_TYPE_POLICY, TSS_POLICY_USAGE));
@@ -89,7 +84,6 @@ struct Tpm12Seal::Impl {
 
   ~Impl() {
     if (ctx != kNoObject) {
-      // Closes the SRK with it.
       Tspi_Context_Close(ctx);
     }
   }
@@ -114,8 +108,7 @@ std::unique_ptr<Tpm12Seal> Tpm12Seal::openDevice() {
   if (Tspi_Context_GetTpmObject(impl->ctx, &tpm) != TSS_SUCCESS) {
     return nullptr;
   }
-  // The storage root key is the parent every seal goes under. Loading it fails
-  // when the TPM is cleared or has an owner password.
+  // Loading the storage root key fails when the TPM is cleared or has an owner password.
   TSS_UUID srk_uuid = TSS_UUID_SRK;
   if (Tspi_Context_LoadKeyByUUID(impl->ctx, TSS_PS_TYPE_SYSTEM, srk_uuid, &impl->srk) !=
       TSS_SUCCESS) {
@@ -159,7 +152,7 @@ TpmStatus Tpm12Seal::seal(const SecretBuffer& secret, bool pcr_bound,
     pcrs = pcr_info->get();
   }
 
-  // Tspi_Data_Seal wants the secret writable; do not leave a second copy.
+  // Tspi_Data_Seal wants the secret writable. Do not leave a second copy.
   std::vector<uint8_t> copy(secret.data(), secret.data() + secret.size());
   const TSS_RESULT rc =
       Tspi_Data_Seal(enc.get(), impl_->srk, static_cast<UINT32>(copy.size()), copy.data(), pcrs);
@@ -189,7 +182,6 @@ TpmStatus Tpm12Seal::seal(const SecretBuffer& secret, bool pcr_bound,
     return TpmStatus::Error;
   }
 
-  // Prove the blob unseals again before anything is stored.
   SecretBuffer check;
   if (unseal(payload, pcr_bound, check) != TpmStatus::Ok || !check.equals(secret)) {
     detail_ =
@@ -235,8 +227,8 @@ TpmStatus Tpm12Seal::unseal(const std::vector<uint8_t>& payload, bool pcr_bound,
     } else {
       detail_ = "Tspi_Data_Unseal: no secret returned";
     }
-    // TPM 1.2 reports a changed PCR 7 and a blob from another TPM the same way;
-    // with the binding on, the PCR value is the one to tell the user about.
+    // TPM 1.2 reports a changed PCR 7 and a blob from another TPM the same way.
+    // With the binding on, the PCR value is the one to tell the user about.
     return pcr_bound ? TpmStatus::PolicyFailed : TpmStatus::LoadFailed;
   }
   const bool ok = secret_size > 0 && out.assign(secret, secret_size);
@@ -247,8 +239,7 @@ TpmStatus Tpm12Seal::unseal(const std::vector<uint8_t>& payload, bool pcr_bound,
 
 #else
 
-// Built without trousers: there is no TPM 1.2 driver, so this strategy never
-// opens and TpmSeal uses TPM 2.0 or reports "no TPM".
+// Built without trousers: no TPM 1.2 driver, so this never opens.
 struct Tpm12Seal::Impl {};
 
 Tpm12Seal::Tpm12Seal(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}

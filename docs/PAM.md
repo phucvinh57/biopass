@@ -1,6 +1,6 @@
 # PAM Setup Guide
 
-Biopass is meant as `auth sufficient`, an alternative to the password, not a second factor: when no method can run (e.g. no camera, fprintd not reachable) it returns `PAM_IGNORE` and the stack falls through to the next rule.
+Biopass is an alternative to the password (`auth sufficient`), not a second factor. When no method can run (no camera, fprintd unreachable), it returns `PAM_IGNORE` and the stack falls through to the next rule.
 
 ## Debian/Ubuntu
 
@@ -25,7 +25,7 @@ Fedora-based distros (Fedora, RHEL, CentOS, Rocky, Alma, ...) use `authselect`, 
 
 ## Arch Linux
 
-Arch uses neither `pam-auth-update` nor `authselect` by default; configure PAM manually. Keep a root terminal open while testing: incorrect PAM configuration can lock you out.
+Arch uses neither `pam-auth-update` nor `authselect`, so configure PAM manually. Keep a root terminal open while testing. A wrong PAM configuration can lock you out.
 
 1. Verify the PAM module is installed:
     ```bash
@@ -46,7 +46,7 @@ Arch uses neither `pam-auth-update` nor `authselect` by default; configure PAM m
     auth       required                    pam_env.so
     auth       required                    pam_faillock.so      authsucc
     ```
-    `success=N` skips the next N rules, so every rule above an inserted line has to count it. Inserting the line without that (for example as `auth sufficient libbiopass_pam.so` above `pam_unix.so`) moves `pam_systemd_home.so`'s jump onto `pam_faillock.so authfail`, which ends the stack. Then `pam_setcred()` fails with `PERM_DENIED` for sessions that don't authenticate first, such as greetd's greeter and autologin, and the display manager doesn't start. A Biopass match skips `pam_unix.so` and the `authfail` rule, and the login screen's keyring lines (`pam_kwallet5.so`, `pam_gnome_keyring.so`, `pam_oo7.so`) still run, so `authtok` unlocks the keyring.
+    `success=N` skips the next N rules, so every rule above an inserted line has to count it. Without that (for example `auth sufficient libbiopass_pam.so` above `pam_unix.so`), `pam_systemd_home.so`'s jump lands on `pam_faillock.so authfail`, which ends the stack. Then `pam_setcred()` fails with `PERM_DENIED` for sessions that don't authenticate first, such as greetd's greeter and autologin, and the display manager doesn't start. A Biopass match skips `pam_unix.so` and the `authfail` rule, and the login screen's keyring lines (`pam_kwallet5.so`, `pam_gnome_keyring.so`, `pam_oo7.so`) still run, so `authtok` unlocks the keyring.
 4. Test in a new terminal before closing the root terminal:
     ```bash
     sudo -k
@@ -64,7 +64,7 @@ Before adding `authtok` to a manual setup:
 
 - Biopass must be an alternative to the password rules, not run before them. If a rule such as `pam_unix.so try_first_pass` ran after a Biopass success, it would take the saved password as a typed one, so a face match alone would pass a stack meant to need both.
 - The keyring module's `auth` line (`pam_gnome_keyring.so`, `pam_kwallet5.so`, `pam_oo7.so`, ...) must still run after a Biopass success. The Debian/Ubuntu profile does this: `success=end` skips only the rest of `common-auth`, and the login screen's own keyring lines follow it. `sufficient` in an included file such as `system-auth` ends the whole stack at once, so the keyring lines after it never run.
-- `pam_oo7.so` also reads `PAM_AUTHTOK` in its `session` line, so with oo7 the keyring can unlock even when its `auth` line was skipped. The `session` stack must list `session optional pam_oo7.so auto_start`.
+- `pam_oo7.so` also reads `PAM_AUTHTOK` in its `session` line, so with oo7 the keyring can unlock even if its `auth` line was skipped. The `session` stack must list `session optional pam_oo7.so auto_start`.
 
 To keep the saved keyring password in sync when the password changes, add a `password` rule after the one that changes it (`pam_unix.so`). The Debian/Ubuntu profile does this. On Arch, in `/etc/pam.d/system-auth`, after the `password ... pam_unix.so` line:
 
@@ -72,17 +72,17 @@ To keep the saved keyring password in sync when the password changes, add a `pas
 password optional libbiopass_pam.so
 ```
 
-It always returns `PAM_IGNORE`, so it can't block a password change. It replaces the saved password only if the new one matches `/etc/shadow`. With a `required` `pam_unix.so` (Arch) it also runs after a failed change, finds no match, and prints that it could not update the saved password. Where `pam_unix.so` is `sufficient` (Fedora's `system-auth`), a rule after it never runs.
+It always returns `PAM_IGNORE`, so it can't block a password change. It replaces the saved password only if the new one matches `/etc/shadow`. With a `required` `pam_unix.so` (Arch) it also runs after a failed change, finds no match and prints that it could not update the saved password. Where `pam_unix.so` is `sufficient` (Fedora's `system-auth`), a rule after it never runs.
 
 ## Login screen and keyring
 
-If Biopass is enabled for your login screen (GDM, SDDM, LightDM, ...), the login keyring (GNOME Keyring or oo7) / KWallet stays locked because no password is typed, unless you save your password in the app. See [Keyring.md](Keyring.md).
+If Biopass is enabled for your login screen (GDM, SDDM, LightDM, ...), the login keyring (GNOME Keyring or oo7) or KWallet stays locked because no password is typed. Save your password in the app to unlock it. See [Keyring.md](Keyring.md).
 
 ## Slow unlock on GNOME
 
 GNOME shows each PAM message for at least 2 seconds and unlocks only after the last one. Biopass sends one message when scanning starts, such as "Looking for you...". In sequential mode, each method sends its own. At the login screen, it also sends "Hello, <user>!" after a match.
 
-To make messages shorter, set `GDM_MESSAGE_TIME_MULTIPLIER`. For example, `0.25` turns 2 seconds into 0.5:
+To shorten the messages, set `GDM_MESSAGE_TIME_MULTIPLIER`. For example, `0.25` turns 2 seconds into 0.5:
 
 ```bash
 echo 'GDM_MESSAGE_TIME_MULTIPLIER=0.25' | sudo tee /etc/environment.d/90-gdm-messages.conf

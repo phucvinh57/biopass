@@ -1,7 +1,5 @@
-//! The user's enrolled faces: the ones saved in the store
-//! (/var/lib/biopass/users/<uid>/faces) and the ones captured or removed
-//! since the last Save, which wait in memory (store::PendingState) and never
-//! touch the disk before biopass-store writes them.
+//! Saved faces live in the root-owned store. Unsaved captures and removals
+//! stay in memory (store::PendingState) until biopass-store writes them.
 
 use base64::{engine::general_purpose, Engine as _};
 use serde::Serialize;
@@ -12,11 +10,9 @@ use crate::store::{self, Pending, PendingState, MAX_FACES};
 #[derive(Debug, Serialize, Clone, PartialEq, specta::Type)]
 pub struct FaceEntry {
     pub name: String,
-    /// Captured but not saved yet.
     pub pending: bool,
 }
 
-/// Saved faces not marked for removal, then unsaved captures.
 fn merged_faces(saved: &[String], pending: &Pending) -> Vec<FaceEntry> {
     let saved = saved
         .iter()
@@ -38,8 +34,6 @@ pub fn list_faces(pending: State<'_, PendingState>) -> Result<Vec<FaceEntry>, St
     Ok(merged_faces(&snap.faces, &pending.lock()))
 }
 
-/// Adds a captured face to the unsaved ones. Errors when the store would
-/// then hold more faces than biopass-store accepts.
 pub fn add_pending_face(
     saved: &[String],
     pending: &mut Pending,
@@ -59,8 +53,6 @@ pub fn add_pending_face(
     Ok(())
 }
 
-/// Removes a face: an unsaved capture is forgotten, a saved one is removed
-/// from the store by the next Save.
 fn remove_face(saved: &[String], pending: &mut Pending, name: &str) -> Result<(), String> {
     if let Some(i) = pending.added.iter().position(|(n, _)| n == name) {
         pending.added.remove(i);
@@ -91,8 +83,7 @@ fn data_url(name: &str, bytes: &[u8]) -> String {
     )
 }
 
-/// A face image as a data: URL, from memory (unsaved) or the store. The
-/// webview has no file access to either.
+/// A face image as a data: URL, because the webview has no file access.
 #[tauri::command]
 pub fn get_face_image(pending: State<'_, PendingState>, name: String) -> Result<String, String> {
     if let Some((_, bytes)) = pending.lock().added.iter().find(|(n, _)| *n == name) {
@@ -102,9 +93,7 @@ pub fn get_face_image(pending: State<'_, PendingState>, name: String) -> Result<
     Ok(data_url(&name, &bytes))
 }
 
-/// Same rule as auth's biopass::hasImageExtension (core/auth_config.h), so
-/// the app lists exactly the faces auth matches against: .jpg, .jpeg or .png
-/// (ASCII case-insensitive) after a non-empty stem.
+/// Must match auth's biopass::hasImageExtension (core/auth_config.h).
 pub(crate) fn has_image_extension(name: &[u8]) -> bool {
     let Some(dot) = name.iter().rposition(|&b| b == b'.') else {
         return false;
@@ -152,7 +141,6 @@ mod tests {
         add_pending_face(&saved(), &mut pending, "face_1.jpg".into(), vec![1]).unwrap();
         remove_face(&saved(), &mut pending, "face_1.jpg").unwrap();
         assert!(pending.added.is_empty());
-        // Nothing to remove from the store for it.
         assert!(pending.removed.is_empty());
     }
 
@@ -184,7 +172,6 @@ mod tests {
         let mut pending = Pending::default();
         add_pending_face(&saved, &mut pending, "new_1.jpg".into(), vec![1]).unwrap();
         assert!(add_pending_face(&saved, &mut pending, "new_2.jpg".into(), vec![1]).is_err());
-        // Removing a saved one makes room.
         remove_face(&saved, &mut pending, "f0.jpg").unwrap();
         add_pending_face(&saved, &mut pending, "new_2.jpg".into(), vec![1]).unwrap();
     }
@@ -195,8 +182,6 @@ mod tests {
         assert!(data_url("a.PNG", b"abc").starts_with("data:image/png;base64,"));
     }
 
-    /// Same table as auth's face_image_name test, so app and auth list the
-    /// same faces.
     #[test]
     fn image_names_match_auth_table() {
         let table = include_str!("../../../auth/test/face_image_name/cases.txt");

@@ -16,15 +16,15 @@
     </a>
 </p>
 
-<p align="center"><b>Modern multi-modal biometric login for Linux - face and fingerprint, with GUI management.</b></p>
+<p align="center"><b>Multi-modal biometric login for Linux: face and fingerprint, with GUI management.</b></p>
 
 ---
 
 ## Why Biopass?
 
-While Windows Hello provides a multi-modal biometric experience (Face, Fingerprint, PIN) on Windows 11, Linux has historically lacked a modern, unified equivalent. The most well-known project in this space, Howdy, focuses exclusively on facial recognition and has not seen significant updates in recent years.
+Windows Hello offers face, fingerprint and PIN login on Windows 11. Linux has no unified equivalent. Howdy, the best-known project, only does face recognition and has seen few updates in recent years.
 
-Biopass is developed by [@phucvinh57](https://github.com/phucvinh57) and [@thaitran24](https://github.com/thaitran24) to fill this gap, providing a fast, secure, and modern biometric suite that goes beyond just face ID.
+Biopass is developed by [@phucvinh57](https://github.com/phucvinh57) and [@thaitran24](https://github.com/thaitran24) to fill this gap with face and fingerprint login in one suite.
 
 ## Installation
 
@@ -40,16 +40,16 @@ The Debian, Ubuntu, and Fedora packages configure the signed Biopass repository 
 
 ### Reinstalling the original 2.0.0
 
-If you installed the original 2.0.0, download the rebuilt package for your architecture and reinstall it once. Both builds have version 2.0.0, so a regular upgrade will skip the replacement. [Download Biopass 2.0.0](https://github.com/phucvinh57/biopass/releases/tag/2.0.0)
+If you installed the original 2.0.0, download the rebuilt package for your architecture and reinstall it once. Both builds have version 2.0.0, so a regular upgrade skips the replacement. [Download Biopass 2.0.0](https://github.com/phucvinh57/biopass/releases/tag/2.0.0)
 
-- Debian or Ubuntu, from the download directory — run `sudo apt install --reinstall ./biopass_2.0.0_$(dpkg --print-architecture).deb` and then `sudo apt update`.
-- Fedora, from the download directory — run `sudo dnf reinstall ./biopass-2.0.0-1.$(uname -m).rpm` and then `sudo dnf makecache --refresh`. DNF may prompt you to import the repository key on the first refresh.
+- Debian or Ubuntu, from the download directory, run `sudo apt install --reinstall ./biopass_2.0.0_$(dpkg --print-architecture).deb` and then `sudo apt update`.
+- Fedora, from the download directory, run `sudo dnf reinstall ./biopass-2.0.0-1.$(uname -m).rpm` and then `sudo dnf makecache --refresh`. DNF may prompt you to import the repository key on the first refresh.
 
 To disable the repository on Fedora across package upgrades, run `sudo dnf config-manager setopt biopass.enabled=0`. [DNF5 repository overrides](https://dnf5.readthedocs.io/en/stable/dnf5_plugins/config-manager.8.html#setopt)
 
 ### Upgrading from 1.x.x
 
-`v2.x.x` keeps settings, faces and models in `/var/lib/biopass` instead of your home folder. Biopass login (face and fingerprint) is off after the upgrade until you run `sudo biopass-migrate` (or set Biopass up again). See [docs/Data.md](docs/Data.md#upgrading-from-1x).
+`v2.x.x` keeps settings, faces and models in `/var/lib/biopass`, not your home folder. Face and fingerprint login stay off after the upgrade until you run `sudo biopass-migrate` (or set Biopass up again). See [docs/Data.md](docs/Data.md#upgrading-from-1x).
 
 Setup guides:
 - Where your data is, and the 1.x migration: [docs/Data.md](docs/Data.md)

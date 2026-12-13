@@ -13,9 +13,8 @@
 
 namespace biopass {
 
-// After a cancel (sibling success or spent budget), authenticate() can still
-// be in one fprintd call and then runs VerifyStop and Release; the rest stops
-// at the next cancel check. That tail must end before the PAM module kills
+// After a cancel, authenticate() can still be in one fprintd call and then
+// runs VerifyStop and Release. That tail must end before the PAM module kills
 // the helper, or a result reached within the budget could be lost.
 static_assert(kAuthBudget +
                       std::chrono::milliseconds(kFprintdCallTimeoutMs + 2 * kFprintdStopTimeoutMs) +
@@ -43,13 +42,11 @@ struct AuthContext {
   std::atomic<bool>* cancel_signal = nullptr;
   int verify_timeout_ms = 0;
   bool verify_timeout_fired = false;
-  // Unique bus name (":1.N") of the fprintd instance verification runs on.
   std::string fprintd_owner;
 };
 
 // Returns fprintd's unique bus name (":1.N"), or "" if it can't be resolved.
-// The bus daemon sets the sender field, so another local process can't claim
-// this name.
+// The bus daemon sets the sender, so another local process can't claim it.
 std::string resolveFprintdOwner(GDBusConnection* connection) {
   GError* error = nullptr;
   GVariant* owner_ret = g_dbus_connection_call_sync(
@@ -73,7 +70,6 @@ std::string resolveFprintdOwner(GDBusConnection* connection) {
   return result;
 }
 
-// The first decision ends the wait; later events can't overwrite it.
 void finish(AuthContext* ctx, AuthResult result) {
   if (ctx->finished) {
     return;
@@ -113,8 +109,6 @@ void on_verify_status(GDBusConnection* connection, const gchar* sender_name,
   finish(ctx, *result);
 }
 
-// Ends the wait if fprintd leaves the bus or restarts, instead of hanging
-// until the timeout (or forever when the timeout is 0).
 void on_fprintd_owner_changed(GDBusConnection* connection, const gchar* sender_name,
                               const gchar* object_path, const gchar* interface_name,
                               const gchar* signal_name, GVariant* parameters, gpointer user_data) {
@@ -267,7 +261,7 @@ AuthResult FingerprintAuth::authenticate(const std::string& username, const Auth
   };
 
   // Checked before every fprintd call, so a cancelled run is in at most one
-  // call when it notices (see the static_assert at the top).
+  // call (see the static_assert at the top).
   auto cancelled = [&]() { return cancel_signal != nullptr && cancel_signal->load(); };
 
   if (!connection) {
@@ -378,12 +372,11 @@ AuthResult FingerprintAuth::authenticate(const std::string& username, const Auth
   ctx.verify_timeout_ms = config_.timeout;
 
   // Watch fprintd's name before resolving its owner, so a restart in between
-  // is still seen once the loop runs.
+  // is still seen.
   owner_changed_subscription_id = g_dbus_connection_signal_subscribe(
       connection, DBUS_SERVICE, DBUS_INTERFACE, "NameOwnerChanged", DBUS_PATH, FPRINT_SERVICE,
       G_DBUS_SIGNAL_FLAGS_NONE, on_fprintd_owner_changed, &ctx, nullptr);
 
-  // Pin VerifyStatus to fprintd's unique name.
   if (cancelled()) {
     cleanup();
     return AuthResult::Failure;
@@ -399,7 +392,6 @@ AuthResult FingerprintAuth::authenticate(const std::string& username, const Auth
       connection, ctx.fprintd_owner.c_str(), FPRINT_DEVICE_INTERFACE, "VerifyStatus",
       dev_path_str.c_str(), nullptr, G_DBUS_SIGNAL_FLAGS_NONE, on_verify_status, &ctx, nullptr);
 
-  // "any" accepts any enrolled finger
   if (cancelled()) {
     cleanup();
     return AuthResult::Failure;
@@ -444,14 +436,11 @@ namespace {
 
 using EnrollCallback = void (*)(bool done, const char* status, void* user_data);
 
-// The app's Claim, EnrollStart and DeleteEnrolledFinger can wait on a polkit
-// password prompt (fprintd's enroll action is auth_self_keep by default), so
-// they get longer than kFprintdCallTimeoutMs, but still a finite limit.
+// Claim, EnrollStart and DeleteEnrolledFinger can wait on a polkit password
+// prompt, so they get longer than kFprintdCallTimeoutMs but still a limit.
 constexpr int kFprintdPromptCallTimeoutMs = 60000;
 
-// fprintd's default device on the system bus, for the app's list, enroll and
-// remove. Every call has a finite timeout, and the destructor releases the
-// device if it was claimed, so each exit path gives the reader back.
+// The destructor releases the device if claimed.
 class FprintdDevice {
  public:
   FprintdDevice() = default;
@@ -468,7 +457,6 @@ class FprintdDevice {
       g_object_unref(connection_);
   }
 
-  // Connects to the system bus and looks up the default device.
   bool open() {
     GError* error = nullptr;
     connection_ = g_bus_get_sync(G_BUS_TYPE_SYSTEM, nullptr, &error);
@@ -503,10 +491,8 @@ class FprintdDevice {
                          kFprintdPromptCallTimeoutMs, "claim device", &err);
     if (!ret) {
       if (err.timed_out) {
-        // fprintd may still finish the Claim (e.g. the polkit prompt was
-        // answered late) and would then hold the reader for this shared bus
-        // connection until the app exits. Release it just in case; when the
-        // claim never happened fprintd only answers with an error.
+        // fprintd may still finish the Claim (a late polkit answer) and then
+        // hold the reader until the app exits. Release it just in case.
         GVariant* rel = g_dbus_connection_call_sync(
             connection_, FPRINT_SERVICE, path_.c_str(), FPRINT_DEVICE_INTERFACE, "Release", nullptr,
             nullptr, G_DBUS_CALL_FLAGS_NONE, kFprintdStopTimeoutMs, nullptr, nullptr);
@@ -526,9 +512,7 @@ class FprintdDevice {
     std::string remote_name;
   };
 
-  // Calls a device method. Returns the reply (caller unrefs) or nullptr after
-  // logging the error, which is also described in `err` if given. Consumes a
-  // floating `params`.
+  // Returns the reply (caller unrefs) or nullptr. Consumes a floating `params`.
   GVariant* call(const char* method, GVariant* params, const GVariantType* reply_type,
                  int timeout_ms, const char* what, CallError* err = nullptr) {
     GError* error = nullptr;
@@ -563,18 +547,15 @@ class FprintdDevice {
 struct EnrollContext {
   using Clock = std::chrono::steady_clock;
   GMainLoop* loop = nullptr;
-  // When EnrollStart returned, and when the last accepted EnrollStatus came.
   Clock::time_point started_at;
   Clock::time_point last_status_at;
   bool finished = false;
   bool success = false;
   EnrollCallback callback = nullptr;
   void* user_data = nullptr;
-  // Unique bus name (":1.N") of the fprintd instance enrollment runs on.
   std::string fprintd_owner;
 };
 
-// The first decision ends the wait; later events can't overwrite it.
 void finishEnroll(EnrollContext* ctx, bool success) {
   if (ctx->finished) {
     return;
@@ -591,7 +572,6 @@ void on_enroll_status(GDBusConnection* connection, const gchar* sender_name,
                       const gchar* signal_name, GVariant* parameters, gpointer user_data) {
   EnrollContext* ctx = static_cast<EnrollContext*>(user_data);
 
-  // Same checks as VerifyStatus: fprintd's unique name and a "(sb)" payload.
   bool type_ok = parameters != nullptr && g_variant_is_of_type(parameters, G_VARIANT_TYPE("(sb)"));
   if (!acceptVerifyStatus(sender_name, ctx->fprintd_owner, type_ok)) {
     spdlog::warn("FingerprintAuth: Ignoring EnrollStatus from {} (payload type ok: {})",
@@ -599,7 +579,6 @@ void on_enroll_status(GDBusConnection* connection, const gchar* sender_name,
     return;
   }
 
-  // Any status from the reader shows the user is still scanning.
   ctx->last_status_at = EnrollContext::Clock::now();
 
   const gchar* status = nullptr;
@@ -618,8 +597,6 @@ void on_enroll_status(GDBusConnection* connection, const gchar* sender_name,
   }
 }
 
-// Fails the enrollment if fprintd leaves the bus or restarts, instead of
-// waiting for a status that will never come.
 void on_enroll_owner_changed(GDBusConnection* connection, const gchar* sender_name,
                              const gchar* object_path, const gchar* interface_name,
                              const gchar* signal_name, GVariant* parameters, gpointer user_data) {
@@ -642,7 +619,6 @@ void on_enroll_owner_changed(GDBusConnection* connection, const gchar* sender_na
   finishEnroll(ctx, false);
 }
 
-// Polled once a second: fails the enrollment once enrollWaitExpired says so.
 gboolean on_enroll_tick(gpointer user_data) {
   EnrollContext* ctx = static_cast<EnrollContext*>(user_data);
   const auto now = EnrollContext::Clock::now();
@@ -655,12 +631,8 @@ gboolean on_enroll_tick(gpointer user_data) {
   return G_SOURCE_REMOVE;
 }
 
-// Starts enrolling `finger_name` on the claimed device and waits for the final
-// EnrollStatus, ending it as enrollWaitExpired says (kEnrollIdleTimeout without
-// a status, kEnrollMaxDuration in total). The wait runs on a private main
-// context, so it never depends on (or runs callbacks on) the caller's default
-// context, e.g. the app's GTK main loop. Stops the enrollment before
-// returning; the caller's FprintdDevice releases the device.
+// The wait runs on a private main context, never the caller's default one
+// (the app's GTK main loop). Stops the enrollment before returning.
 bool runEnrollment(FprintdDevice& device, const std::string& finger_name, EnrollCallback callback,
                    void* user_data) {
   GDBusConnection* connection = device.connection();
@@ -672,15 +644,12 @@ bool runEnrollment(FprintdDevice& device, const std::string& finger_name, Enroll
   ctx.callback = callback;
   ctx.user_data = user_data;
 
-  // Watch fprintd's name before resolving its owner, so a restart in between
-  // is still seen once the loop runs.
   guint owner_sub = g_dbus_connection_signal_subscribe(
       connection, DBUS_SERVICE, DBUS_INTERFACE, "NameOwnerChanged", DBUS_PATH, FPRINT_SERVICE,
       G_DBUS_SIGNAL_FLAGS_NONE, on_enroll_owner_changed, &ctx, nullptr);
   guint status_sub = 0;
   bool started = false;
 
-  // Pin EnrollStatus to fprintd's unique name, as for verify.
   ctx.fprintd_owner = resolveFprintdOwner(connection);
   if (!ctx.fprintd_owner.empty()) {
     // Subscribe before EnrollStart so no early status is missed.
@@ -772,7 +741,7 @@ bool FingerprintAuth::removeFinger(const std::string& username, const std::strin
     return false;
   }
 
-  // Takes only the finger name, not (username, finger_name)
+  // DeleteEnrolledFinger takes only the finger name.
   GVariant* delete_ret =
       device.call("DeleteEnrolledFinger", g_variant_new("(s)", finger_name.c_str()), nullptr,
                   kFprintdPromptCallTimeoutMs, "delete enrolled finger");

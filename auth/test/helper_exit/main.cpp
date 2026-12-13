@@ -1,7 +1,3 @@
-// Checks the helper exit-code contract (core/helper_exit.h) and how the PAM
-// module maps a real waitpid() status back to a PAM code
-// (pam/helper_status.h). Exits non-zero on any failure.
-
 #include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -25,7 +21,6 @@ void expect(bool cond, const char* what) {
   }
 }
 
-// Status of a child that exits with `code`, or dies from `sig` when non-zero.
 int childStatus(int code, int sig = 0) {
   pid_t pid = fork();
   if (pid == 0) {

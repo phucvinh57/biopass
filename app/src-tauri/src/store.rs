@@ -1,11 +1,6 @@
-//! The user's Biopass data in the root-owned store (/var/lib/biopass, see
-//! auth/core/user_store.h). The app reads it directly: users/<uid> is
-//! root-owned, readable by the user through an ACL. Only `pkexec biopass-store` writes it, and
-//! one Save is one request (settings, custom models, added and removed
-//! faces), so the user is asked for their password once.
-//!
-//! Nothing the user changed is written to their home before that: captured
-//! faces and the edited model list wait in memory (`PendingState`).
+//! The root-owned store (/var/lib/biopass, see auth/core/user_store.h). The
+//! app reads users/<uid> through an ACL. Only `pkexec biopass-store` writes it,
+//! one request per Save. Unsaved changes wait in memory (`PendingState`).
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -35,21 +30,17 @@ pub const MAX_FACES: usize = 64;
 pub const MAX_FACE_BYTES: usize = 32 << 20;
 const MAX_REQUEST_BYTES: usize = 64 << 20;
 
-/// What save_store rejects with when the user dismissed the password prompt.
 pub const SAVE_CANCELLED: &str = pkexec::CANCELLED;
-/// What save_store rejects with when the store changed since it was loaded.
 pub const SAVE_CONFLICT: &str =
     "Your settings were changed somewhere else. Reload them and try again.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum StoreState {
-    /// Nothing saved yet for this user.
     Absent,
     Ok,
-    /// Written for another account name: the uid was given to a new account.
+    /// Written for another account name (the uid was reused).
     Stale,
-    /// There, but the app could not read it.
     Unreadable,
 }
 
@@ -66,7 +57,6 @@ pub struct Snapshot {
     pub generation: u64,
     pub config: Option<String>,
     pub models: Option<String>,
-    /// Face image names, sorted.
     pub faces: Vec<String>,
     dir: PathBuf,
 }
@@ -91,7 +81,6 @@ impl Snapshot {
             .map_err(|e| format!("Failed to read {name}: {e}"))
     }
 
-    /// The saved settings, or the defaults when nothing is saved.
     pub fn config(&self) -> Result<BiopassConfig, String> {
         match &self.config {
             Some(text) => config::parse_config(text)
@@ -100,7 +89,6 @@ impl Snapshot {
         }
     }
 
-    /// The saved custom models.
     pub fn custom_models(&self) -> Result<CustomModels, String> {
         match &self.models {
             Some(text) => models::parse_models_yaml(text)
@@ -173,8 +161,6 @@ fn list_faces(dir: &Path) -> io::Result<Vec<String>> {
     Ok(names)
 }
 
-/// Reads <root>/users/<uid>. `username` is who the app runs as; a store
-/// written for another name is Stale.
 pub fn read_store(root: &Path, uid: u32, username: &str) -> Snapshot {
     let dir = root.join("users").join(uid.to_string());
     let meta = match read_text(&dir.join("meta.yaml"), MAX_META_BYTES) {
@@ -208,7 +194,6 @@ pub fn read_store(root: &Path, uid: u32, username: &str) -> Snapshot {
     read().unwrap_or_else(|_| Snapshot::empty(StoreState::Unreadable, dir.clone()))
 }
 
-/// The current user's store.
 pub fn snapshot() -> Result<Snapshot, String> {
     Ok(read_store(
         Path::new(STORE_ROOT),
@@ -217,14 +202,10 @@ pub fn snapshot() -> Result<Snapshot, String> {
     ))
 }
 
-/// What the user changed since the last Save.
 #[derive(Default)]
 pub struct Pending {
-    /// Captured faces: name and JPEG bytes, in capture order.
     pub added: Vec<(String, Vec<u8>)>,
-    /// Saved faces to remove.
     pub removed: BTreeSet<String>,
-    /// The whole custom model list, when it was edited.
     pub models: Option<CustomModels>,
 }
 
@@ -243,7 +224,6 @@ impl PendingState {
     }
 }
 
-/// One `biopass-store apply` request.
 #[derive(Default)]
 pub struct Change<'a> {
     pub expect_generation: u64,
@@ -254,9 +234,7 @@ pub struct Change<'a> {
     pub remove_faces: Vec<&'a str>,
 }
 
-/// The request as biopass-store reads it from stdin (the format is in
-/// auth/core/store_request.h). A payload is followed directly by the next
-/// record.
+/// The stdin format of biopass-store (auth/core/store_request.h).
 pub fn encode_request(change: &Change) -> Vec<u8> {
     let mut out = Vec::new();
     let payload = |out: &mut Vec<u8>, record: String, bytes: &[u8]| {
@@ -284,8 +262,6 @@ pub fn encode_request(change: &Change) -> Vec<u8> {
     out
 }
 
-/// The message for biopass-store's exit code (auth/store/store_exit.h) or
-/// pkexec's own. None on success.
 fn exit_message(code: Option<i32>) -> Option<String> {
     let msg = match code {
         Some(0) => return None,
@@ -323,24 +299,18 @@ pub struct PendingSummary {
     models_changed: bool,
 }
 
-/// What the configuration page starts from.
 #[derive(Serialize, specta::Type)]
 pub struct StoreView {
     state: StoreState,
-    /// Pass back to save_store.
     #[specta(type = specta_typescript::Number)]
     generation: u64,
-    /// The saved settings; the defaults when nothing is saved.
     config: BiopassConfig,
-    /// Biopass 1.x data is still in the home folder and nothing is saved
-    /// here: the user has to run `sudo biopass-migrate`.
+    /// 1.x data is still in the home folder. The user must run `sudo biopass-migrate`.
     legacy_data: bool,
-    /// Saved settings that are less safe than the defaults.
     warnings: Vec<String>,
     pending: PendingSummary,
 }
 
-/// Biopass 1.x kept config.yaml and faces/ in these directories.
 fn legacy_data_present(app: &AppHandle) -> bool {
     let config = app.path().app_config_dir().map(|d| d.join("config.yaml"));
     let faces = app.path().app_data_dir().map(|d| d.join("faces"));
@@ -376,15 +346,12 @@ pub fn load_store(app: AppHandle, pending: State<'_, PendingState>) -> Result<St
 #[derive(Deserialize, specta::Type)]
 pub struct SaveRequest {
     config: BiopassConfig,
-    /// The generation load_store gave.
     #[specta(type = specta_typescript::Number)]
     generation: u64,
 }
 
-/// Saves the settings together with the pending faces and models: one
-/// request, one password prompt. If the store changed since it was loaded,
-/// nothing is written (SAVE_CONFLICT). Pending changes are kept on any
-/// failure and cleared on success.
+/// One request, one password prompt. Nothing is written if the store changed
+/// since it was loaded (SAVE_CONFLICT). Pending changes survive a failure.
 #[tauri::command]
 pub async fn save_store(
     pending: State<'_, PendingState>,
@@ -392,8 +359,7 @@ pub async fn save_store(
 ) -> Result<(), String> {
     let SaveRequest { config, generation } = request;
     let config_yaml = config::to_yaml(&config)?;
-    // A store that is not ours to keep (previous account, or unreadable) is
-    // replaced as a whole; biopass-store checks that for itself.
+    // A stale or unreadable store is replaced as a whole. biopass-store checks that too.
     let state = snapshot()?.state;
     let replace_stale = matches!(state, StoreState::Stale | StoreState::Unreadable);
     // Only when the page was loaded in that state too (it then showed the
@@ -420,7 +386,7 @@ pub async fn save_store(
 
     run_blocking(TASK, move || apply(&request)).await?;
 
-    // Drop what was saved; keep anything changed while the prompt was open.
+    // Drop what was saved. Keep anything changed while the prompt was open.
     let mut p = pending.lock();
     p.added.retain(|(name, _)| !saved_faces.contains(name));
     p.removed.retain(|name| !saved_removals.contains(name));
@@ -430,8 +396,6 @@ pub async fn save_store(
     Ok(())
 }
 
-/// Forgets captured faces, face removals and model list edits that were
-/// not saved. Returns whether there was anything.
 #[tauri::command]
 pub fn discard_pending(pending: State<'_, PendingState>) -> bool {
     let mut p = pending.lock();
@@ -530,7 +494,6 @@ mod tests {
 
     #[test]
     fn broken_stores_are_unreadable() {
-        // A directory without meta.yaml.
         let (root, _dir) = store(None);
         assert_eq!(
             read_store(root.path(), 1000, "alice").state,
@@ -544,7 +507,6 @@ mod tests {
                 "{meta:?}"
             );
         }
-        // meta.yaml is a symlink.
         let (root, dir) = store(None);
         fs::write(dir.join("real.yaml"), META).unwrap();
         symlink(dir.join("real.yaml"), dir.join("meta.yaml")).unwrap();

@@ -1,6 +1,3 @@
-// Sanity checks for the covered-lens / closed-shutter heuristic
-// (face/common/frame_darkness.h). Exits non-zero on the first failure.
-//
 // Optionally pass image paths to print their luma stats and verdict, e.g. to
 // tune thresholds against frames saved from a real camera:
 //   frame_darkness_test shutter_closed.jpg dim_room.jpg
@@ -22,7 +19,6 @@ void expect(bool cond, const char* what) {
   }
 }
 
-// Uniform grey frame with Gaussian sensor noise.
 ImageRGB noisyFrame(int base, double sigma, unsigned seed) {
   ImageRGB img(320, 240);
   std::mt19937 rng(seed);
@@ -33,7 +29,6 @@ ImageRGB noisyFrame(int base, double sigma, unsigned seed) {
   return img;
 }
 
-// Dark background with a brighter, screen-lit "face" blob in the middle.
 ImageRGB dimRoomFrame() {
   ImageRGB img = noisyFrame(10, 3.0, 7);
   for (int y = 60; y < 180; ++y) {

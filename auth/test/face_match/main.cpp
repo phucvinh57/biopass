@@ -1,8 +1,3 @@
-// How a face match is scored and decided (face/recognition): the score is
-// the cosine similarity of the two embeddings (higher = more alike), and a
-// match needs a similarity strictly above the threshold. Pure, no model
-// needed. Exits non-zero on any failure.
-
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>

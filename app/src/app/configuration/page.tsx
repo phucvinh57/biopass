@@ -19,8 +19,7 @@ import { biopassConfigSchema, validateConfig } from "./-components/validation";
 
 function ConfigurationRouteComponent() {
   const [view, setView] = useState<StoreView | null>(null);
-  // Bumped on every load, so the form (and the face list) starts over from
-  // what is saved.
+  // Bumped on every load so the form and face list reset to what is saved.
   const [loads, setLoads] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -38,8 +37,7 @@ function ConfigurationRouteComponent() {
     reload();
   }, [reload]);
 
-  // No form for a config that can't be read: saving it would replace the
-  // user's file with whatever the form holds.
+  // No form for an unreadable config: saving would overwrite the user's file.
   if (loadError) {
     return (
       <div className="w-full max-w-4xl mx-auto p-6">
@@ -47,7 +45,6 @@ function ConfigurationRouteComponent() {
           <p className="font-medium text-destructive">
             Failed to load the Biopass config
           </p>
-          {/* The error starts with the file's path. */}
           <p className="mt-1 break-all font-mono text-muted-foreground">
             {loadError}
           </p>
@@ -87,19 +84,17 @@ function ConfigurationForm({
   reload,
 }: {
   initialConfig: BiopassConfig;
-  /** The saved data the form started from; a save against an older one is refused. */
+  /** The saved data the form started from. A save against an older one is refused. */
   generation: number;
   reload: () => Promise<void>;
 }) {
   const form = useForm<BiopassConfig>({
-    // Legacy camera fields move into profiles; auth picks the same cameras.
     defaultValues: migrateCameraProfiles(structuredClone(initialConfig)),
     resolver: zodResolver(biopassConfigSchema),
   });
   const { isSubmitting } = form.formState;
 
-  // One save writes the settings, the captured and removed faces and the
-  // model list together, behind one password prompt.
+  // One save, one password prompt: settings, faces and model list go together.
   async function onSave(values: BiopassConfig) {
     let configToSave = structuredClone(values);
 
@@ -109,7 +104,7 @@ function ConfigurationForm({
         await cmd.face.listVideoDevices(),
       );
     } catch (err) {
-      // Raw /dev/videoN values still work; they get pinned on a later save.
+      // Raw /dev/videoN values still work. They get pinned on a later save.
       console.error("Failed to list video devices:", err);
     }
 
@@ -124,7 +119,7 @@ function ConfigurationForm({
     } catch (err) {
       const message = String(err);
       if (message === SAVE_CANCELLED) {
-        // Nothing was written; the form and the unsaved faces are kept.
+        // Nothing was written. The form and the unsaved faces are kept.
         toast.info("Not saved: the password prompt was cancelled.");
       } else if (message === SAVE_CONFLICT) {
         toast.error(message, {
@@ -161,8 +156,6 @@ function ConfigurationForm({
     };
   }, [submit]);
 
-  // Back to what is saved: drops form edits, captured faces, face removals
-  // and model list changes.
   async function handleReset() {
     try {
       await cmd.config.discardPending();

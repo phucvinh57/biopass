@@ -33,8 +33,6 @@ inline constexpr char kModelsRequestHeader[] = "BIOPASS-MODELS 1";
 inline constexpr size_t kMaxStoreRequestBytes = 64u << 20;
 inline constexpr size_t kMaxModelsPerRequest = 16;
 
-// Reads lines and byte blocks from an fd with one deadline for the whole
-// request and a cap on its total size.
 class FramedReader {
  public:
   FramedReader(int fd, size_t max_total, std::chrono::seconds timeout);
@@ -49,7 +47,6 @@ class FramedReader {
   bool atEnd();
 
  private:
-  // Fills buf_ with at least one more byte. False at end of input or error.
   bool fill();
 
   int fd_;
@@ -60,15 +57,12 @@ class FramedReader {
   bool eof_ = false;
 };
 
-// Parses a whole `biopass-store apply` request. False on anything that is
-// not exactly the format above (unknown record, repeated config or models,
-// bad number, missing "end", trailing bytes). Sizes are capped here; names
-// and contents are checked by applyStoreChange().
+// False on anything that is not exactly the format above. Sizes are capped
+// here. Names and contents are checked by applyStoreChange().
 bool readStoreRequest(FramedReader& in, StoreChange& change);
 
 enum class ModelRecord { Model, End, Bad };
 
-// After readModelsHeader(), reads one `model` record or the final `end`.
 bool readModelsHeader(FramedReader& in);
 ModelRecord readModelRecord(FramedReader& in, std::string& sha256, std::string& bytes);
 

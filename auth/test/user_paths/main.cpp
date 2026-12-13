@@ -1,8 +1,3 @@
-// Checks resolveUser (core/user_paths.h), and that nothing is ever read from
-// a home directory: a home holding Biopass 1.x config and faces gives no
-// config, no faces and no models unless the root-owned store has them
-// (core/user_store.h). Exits non-zero on any failure.
-
 #include <pwd.h>
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -37,8 +32,7 @@ bool writeFile(const std::string& path, const std::string& text) {
   return static_cast<bool>(out);
 }
 
-// $HOME with a config and an enrolled face, where the old $HOME fallback
-// found them.
+// $HOME with a config and an enrolled face, which must never be read.
 bool fillHome(const std::string& home) {
   const std::string config = home + "/.config/com.ticklab.biopass";
   const std::string data = home + "/.local/share/com.ticklab.biopass";
@@ -64,7 +58,6 @@ int main() {
   expect(fillHome(home), "fill temp home with config and a face");
   setenv("HOME", home, 1);
 
-  // An empty store root: whatever $HOME holds, there is no data.
   const biopass::StoreRoot empty_root{home, "store", geteuid()};
   expect(!biopass::UserStore::open(kUnknown, empty_root), "unknown user: no store");
   expect(!biopass::UserData::load(kUnknown, empty_root).store,

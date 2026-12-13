@@ -1,8 +1,3 @@
-// How the YOLOv8-face detector output is turned into boxes
-// (face/detection/utils.h non_max_suppression): the confidence cut, xywh ->
-// xyxy, and greedy IoU suppression by confidence. Pure box maths, no model
-// needed. Exits non-zero on any failure.
-
 #include <cstdio>
 #include <vector>
 
@@ -50,7 +45,6 @@ std::vector<RawDet> run(const std::vector<Pred>& preds, float conf = 0.25f, floa
                              max_det);
 }
 
-// A box given as corners, as a prediction with `score`.
 Pred box(float x1, float y1, float x2, float y2, float score) {
   return {(x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1, score};
 }
@@ -73,7 +67,7 @@ void checkConversionAndCut() {
   dets = run({{10, 10, 4, 4, 0.5f}}, 0.6f);
   expect(dets.empty(), "conf_thres is the caller's, not a fixed 0.25");
 
-  // The score is a sigmoid in [0, 1]; anything lower is read as 0.
+  // The score is a sigmoid in [0, 1]. Anything lower is read as 0.
   dets = run({{10, 10, 4, 4, -1.0f}}, 0.0f);
   expect(dets.size() == 1 && dets[0].conf == 0.0f,
          "a negative score counts as 0, so conf_thres 0 keeps it with conf 0");

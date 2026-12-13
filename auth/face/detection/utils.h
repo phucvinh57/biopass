@@ -22,9 +22,7 @@ struct PixelBox {
   int x1, y1, x2, y2;
 };
 
-// Clamps a box in image coordinates to [0, width] x [0, height] before the
-// int cast (truncating, as before). nullopt for non-finite coordinates or a
-// box with no whole pixel inside the image.
+// nullopt for non-finite coordinates or a box with no whole pixel inside the image.
 std::optional<PixelBox> clampBoxToImage(const RawDet& det, int width, int height);
 
 }  // namespace biopass

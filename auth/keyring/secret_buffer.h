@@ -28,7 +28,6 @@ class SecretBuffer {
   SecretBuffer(const SecretBuffer&) = delete;
   SecretBuffer& operator=(const SecretBuffer&) = delete;
 
-  // False (and the buffer is left empty) if `len` exceeds kMaxSecretLen.
   bool assign(const void* src, size_t len) {
     clear();
     if (len > kMaxSecretLen) {
@@ -39,7 +38,6 @@ class SecretBuffer {
     return true;
   }
 
-  // For writing in place (e.g. read()): fill data(), then setSize().
   uint8_t* data() { return data_; }
   const uint8_t* data() const { return data_; }
   const char* c_str() const { return reinterpret_cast<const char*>(data_); }
@@ -56,7 +54,6 @@ class SecretBuffer {
     return true;
   }
 
-  // True when the secret holds no NUL byte (it must survive as a C string).
   bool isCString() const { return memchr(data_, 0, size_) == nullptr; }
 
   bool equals(const SecretBuffer& other) const {

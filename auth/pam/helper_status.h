@@ -7,12 +7,10 @@
 
 namespace biopass {
 
-// Maps a waitpid() status of `biopass-helper auth` to the PAM result. Fails
-// closed: only a normal exit with HelperExit::Ok is PAM_SUCCESS; signals and
-// unknown codes are PAM_AUTH_ERR.
+// Fails closed: only a normal exit with HelperExit::Ok is PAM_SUCCESS.
 inline int pamCodeForHelperStatus(int wait_status) {
   if (!WIFEXITED(wait_status)) {
-    return PAM_AUTH_ERR;  // e.g. killed by a signal
+    return PAM_AUTH_ERR;
   }
   switch (WEXITSTATUS(wait_status)) {
     case exitCode(HelperExit::Ok):

@@ -1,6 +1,6 @@
 // biopass-keyring: saves or forgets the user's login password for keyring
 // unlock (docs/Keyring.md). seal and forget run only as
-// `pkexec biopass-keyring <cmd>` from the Biopass app; the polkit action
+// `pkexec biopass-keyring <cmd>` from the Biopass app. The polkit action
 // (com.ticklab.biopass.policy) asks the user to authenticate as themselves.
 // update runs only from the PAM module, as root without pkexec.
 //
@@ -78,8 +78,6 @@ std::optional<uid_t> uidFor(const std::string& username) {
   return pw.pw_uid;
 }
 
-// Reads stdin to EOF into `out`. False when it is empty, longer than
-// kMaxSecretLen, holds a NUL, or doesn't end within kStdinTimeout.
 bool readPassword(biopass::SecretBuffer& out) {
   const auto deadline = std::chrono::steady_clock::now() + kStdinTimeout;
   uint8_t chunk[biopass::kMaxSecretLen + 1];
@@ -112,7 +110,7 @@ bool readPassword(biopass::SecretBuffer& out) {
     }
     got += static_cast<size_t>(n);
     if (got > biopass::kMaxSecretLen) {
-      break;  // too long
+      break;
     }
   }
   ok = ok && out.assign(chunk, got) && out.isCString();
@@ -123,8 +121,6 @@ bool readPassword(biopass::SecretBuffer& out) {
   return ok;
 }
 
-// Verifies `password` against /etc/shadow, TPM-seals it and stores it for
-// `uid`, replacing any saved one.
 int sealPassword(uid_t uid, const std::string& username, biopass::SecretBuffer& password,
                  bool pcr7) {
   switch (biopass::verifyLocalPassword(username, password.c_str())) {
@@ -156,8 +152,7 @@ int sealPassword(uid_t uid, const std::string& username, biopass::SecretBuffer& 
     case biopass::TpmStatus::PcrUnsupported:
       return fail(KeyringExit::PcrUnsupported, "TPM cannot bind the seal to PCR 7");
     default: {
-      // The backend's failing step, when it has one: the app hides stderr, so
-      // this is for a run by hand and for support reports.
+      // The app hides stderr, so this is for hand runs and support reports.
       const std::string detail = tpm->lastErrorDetail();
       if (!detail.empty()) {
         return fail(KeyringExit::TpmError, ("TPM sealing failed (" + detail + ")").c_str());
@@ -178,7 +173,7 @@ int sealPassword(uid_t uid, const std::string& username, biopass::SecretBuffer& 
   if (biopass::writeSealed(store, uid, data) != biopass::StoreResult::Ok) {
     return fail(KeyringExit::StorageError, "could not write /var/lib/biopass/keyring");
   }
-  // Only for display; the password is already saved, so this can't fail the save.
+  // Only for display. The password is already saved, so this can't fail the save.
   biopass::writeSealedMode(store, uid, pcr7);
   return biopass::keyringExitCode(KeyringExit::Ok);
 }
@@ -195,7 +190,6 @@ int seal(uid_t uid, const std::string& username, bool pcr7) {
   return code;
 }
 
-// Replaces the saved password of `username`, if any, with the one on stdin.
 // Nothing saved is success: there is nothing to keep in sync.
 int update(const std::string& username) {
   biopass::SecretBuffer password;
@@ -243,7 +237,7 @@ int main(int argc, char** argv) {
   const struct rlimit no_core = {0, 0};
   setrlimit(RLIMIT_CORE, &no_core);
   umask(077);
-  // tpm2-tss logs to stderr by default; the app shows only our own line.
+  // tpm2-tss logs to stderr by default. The app shows only our own line.
   setenv("TSS2_LOG", "all+NONE", 1);
 
   static constexpr char kUsage[] = "usage: biopass-keyring seal [--pcr7] | forget | update USER";

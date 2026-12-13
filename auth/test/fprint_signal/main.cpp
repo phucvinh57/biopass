@@ -1,6 +1,3 @@
-// Checks how fprintd VerifyStatus and EnrollStatus signals are filtered and
-// mapped to a result (fingerprint/fprint_signal.h). Exits non-zero on failure.
-
 #include <cstdio>
 
 #include "fprint_signal.h"

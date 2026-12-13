@@ -4,7 +4,7 @@ Desktop environments such as GNOME and KDE ask for your password or fingerprint 
 
 ![Interactive Auth](./images/interactive-auth.png)
 
-This dialog is handled by [Polkit](https://github.com/polkit-org/polkit). Its strict device-access policy can stop Biopass from running there. To fix it:
+[Polkit](https://github.com/polkit-org/polkit) handles this dialog. Its strict device-access policy can stop Biopass from running there. To fix it:
 
 1. Create a systemd override for `polkit-agent-helper`
     ```bash
@@ -32,7 +32,6 @@ This dialog is handled by [Polkit](https://github.com/polkit-org/polkit). Its st
 4. In Biopass's UI, remove `pkexec` and `polkit-1` from the ignored services list. ![Ignore services](images/ignore-services.png)
 5. Run `pkexec id`. If the override works, the camera opens and the polkit password window does not appear.
 
-
 ## What Biopass itself asks polkit for
 
 The app changes root-owned data ([Data.md](Data.md)) through `pkexec`, with three actions (`/usr/share/polkit-1/actions/com.ticklab.biopass.policy`):
@@ -43,4 +42,4 @@ The app changes root-owned data ([Data.md](Data.md)) through `pkexec`, with thre
 | `com.ticklab.biopass.models` | `biopass-models`: AI models shared by all users | an administrator's password |
 | `com.ticklab.biopass.keyring` | `biopass-keyring`: saved login password | your own password, every time |
 
-Keep `pkexec` and `polkit-1` in the ignored services list unless you need Biopass there: with them removed, a face match answers these prompts too, so whoever can show your face to the camera can change your Biopass settings.
+Keep `pkexec` and `polkit-1` in the ignored services list unless you need Biopass there. With them removed, a face match answers these prompts too, so whoever can show your face to the camera can change your Biopass settings.

@@ -14,25 +14,20 @@
 
 namespace biopass {
 
-// Contents of an .onnx file, read with readRegularFile() (core/user_file.h)
-// so a device or FIFO is never loaded as a model.
+// Read with readRegularFile() so a device or FIFO is never loaded as a model.
 struct ModelBytes {
   std::string data;
 };
 
-// Reads a regular model file the caller may open directly (see
-// core/user_file.h). Throws std::runtime_error on failure.
+// For paths the caller may open directly (see core/user_file.h).
 ModelBytes loadModelFile(const std::string& path);
 
-// ONNX Runtime plumbing (env, session, allocator, I/O names) shared by the
-// detection, recognition and anti-spoofing engines.
 class OnnxSession {
  public:
   OnnxSession(const ModelBytes& model, const char* log_name);
 
   std::vector<Ort::Value> run(std::vector<float>& input, const std::vector<int64_t>& shape);
 
-  // Shape of the first model input; dynamic dimensions are -1.
   std::vector<int64_t> inputShape() const;
 
  private:
@@ -45,19 +40,14 @@ class OnnxSession {
   std::vector<const char*> output_names_cstr_;
 };
 
-// Text up to the first '\n'. ONNX Runtime's load errors can run to many
-// lines; logs keep only the first.
+// Logs keep only the first line of ONNX Runtime's multi-line load errors.
 inline std::string firstLine(const std::string& text) { return text.substr(0, text.find('\n')); }
 
-// Builds an engine (OnnxSession, or a class taking ModelBytes first) from the
-// model named by `sha256` in the root-owned model store (core/model_store.h).
-// readStoreModel() checks the store's ownership and refuses a model that
-// keeps tensor data in another file, so ONNX Runtime has nothing to open by
-// itself. Reading the model and building the session still run as the user
-// (fs_user.h): the store is world-readable, and a file ONNX Runtime did open
-// would get the user's permissions, not root's. Pool threads started here
-// keep the user's filesystem ids, which only takes privileges away. Throws on
-// any failure.
+// Builds an engine from the model named by `sha256` in the root-owned store.
+// readStoreModel() refuses a model with external tensor data, so ONNX Runtime opens
+// no file itself. Reading and building run as the user (fs_user.h): the store is
+// world-readable, and any file ONNX Runtime did open would get the user's
+// permissions, not root's. Pool threads keep the user's filesystem ids.
 template <typename Engine, typename... Args>
 std::unique_ptr<Engine> makeEngineFromStore(const std::string& username, const StoreRoot& root,
                                             const std::string& sha256, Args&&... args) {

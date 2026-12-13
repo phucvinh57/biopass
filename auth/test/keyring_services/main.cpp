@@ -1,6 +1,3 @@
-// Checks which PAM services get the saved keyring password
-// (keyring/keyring_services.h): login screens only.
-
 #include <cstdio>
 #include <string>
 

@@ -1,6 +1,3 @@
-// V4L2 fourcc mapping and format choice for the direct V4L2 fallback
-// (face/common/v4l2_capture.h). Exits non-zero on any failure.
-
 #include <libcamera/formats.h>
 #include <linux/videodev2.h>
 #include <sys/stat.h>

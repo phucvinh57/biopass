@@ -18,10 +18,6 @@ interface Props {
   antiSpoofModels: Model[];
 }
 
-/**
- * AI anti-spoofing model and its threshold, inside FaceModelsSection's card.
- * IR cameras are per profile.
- */
 export function AntiSpoofingSection({ antiSpoofModels }: Props) {
   const {
     formState: { errors },

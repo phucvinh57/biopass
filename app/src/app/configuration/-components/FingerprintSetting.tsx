@@ -88,7 +88,6 @@ export function FingerprintSetting() {
         id: toastId,
       });
 
-      // The backend already recorded this finger; just update the UI.
       setEnrolledFingers((prev) => [...prev, selectedFinger]);
       setSelectedFinger("");
     } catch (err) {
@@ -107,7 +106,6 @@ export function FingerprintSetting() {
         formattedName.charAt(0).toUpperCase() + formattedName.slice(1);
       toast.success(`${capitalizedName} deleted`);
 
-      // The backend already removed this finger; just update the UI.
       setEnrolledFingers((prev) => prev.filter((f) => f !== fingerName));
     } catch (err) {
       toast.error(`Delete failed: ${err}`);

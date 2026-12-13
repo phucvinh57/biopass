@@ -1,5 +1,4 @@
-// Checks biopass::hasImageExtension (core/auth_config.h) against cases.txt,
-// the table the app's face.rs tests read too. Exits non-zero on any failure.
+// The cases in cases.txt are shared with the app's face.rs tests.
 
 #include <cstdio>
 #include <fstream>

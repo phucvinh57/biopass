@@ -7,7 +7,6 @@
 
 namespace biopass {
 
-// True for a logind session that is graphical and not closing.
 bool isRunningGraphicalSession(std::string_view type, std::string_view state);
 
 // Asks logind whether `uid` has a running desktop session. False on any error.

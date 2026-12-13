@@ -5,15 +5,14 @@ namespace biopass {
 // Tracks how far a libcamera session got so teardown runs in the right order:
 // stop -> (disconnect, unmap) -> free requests/buffers -> release.
 //
-// A started camera owns its queued requests until stop() returns, and
-// release() refuses a camera that isn't stopped. The only ways out of
-// "started" are markStopped() and markDisconnected(), so a failed setup step
-// can't skip stop().
+// release() refuses a camera that isn't stopped, and a started camera owns its
+// requests until stop() returns. Only markStopped() and markDisconnected() leave
+// "started", so a failed setup step can't skip stop().
 //
 // When the camera is unplugged while running, libcamera forces it back to
-// Configured without cancelling its requests: stop() then returns 0 and does
+// Configured without cancelling its requests. stop() then returns 0 and does
 // nothing, and the pipeline may still hold the requests. Those buffers are
-// kept (leaked) rather than freed; release() is still allowed. The state
+// kept (leaked) rather than freed, and release() is still allowed. The state
 // change comes before the disconnected signal, so a failed queueRequest() or a
 // request still pending after stop() is treated the same way.
 class CameraLifecycle {
@@ -21,8 +20,7 @@ class CameraLifecycle {
   void markAcquired() { acquired_ = true; }
   void markStarted() { started_ = true; }
 
-  // `ok` is false when stop() failed; the camera may then still be running,
-  // so its buffers are kept and it is not released.
+  // stop() failed, so the camera may still run. Keep its buffers, don't release.
   void markStopped(bool ok) {
     started_ = false;
     if (!ok) {
@@ -36,12 +34,10 @@ class CameraLifecycle {
       requests_held_ = true;
     }
   }
-  // A queueRequest() failed or a request is still pending after stop(): the
-  // pipeline may hold requests, so keep the buffers. stop() still runs.
+  // A queueRequest() failed or a request is still pending after stop(): keep the buffers.
   void markRequestsHeld() { requests_held_ = true; }
   void markReleased() { acquired_ = false; }
 
-  // Running and usable for capture.
   bool isStarted() const { return started_; }
   bool needsStop() const { return started_; }
   bool canFreeBuffers() const { return !started_ && !requests_held_; }

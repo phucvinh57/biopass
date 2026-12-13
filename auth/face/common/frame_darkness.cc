@@ -17,7 +17,6 @@ LumaStats measureLuma(const ImageRGB& image, int step) {
   size_t count = 0;
   for (int y = 0; y < image.height; y += step) {
     for (int x = 0; x < image.width; x += step) {
-      // Integer BT.601 luma: (77 R + 150 G + 29 B) / 256.
       const int luma =
           (77 * image.at(y, x, 0) + 150 * image.at(y, x, 1) + 29 * image.at(y, x, 2)) >> 8;
       sum += luma;

@@ -15,9 +15,7 @@ namespace biopass {
 
 namespace {
 
-// Ends the method's session. end() lets a throwing teardown reach the caller;
-// if end() was never reached (an exception is unwinding) the destructor ends
-// the session and swallows anything it throws.
+// The destructor swallows exceptions because it may run during unwinding.
 class MethodSessionGuard {
  public:
   explicit MethodSessionGuard(IAuthMethod& method) : method_(method) {}
@@ -45,8 +43,8 @@ class MethodSessionGuard {
   bool ended_ = false;
 };
 
-// A method that got past its first attempt was tried, so going unavailable
-// later (e.g. camera unplugged mid-scan) is a failure, not "nothing ran".
+// Unavailable after the first attempt (camera unplugged mid-scan) is a
+// failure, not "nothing ran".
 AuthResult finalResult(AuthResult last, uint32_t attempts) {
   if (last == AuthResult::Unavailable && attempts > 1) {
     return AuthResult::Failure;
@@ -54,8 +52,6 @@ AuthResult finalResult(AuthResult last, uint32_t attempts) {
   return last;
 }
 
-// Sets `cancel` once `deadline` passes, until destroyed. No thread when there
-// is no deadline.
 class DeadlineWatch {
  public:
   DeadlineWatch(std::chrono::steady_clock::time_point deadline, std::atomic<bool>& cancel) {
@@ -91,9 +87,6 @@ class DeadlineWatch {
   std::thread thread_;
 };
 
-// Runs `method`'s attempts until one is final, its retries run out or
-// `cancel` is set (retry sleeps wake for it too). Cancelled before the first
-// attempt = Failure.
 AuthResult runAttempts(IAuthMethod& method, const std::string& username, const AuthConfig& config,
                        std::atomic<bool>& cancel) {
   RetryStrategy retry_strategy(method.getRetries());
@@ -120,8 +113,6 @@ AuthResult runAttempts(IAuthMethod& method, const std::string& username, const A
   return finalResult(result, attempts);
 }
 
-// A method that throws while checking availability is treated as not
-// available: nothing was attempted.
 bool isAvailableNoThrow(const IAuthMethod& method) {
   try {
     return method.isAvailable();
@@ -133,20 +124,16 @@ bool isAvailableNoThrow(const IAuthMethod& method) {
   return false;
 }
 
-// Runs one method's whole session. Any exception (ONNX Runtime, bad_alloc,
-// a non-std throw) ends it as a Failure, never Success, and never reaches a
-// std::async future or main, where it would terminate the helper.
+// Any exception ends as a Failure, never Success, and must not escape to a
+// std::async future or main.
 AuthResult runMethod(IAuthMethod& method, const std::string& username, const AuthConfig& config,
                      std::atomic<bool>& cancel) {
   try {
-    // Guard first: a begin that throws halfway (camera open, models not)
-    // still gets its session ended.
     MethodSessionGuard session_guard(method);
     method.beginAuthenticationSession();
     const AuthResult result = runAttempts(method, username, config, cancel);
     if (result == AuthResult::Success) {
-      // Parallel: stop the siblings now, not after this method's teardown
-      // (fprintd's VerifyStop/Release can take seconds).
+      // Stop parallel siblings now. fprintd teardown can take seconds.
       cancel.store(true);
     }
     session_guard.end();
@@ -183,8 +170,6 @@ AuthOutcome AuthManager::authenticate(const std::string& username) {
     spdlog::set_level(spdlog::level::off);
   }
 
-  // Set when the run should wind down: the deadline passed, or (parallel) a
-  // method succeeded. Methods get it as their cancel signal.
   std::atomic<bool> cancel{false};
   DeadlineWatch watch(this->deadline_, cancel);
 
@@ -211,7 +196,6 @@ AuthOutcome AuthManager::runSequential(const std::string& username, std::atomic<
       continue;
     }
 
-    // Let each method show its own prompt.
     resetScanStart();
     const AuthResult result = runMethod(*method, username, this->config_, cancel);
 
@@ -256,8 +240,6 @@ AuthOutcome AuthManager::runParallel(const std::string& username, std::atomic<bo
       continue;
     }
 
-    // A success sets `cancel` (in runMethod), so the other methods leave their attempt or
-    // retry sleep and the joins below return promptly.
     futures.push_back(
         std::async(std::launch::async, [&method, &username, &config = this->config_, &cancel]() {
           const AuthResult result = runMethod(*method, username, config, cancel);

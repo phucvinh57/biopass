@@ -12,8 +12,6 @@ namespace biopass {
 
 namespace {
 
-// Opens the store directory (and its parent). Returns the store dir fd, or -1
-// with `result` set.
 int openStore(const SealedStore& store, bool create, StoreResult& result) {
   const size_t slash = store.dir.find_last_of('/');
   if (slash == std::string::npos || slash == 0 || slash + 1 == store.dir.size()) {
@@ -36,8 +34,6 @@ int openStore(const SealedStore& store, bool create, StoreResult& result) {
   return dir;
 }
 
-// Atomically replaces `name` in the store with `data` (temp file, fsync,
-// rename, fsync dir), creating the directories as needed.
 StoreResult writeAtomic(const SealedStore& store, const std::string& name,
                         const std::vector<uint8_t>& data, mode_t mode) {
   StoreResult result = StoreResult::Error;
@@ -50,7 +46,6 @@ StoreResult writeAtomic(const SealedStore& store, const std::string& name,
   constexpr int kTmpFlags = O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC;
   int raw = openat(dir.get(), tmp.c_str(), kTmpFlags, 0600);
   if (raw < 0 && errno == EEXIST) {
-    // Left over from an interrupted save.
     unlinkat(dir.get(), tmp.c_str(), 0);
     raw = openat(dir.get(), tmp.c_str(), kTmpFlags, 0600);
   }

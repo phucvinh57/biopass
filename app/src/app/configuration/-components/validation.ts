@@ -6,10 +6,8 @@ import { referencedModelIds } from "@/lib/models";
 import type { BiopassConfig } from "@/types/config";
 import { hasIrChoice } from "./face/selectValue";
 
-// Ranges come from CONFIG_LIMITS in app/src-tauri/src/config.rs, which the
-// config_golden ctest checks against auth/core/auth_config.h. The helper
-// clamps retries, delays and timeouts above the maxima, and turns face off
-// for a threshold outside its range.
+// Ranges mirror CONFIG_LIMITS in app/src-tauri/src/config.rs. The helper clamps values above the maxima
+// and turns face off for a threshold outside its range.
 const limits = CONFIG_LIMITS;
 
 const thresholdSchema = z
@@ -23,7 +21,6 @@ const thresholdSchema = z
     `Threshold must be at most ${limits.threshold.max * 100}%`,
   );
 
-// A whole number in `range`; `unit` follows the bounds in messages.
 function intSchema(
   label: string,
   range: { readonly min: number; readonly max: number },
@@ -119,8 +116,7 @@ export const biopassConfigSchema = z.object({
   }),
 });
 
-// Model checks need the live model list, so they run as a separate
-// async pass instead of in the zod schema's synchronous superRefine.
+// Model checks need the live model list, so they run async outside the zod schema.
 export async function validateConfig(config: BiopassConfig): Promise<boolean> {
   const models = await cmd.models.list();
   const modelsById = new Map(models.map((m) => [m.id, m]));
@@ -162,8 +158,7 @@ export async function validateConfig(config: BiopassConfig): Promise<boolean> {
     }
   }
 
-  // Only the models authentication would load: a model that is not
-  // installed under a disabled method must not block saving.
+  // Only models auth would load: a missing model under a disabled method must not block saving.
   for (const modelId of referencedModelIds(config, {
     includeDisabled: false,
   })) {

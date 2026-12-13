@@ -7,9 +7,9 @@
 namespace biopass {
 
 // PAM services of login screens, the only ones where biopass-helper hands the
-// saved password to PAM: that is where pam_gnome_keyring / pam_kwallet pick it
-// up. sudo, su and polkit never get it. Lock screens that reuse one of these
-// services as root (GNOME's unlocks through gdm-password) do; ones that run
+// saved password to PAM, where pam_gnome_keyring / pam_kwallet pick it up.
+// sudo, su and polkit never get it. Lock screens that reuse one of these
+// services as root (GNOME's unlocks through gdm-password) get it. Ones that run
 // PAM as the user can't read the sealed file.
 inline constexpr std::array<std::string_view, 8> kKeyringServices = {
     "gdm-password", "sddm", "plasmalogin", "lightdm", "login", "greetd", "lxdm", "ly",

@@ -28,12 +28,6 @@ function Notice({
   );
 }
 
-/**
- * What the user has to know or do about their saved data
- * (/var/lib/biopass): data left in the home folder by Biopass 1.x, model
- * files that are not installed, a store that is not theirs, and saved
- * settings that are less safe than the defaults.
- */
 export function StoreNotices() {
   const [view, setView] = useState<StoreView | null>(null);
   const [models, setModels] = useState<Model[]>([]);

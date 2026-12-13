@@ -1,8 +1,3 @@
-// Checks scanOnnx() (core/onnx_scan.h): a model with inline tensors is Clean,
-// external data is found wherever a tensor can sit, and broken or too deeply
-// nested input is Malformed. Also checks SHA-256 (core/sha256.h) against the
-// FIPS 180-4 vectors, and the repo's models against the built-in pins.
-
 #include <string>
 
 #include "builtin_models.h"
@@ -16,7 +11,6 @@ using biopass::scanOnnx;
 
 namespace {
 
-// NodeProto "If" with one attribute.
 std::string nodeWithAttribute(const std::string& attribute) {
   return bytesField(4, "If") + bytesField(5, bytesField(1, "a") + attribute);
 }
@@ -63,7 +57,6 @@ void scanChecks() {
   // TrainingInfoProto.algorithm = 2, ModelProto.training_info = 20.
   expect(scanOnnx(cleanModel() + bytesField(20, bytesField(2, subgraph))) == OnnxScan::ExternalData,
          "external data in a training graph");
-  // data_location without any external_data entry.
   expect(scanOnnx(modelWithGraph(addGraph(tensorW() + intField(14, 1)))) == OnnxScan::ExternalData,
          "data_location = EXTERNAL alone");
   // A second graph field is merged by protobuf: it must be scanned too.
@@ -76,7 +69,6 @@ void scanChecks() {
   expect(scanOnnx(clean.substr(0, clean.size() - 5)) == OnnxScan::Malformed, "truncated model");
   expect(scanOnnx(bytesField(7, addGraph(tensorW()))) == OnnxScan::Malformed, "no ir_version");
 
-  // Subgraphs nested deeper than the scanner follows.
   std::string nested = addGraph(external);
   for (int i = 0; i < 40; ++i) {
     nested = addGraph(tensorW(), bytesField(1, nodeWithAttribute(bytesField(6, nested))));
@@ -98,7 +90,6 @@ void shaChecks() {
              "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0",
          "SHA-256 of a million a");
 
-  // Fed in odd pieces, across block boundaries.
   const std::string data(300, 'x');
   biopass::Sha256 pieces;
   pieces.update(data.data(), 1);
@@ -117,7 +108,7 @@ void shaChecks() {
   expect(!isSha256Hex(std::string(63, 'a') + std::string(1, '\0')), "NUL is refused");
 }
 
-// The repo's models (Git LFS; pointer files in a checkout without LFS).
+// The repo's models (Git LFS, so pointer files in a checkout without LFS).
 void pinChecks(const std::string& models_dir) {
   static const struct {
     const char* id;

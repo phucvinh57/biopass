@@ -1,8 +1,5 @@
-// Checks that files the user controls, face images included, are read only
-// when they are regular files (core/user_file.h): no device, FIFO or
-// oversized file is read, and nothing blocks. Runs as any user; the extra
-// checks for the root helper run when started with sudo or inside
-// `unshare --map-root-user --map-auto`.
+// The extra checks for the root helper run when started with sudo or inside `unshare
+// --map-root-user --map-auto`.
 
 #include <stdlib.h>
 #include <sys/stat.h>
@@ -58,7 +55,7 @@ void checkReadRegularFile(const std::string& dir) {
   expect(!biopass::readRegularFile(zero, 1024), "symlink to /dev/zero is refused");
   expect(!biopass::readRegularFile("/dev/null", 1024), "character device is refused");
 
-  // A FIFO with no writer would block a plain open() forever; alarm() turns
+  // A FIFO with no writer would block a plain open() forever. alarm() turns
   // a hang into a failed run.
   const std::string fifo = dir + "/fifo";
   expect(mkfifo(fifo.c_str(), 0600) == 0, "create FIFO");
@@ -67,7 +64,6 @@ void checkReadRegularFile(const std::string& dir) {
   alarm(0);
 }
 
-// Enrolled face images go through the same reader (face/image_io.h).
 void checkImages(const std::string& dir) {
   const uint8_t pixels[2 * 2 * 3] = {255, 0, 0, 0, 255, 0, 0, 0, 255, 10, 20, 30};
   const std::string png = dir + "/face.png";
@@ -81,8 +77,6 @@ void checkImages(const std::string& dir) {
   expect(decodeImage("not an image").empty(), "garbage bytes decode to an empty image");
 }
 
-// Root reading through a path the user controls must get only what the user
-// could read.
 void checkReadUserFileAsRoot(const std::string& dir) {
   const std::string user = "nobody";
   chmod(dir.c_str(), 0755);

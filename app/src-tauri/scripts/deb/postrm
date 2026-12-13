@@ -2,9 +2,7 @@
 
 set -e
 
-# Every user's settings, faces, saved keyring passwords and the installed
-# models (docs/Data.md), and the helper's logs, go with a purge, like other
-# package state. A plain remove keeps them for a reinstall.
+# A purge deletes all user data (docs/Data.md) and logs. A remove keeps it.
 if [ "$1" = purge ]; then
     rm -rf /var/lib/biopass /var/log/biopass
 fi

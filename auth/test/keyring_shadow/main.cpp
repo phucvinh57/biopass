@@ -1,6 +1,3 @@
-// Checks password verification against crypt(3) hashes
-// (keyring/shadow_check.h), with hashes made here for yescrypt and SHA-512.
-
 #include <crypt.h>
 #include <errno.h>
 #include <unistd.h>
@@ -65,7 +62,7 @@ int main() {
   expect(biopass::verifyAgainstHash("x", "$nope$abc") == PasswordCheck::Error,
          "unknown method is an error");
   // A shadow file that can't be read is not "no account" (not root here, or
-  // SELinux at the login screen); with a readable one, the user is unknown.
+  // SELinux at the login screen). With a readable one, the user is unknown.
   if (access("/etc/shadow", R_OK) == 0 || (errno != EACCES && errno != EPERM)) {
     expect(biopass::verifyLocalPassword("biopass-no-such-user-xyz", "x") ==
                PasswordCheck::NoLocalAccount,

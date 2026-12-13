@@ -1,10 +1,3 @@
-// Checks the root-owned stores in a temp dir owned by the test user:
-// - core/secure_dir.h: every directory on the way is checked;
-// - core/model_store.h: models named by hash, refused when unsafe or not
-//   plain ONNX;
-// - core/user_store.h: a user's config, models and faces, replaced as one
-//   generation, with every input validated before anything is written.
-
 #include <endian.h>
 #include <fcntl.h>
 #include <pwd.h>
@@ -127,7 +120,6 @@ void modelStoreChecks(const std::string& tmp) {
          "group-writable store dir is refused for writes");
   chmod(models.c_str(), 0755);
 
-  // Content that is not plain ONNX is refused on read, whatever its name.
   const std::string external = externalDataModel("weights.bin");
   const std::string external_sha = biopass::sha256Hex(external);
   expect(biopass::installStoreModel(root, external_sha, external) == StoreWrite::Ok,
@@ -166,7 +158,7 @@ void userStoreChecks(const std::string& tmp, const std::string& defaults_yaml) {
   mkdir((tmp + "/var").c_str(), 0755);
   const biopass::StoreUser user{geteuid(), getegid(), self->pw_name};
   const std::string dir = tmp + "/var/biopass/users/" + std::to_string(user.uid);
-  // The app-only key is not part of the stored config; the parser ignores it.
+  // The app-only key is not part of the stored config. The parser ignores it.
   const std::string config = defaults_yaml;
   expect(!config.empty(), "defaults.yaml is readable");
 
@@ -199,7 +191,7 @@ void userStoreChecks(const std::string& tmp, const std::string& defaults_yaml) {
            path + ": readable by the user through an ACL, not by the group");
   }
   // A helper run as the user (a lock screen) may search users/ but not read
-  // it (#276). Run non-root, dropping our own read bit reproduces that; root
+  // it. Dropping our own read bit reproduces that when run non-root. Root
   // reads it anyway, so the check proves nothing then.
   if (geteuid() == 0) {
     std::printf("SKIP search-only users dir check: running as root\n");
@@ -239,7 +231,6 @@ void userStoreChecks(const std::string& tmp, const std::string& defaults_yaml) {
   expect(biopass::applyStoreChange(root, user, stale) == ApplyResult::Conflict,
          "a change against an old generation is refused");
 
-  // Second generation: one face removed, one added, custom model selected.
   const std::string sha(64, 'd');
   biopass::StoreChange second;
   second.expect_generation = 1;
@@ -265,7 +256,6 @@ void userStoreChecks(const std::string& tmp, const std::string& defaults_yaml) {
   expect(!exists(tmp + "/var/biopass/users/." + std::to_string(user.uid) + ".new"),
          "no temp directory left");
 
-  // Refused changes leave the generation alone.
   const auto refused = [&](const std::string& what, biopass::StoreChange change) {
     change.expect_generation = 2;
     expect(biopass::applyStoreChange(root, user, change) == ApplyResult::BadInput, what);
@@ -318,7 +308,6 @@ void userStoreChecks(const std::string& tmp, const std::string& defaults_yaml) {
            "refused changes wrote nothing");
   }
 
-  // Tampering with the store: the reader gives nothing.
   chmod(dir.c_str(), 0770);
   expect(!biopass::UserStore::open(user.username, root).has_value(),
          "group-writable user dir is refused");
@@ -356,7 +345,6 @@ void userStoreChecks(const std::string& tmp, const std::string& defaults_yaml) {
   expect(!biopass::UserStore::open(user.username, wrong_owner).has_value(),
          "store owned by someone else is refused");
 
-  // A store written for another account name (a reused uid).
   biopass::StoreUser renamed = user;
   renamed.username = "someone-else";
   biopass::StoreChange takeover;
@@ -370,7 +358,6 @@ void userStoreChecks(const std::string& tmp, const std::string& defaults_yaml) {
          "replace-stale starts a new store");
   expect(!biopass::UserStore::open(user.username, root).has_value(),
          "the old account name no longer opens the store");
-  // The account's own store, which it could not read: replaced as well.
   expect(biopass::applyStoreChange(root, renamed, takeover) == ApplyResult::Ok,
          "replace-stale replaces the account's own store");
   {
@@ -383,7 +370,7 @@ void userStoreChecks(const std::string& tmp, const std::string& defaults_yaml) {
   }
 
   const auto uids = biopass::listStoreUids(root);
-  // Root never has a store of its own; the test only does when run as root.
+  // Root never has a store of its own. The test only does when run as root.
   expect(user.uid == 0 || (uids.size() == 1 && uids[0] == user.uid), "listStoreUids");
   expect(biopass::resetUserStore(root, user.uid) == ApplyResult::Ok && !exists(dir), "reset");
   expect(biopass::resetUserStore(root, user.uid) == ApplyResult::Ok, "reset with no store");

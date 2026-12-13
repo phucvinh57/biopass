@@ -1,9 +1,3 @@
-// The IR presence check (face/antispoofing/ir_camera_as.h) must stop waiting
-// once the run is cancelled: its warmup sleep and retry loop would otherwise
-// hold a parallel success or overrun the helper's time budget. Uses a fake
-// IR session that never yields a frame, so no model is needed. Exits non-zero
-// on any failure.
-
 #include <atomic>
 #include <chrono>
 #include <cstdio>

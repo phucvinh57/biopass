@@ -12,9 +12,8 @@ namespace biopass {
 
 namespace {
 
-// MiniFASv2 (suriAI/face-antispoof-onnx) is trained on square crops of
-// 1.5 x the longer side of the face box, so it sees hair, ears and the
-// face/background boundary rather than a tight face crop.
+// MiniFASv2 (suriAI/face-antispoof-onnx) is trained on square crops of 1.5 x the longer
+// side of the face box, so it sees hair, ears and the face/background boundary.
 constexpr float kMiniFASv2CropScale = 1.5f;
 
 }  // namespace
@@ -35,7 +34,6 @@ FaceAntiSpoofing::FaceAntiSpoofing(const ModelBytes& model, AntiSpoofArchitectur
       imgsz(imgsz),
       architecture(architecture),
       session(model, "FaceAntiSpoofing") {
-  // Use the model's own input size (NCHW) when it is fixed and square.
   const std::vector<int64_t> shape = this->session.inputShape();
   if (shape.size() == 4 && shape[2] > 0 && shape[2] == shape[3]) {
     this->imgsz = static_cast<int>(shape[2]);
@@ -50,8 +48,7 @@ std::vector<float> FaceAntiSpoofing::preprocessMobileNetV3(const ImageRGB& face)
   return imageToChwNormalized(resize_img, mean, std);
 }
 
-// Matches crop() + preprocess() in suriAI/face-antispoof-onnx: square context
-// crop (reflect-101 outside the frame), resize to imgsz, RGB, [0, 1].
+// Matches crop() + preprocess() in suriAI/face-antispoof-onnx.
 std::vector<float> FaceAntiSpoofing::preprocessMiniFASv2(const ImageRGB& frame,
                                                          const Box& face_box) {
   ImageRGB context = imageSquareCropReflect101(frame, face_box.x1, face_box.y1, face_box.x2,
@@ -81,9 +78,9 @@ SpoofResult FaceAntiSpoofing::inference(const ImageRGB& frame, const Box& face_b
   const size_t count = output_tensors[0].GetTensorTypeAndShapeInfo().GetElementCount();
 
   if (this->architecture == AntiSpoofArchitecture::MobileNetV3) {
-    // The bundled mobilenetv3_antispoof.onnx ends in a Softmax; its output
-    // tensor is named "logits" but already holds probabilities. User-imported
-    // models are labelled mobilenetv3 too, so check rather than assume.
+    // The bundled mobilenetv3_antispoof.onnx ends in a Softmax. Its output tensor
+    // is named "logits" but holds probabilities. User-imported models are labelled
+    // mobilenetv3 too, so check rather than assume.
     const AntiSpoofDecision decision = decodeMobileNetV3Output(logits, count, this->threshold);
     if (!decision.valid) {
       spdlog::error(

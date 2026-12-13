@@ -1,7 +1,7 @@
 #pragma once
 
-// Direct V4L2 capture for explicit video nodes that libcamera does not expose
-// individually (for example v4l2loopback or a secondary UVC IR node).
+// Direct V4L2 capture for nodes libcamera does not expose (v4l2loopback, a secondary
+// UVC IR node).
 
 #include <libcamera/pixel_format.h>
 #include <sys/types.h>
@@ -18,10 +18,8 @@
 
 namespace biopass {
 
-// The libcamera format a V4L2 fourcc decodes as; nullopt if unsupported.
 std::optional<libcamera::PixelFormat> pixelFormatFromV4l2(uint32_t fourcc);
 
-// The most preferred fourcc (pixelFormatPreference order) in `available`.
 std::optional<uint32_t> pickV4l2Format(const std::vector<uint32_t>& available,
                                        CameraCaptureFormat format);
 
@@ -43,7 +41,6 @@ class V4l2CaptureSession : public ICameraCaptureSession {
   bool isOpen() const override { return fd_ >= 0 && streaming_; }
   ImageRGB capture() override;
 
-  // Safe to call more than once.
   void close();
 
  private:
@@ -88,7 +85,6 @@ class V4l2CaptureSession : public ICameraCaptureSession {
   bool warned_frame_size_ = false;
 };
 
-// For camera_capture_test: the formats a V4L2 device reports.
 std::vector<CameraFormatDesc> listV4l2Formats(const std::string& device_path);
 
 }  // namespace biopass

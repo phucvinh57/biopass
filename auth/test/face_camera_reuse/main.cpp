@@ -1,11 +1,4 @@
-// FaceAuth (face/face_auth.h) opens the colour camera once per auth session:
-// the session opened to check availability is the one the attempts capture
-// from. When an attempt can't open the camera, one more open still decides
-// Unavailable vs Retry, and a session it gets is kept for the next attempt.
-// When the IR camera is the main camera, the IR presence check reuses the
-// main session instead of opening the device a second time.
-// Uses fake cameras and a tiny constant ONNX model; no hardware or user data is needed.
-// Exits non-zero on any failure.
+// Uses fake cameras and a tiny constant ONNX model. No hardware or user data is needed.
 
 #include <unistd.h>
 
@@ -50,13 +43,9 @@ struct CameraLog {
   int closes = 0;
   int captures = 0;
   bool return_frame = false;
-  // Sessions alive right now, and the most alive when an open started.
   int live = 0;
   int max_live_at_open = 0;
-  // Result of each open, in order: an open session, nullptr, or a session
-  // that is not open. Opens past the end succeed.
   std::deque<Open> results;
-  // Each open's path, format and timeout, and the last session handed out.
   std::vector<std::string> paths;
   std::vector<biopass::CameraCaptureFormat> formats;
   std::vector<int> timeouts;
@@ -132,8 +121,6 @@ void checkMissingCamera() {
   expect(log.opens == 1, "camera missing: one open attempt");
 }
 
-// An attempt that can't open the camera: a second open that fails means the
-// camera is gone (Unavailable), as before.
 void checkAttemptOpenFailsTwice() {
   CameraLog log;
   log.results = {Open::Fail, Open::Fail};
@@ -143,8 +130,6 @@ void checkAttemptOpenFailsTwice() {
   expect(log.opens == 2, "both opens fail: two open attempts");
 }
 
-// A second open that works means a passing glitch (Retry), as before; the
-// session it opened is kept, so the next attempt doesn't open again.
 void checkAttemptOpenRecovers() {
   CameraLog log;
   log.results = {Open::Fail, Open::Ok};
@@ -162,8 +147,6 @@ void checkAttemptOpenRecovers() {
          "next attempt reuses the kept session (opens=" + std::to_string(log.opens) + ")");
 }
 
-// A session that came back not open is freed before the camera is opened
-// again, so two sessions never hold the device at once.
 void checkDeadSessionFreedBeforeReopen() {
   CameraLog log;
   log.results = {Open::Dead, Open::Dead};
@@ -185,8 +168,6 @@ biopass::FaceMethodConfig withCameras(const std::string& camera, const std::stri
   return config;
 }
 
-// No IR camera configured: no presence session, no extra open; the main
-// camera opens as colour.
 void checkNoIrCamera() {
   CameraLog log;
   biopass::FaceMethodConfig config;
@@ -222,8 +203,6 @@ void checkIrIsMainCameraReused(const std::string& camera, const std::string& ir_
   expect(log.closes == 1 && log.live == 0, label + ": session end closes the one session");
 }
 
-// Different cameras: the IR session is a second, grey session, opened once
-// and reused while it stays open.
 void checkSeparateIrCamera() {
   CameraLog log;
   biopass::FaceAuth face(withCameras("/dev/fake-rgb", "/dev/fake-ir"), kUser, biopass::UserData{},
@@ -268,7 +247,7 @@ void checkSharedCameraClosesRgbBeforeIr(Open ir_result) {
 }
 
 // Float input [1,3,640,640], constant output [1,5,1]: one confident face box.
-// Both engines can load it; recognition must never run after the IR open fails.
+// Both engines can load it. Recognition must never run after the IR open fails.
 constexpr char kFaceModel[] =
     "\x08\x08\x3a\x74\x12\x09\x66\x61\x63\x65\x2d\x74\x65\x73\x74\x2a\x26\x08\x01\x08"
     "\x05\x08\x01\x10\x01\x42\x06\x6f\x75\x74\x70\x75\x74\x4a\x14\x00\x00\xa0\x43\x00"
@@ -286,7 +265,6 @@ void checkSharedIrOpenFailureAbortsAuthentication() {
     return;
   }
   g_test_home = dir;
-  // A store with the model, a config naming it and one enrolled face.
   const biopass::StoreRoot root{g_test_home, "store", geteuid()};
   const std::string model(kFaceModel, sizeof(kFaceModel) - 1);
   const std::string sha256 = biopass::sha256Hex(model);
@@ -329,7 +307,6 @@ void checkSharedIrOpenFailureAbortsAuthentication() {
   std::filesystem::remove_all(dir);
 }
 
-// A /dev/v4l/by-id style symlink names the same device as its target.
 void checkIrIsMainCameraBySymlink() {
   char dir_template[] = "/tmp/biopass-camera-reuse-XXXXXX";
   const char* dir = mkdtemp(dir_template);

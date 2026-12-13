@@ -11,7 +11,6 @@ interface Props {
   antiSpoofModels: Model[];
 }
 
-/** Detection, recognition and anti-spoofing model + threshold pickers. */
 export function FaceModelsSection({
   detectionModels,
   recognitionModels,

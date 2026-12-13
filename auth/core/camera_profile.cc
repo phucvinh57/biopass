@@ -41,7 +41,6 @@ CameraProfile pickCameraProfile(const FaceMethodConfig& face, const CameraExists
       continue;
     }
     CameraProfile picked = profile;
-    // "" would be looked up as a path; nullopt auto-selects.
     if (!isSet(picked.camera)) {
       picked.camera = std::nullopt;
     }

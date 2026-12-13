@@ -18,33 +18,24 @@
 
 namespace biopass {
 
-// The helper's upper bound, kHelperTimeout, lives in core/auth_deadline.h
-// next to the helper's own, shorter budget. Past it the helper is killed and
-// PAM moves on to the next module (usually the password prompt).
-
 // How long a SIGKILLed helper gets to be reaped. A process stuck in an
-// uninterruptible syscall (e.g. a wedged V4L2 driver) can't die until the
-// syscall returns, and the login must not wait for that.
+// uninterruptible syscall (a wedged V4L2 driver) can't die until it returns,
+// and the login must not wait for that.
 inline constexpr std::chrono::milliseconds kHelperKillGrace{1000};
 
-// Receives one status line from the helper, without its trailing newline.
 using StatusLineFn = std::function<void(const std::string&)>;
 
 namespace detail {
 
 using Clock = std::chrono::steady_clock;
 
-// Milliseconds left until `deadline`, at most `cap`; <= 0 once it passed.
 inline int msUntil(Clock::time_point deadline, int cap) {
   auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
   return static_cast<int>(std::min<std::chrono::milliseconds::rep>(left.count(), cap));
 }
 
-// Relays status lines and polls for the helper's exit until `deadline`.
-// Returns true once the helper's fate is known (`*result` set): it was reaped,
-// or waitpid() failed (ECHILD: the caller ignores SIGCHLD or reaped it first;
-// we never saw the status, so PAM_AUTH_ERR). Returns false when the deadline
-// passed with the helper still running. May throw (allocation, `on_line`).
+// Returns false when the deadline passed with the helper still running. A
+// waitpid() failure (ECHILD) sets PAM_AUTH_ERR. May throw.
 inline bool relayUntilExit(pid_t pid, int status_fd, Clock::time_point deadline,
                            const StatusLineFn& on_line, int* result) {
   std::string pending;
@@ -73,18 +64,18 @@ inline bool relayUntilExit(pid_t pid, int status_fd, Clock::time_point deadline,
             pending.erase(0, nl + 1);
           }
           if (pending.size() > 4096) {
-            pending.clear();  // Runaway line without a newline; drop it.
+            pending.clear();
           }
           continue;
         }
         if (n == 0 || errno != EINTR) {
-          fd_open = false;  // EOF or error: just wait for the child below.
+          fd_open = false;
         }
       } else if (ready < 0 && errno != EINTR) {
         fd_open = false;
       }
     } else {
-      poll(nullptr, 0, std::min(left, 20));  // No fd to wait on: short sleep.
+      poll(nullptr, 0, std::min(left, 20));
     }
 
     int status = 0;
@@ -100,17 +91,17 @@ inline bool relayUntilExit(pid_t pid, int status_fd, Clock::time_point deadline,
   }
 }
 
-// A pidfd pins the helper process itself, so signalling through it can never
-// hit an unrelated process that reused the pid (possible when the caller
-// ignores SIGCHLD and the kernel reaps the helper behind our back).
+// A pidfd pins the helper process, so signalling through it never hits an
+// unrelated process that reused the pid (possible when the caller ignores
+// SIGCHLD and the kernel reaps the helper).
 struct HelperRef {
   pid_t pid;
-  int pidfd = -1;  // -1 when pidfd_open() failed
+  int pidfd = -1;
   int open_errno = 0;
 
   explicit HelperRef(pid_t p) noexcept : pid(p) {
 #ifdef SYS_pidfd_open
-    pidfd = static_cast<int>(syscall(SYS_pidfd_open, p, 0));  // O_CLOEXEC is implied
+    pidfd = static_cast<int>(syscall(SYS_pidfd_open, p, 0));
     open_errno = pidfd < 0 ? errno : 0;
 #else
     open_errno = ENOSYS;
@@ -128,18 +119,17 @@ struct HelperRef {
 #ifdef SYS_pidfd_send_signal
     if (pidfd >= 0) {
       if (syscall(SYS_pidfd_send_signal, pidfd, SIGKILL, nullptr, 0) == 0 || errno != ENOSYS) {
-        return;  // Sent, or the helper is already gone (ESRCH).
+        return;
       }
     }
 #endif
     if (open_errno == ESRCH) {
       return;  // Gone before we could pin it; its pid may belong to someone else now.
     }
-    kill(pid, SIGKILL);  // Kernel without pidfds.
+    kill(pid, SIGKILL);
   }
 };
 
-// SIGKILLs the helper and reaps it if that happens within kHelperKillGrace.
 // The helper doesn't create its own process group, so only it is killed.
 inline void killAndReap(const HelperRef& helper) noexcept {
   const pid_t pid = helper.pid;
@@ -161,16 +151,11 @@ inline void killAndReap(const HelperRef& helper) noexcept {
 
 }  // namespace detail
 
-// Waits for biopass-helper `pid` for at most `timeout` and returns the PAM
-// result for it. While the helper runs, each line it writes to `status_fd`
-// (-1 = none) is passed to `on_line`. Takes ownership of `status_fd`.
-//
-// Fails closed: only a reaped helper that exited with HelperExit::Ok is
-// PAM_SUCCESS. On timeout, or if relaying throws, the helper is killed and
-// the result is PAM_AUTH_ERR: the helper may have been mid-scan, so this
-// counts as a failed attempt rather than "no method could run" (PAM_IGNORE).
-// Uses a monotonic clock, so wall-clock changes don't move the deadline.
-// Call it right after fork(): that's when the helper gets pinned by a pidfd.
+// Takes ownership of `status_fd`. Fails closed: only a reaped helper that
+// exited with HelperExit::Ok is PAM_SUCCESS. On timeout, or if relaying
+// throws, the helper is killed and the result is PAM_AUTH_ERR (not
+// PAM_IGNORE), since it may have been mid-scan. Call it right after fork() so
+// the pidfd pins the helper.
 inline int waitForHelper(pid_t pid, int status_fd, std::chrono::milliseconds timeout,
                          const StatusLineFn& on_line) noexcept {
   const detail::HelperRef helper(pid);

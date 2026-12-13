@@ -1,8 +1,5 @@
-// An ONNX initializer can keep its data in an external file, which ONNX
-// Runtime opens by itself, by path, while building the session. Checks that
-// makeEngineFromStore() (face/common/onnx_session.h) never gets that far:
-// a model is loaded only from the model store, and one with external data is
-// refused before ONNX Runtime sees it, even when the data file is readable.
+// ONNX Runtime opens external data files by path on its own. A model with external data must be
+// refused before ORT sees it.
 
 #include <pwd.h>
 #include <sys/stat.h>
@@ -49,7 +46,6 @@ int main() {
          "install a model with inline data");
   expect(builds(user, root, clean_sha), "a model from the store builds");
 
-  // The external data file exists and is readable: ORT would load it.
   writeFile(dir + "/weights.bin", std::string(64, '\0'));
   const std::string external = externalDataModel("weights.bin");
   const std::string external_sha = biopass::sha256Hex(external);

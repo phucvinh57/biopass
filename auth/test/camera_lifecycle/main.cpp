@@ -1,6 +1,3 @@
-// Teardown rules for a libcamera capture session
-// (face/common/camera_lifecycle.h). Exits non-zero on any failure.
-
 #include <cstdio>
 
 #include "camera_lifecycle.h"
@@ -26,7 +23,6 @@ void testNothingAcquired() {
 }
 
 void testAcquiredNotStarted() {
-  // configure/allocate/start failed after acquire().
   CameraLifecycle life;
   life.markAcquired();
   expect(!life.needsStop(), "acquired: no stop");
@@ -72,7 +68,7 @@ void testStopFailed() {
 void testDisconnectedWhileRunning() {
   // Unplugged while running: libcamera forces the camera to Configured
   // without cancelling its requests, so stop() returns 0 and does nothing.
-  // The pipeline may still hold the requests; release() is still allowed.
+  // The pipeline may still hold the requests. release() is still allowed.
   CameraLifecycle life;
   life.markAcquired();
   life.markStarted();
@@ -102,7 +98,6 @@ void testRequestsHeld() {
 }
 
 void testDisconnectedAfterStop() {
-  // Unplugged after a clean stop: nothing is queued any more.
   CameraLifecycle life;
   life.markAcquired();
   life.markStarted();

@@ -1,7 +1,4 @@
-// Checks the requests the root tools read on stdin (core/store_request.h)
-// and the models.yaml parser (core/user_models.h): only the exact format is
-// accepted. The fixtures under fixtures/ are also built by the app
-// (app/src-tauri/src/store.rs), so both sides agree on the bytes.
+// The fixtures under fixtures/ are also built by the app (app/src-tauri/src/store.rs).
 
 #include <unistd.h>
 
@@ -17,7 +14,6 @@ using namespace testutil;
 
 namespace {
 
-// Feeds `input` to a FramedReader through a pipe.
 class Feed {
  public:
   explicit Feed(const std::string& input, size_t cap = biopass::kMaxStoreRequestBytes) {
@@ -102,7 +98,6 @@ void storeRequestChecks(const std::string& fixtures) {
   expect(!parses(head + std::string("remove-face a\0.jpg\nend\n", 23)), "NUL in a line");
 
   {
-    // Total size cap: a request larger than the reader allows.
     Feed feed(head + "config 100\n" + std::string(100, 'a') + "\nend\n", 64);
     biopass::StoreChange capped;
     expect(!biopass::readStoreRequest(feed.reader(), capped), "request over the size cap");

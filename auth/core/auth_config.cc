@@ -19,8 +19,6 @@ constexpr MethodKind kAllMethods[] = {MethodKind::Face, MethodKind::Fingerprint}
 // NaN fails both comparisons, so it is out of range too.
 bool thresholdInRange(float t) { return t >= kMinThreshold && t <= kMaxThreshold; }
 
-// Keeps each method once, in the user's order, then appends any the user
-// left out.
 std::vector<MethodKind> normalizeOrder(const std::vector<MethodKind>& order) {
   std::vector<MethodKind> out;
   for (const MethodKind method : order) {
@@ -36,7 +34,6 @@ std::vector<MethodKind> normalizeOrder(const std::vector<MethodKind>& order) {
   return out;
 }
 
-// Drops empty and repeated entries, keeping the first of each.
 std::vector<std::string> dedupeServices(const std::vector<std::string>& services) {
   std::vector<std::string> out;
   for (const auto& service : services) {
@@ -47,13 +44,9 @@ std::vector<std::string> dedupeServices(const std::vector<std::string>& services
   return out;
 }
 
-// A threshold outside [0, 1] can only loosen or break a check: recognition
-// matches when cosine similarity > threshold (-2 lets any face in),
-// anti-spoofing flags a spoof when its probability >= threshold (above 1 or
-// NaN never does), detection keeps boxes whose score >= threshold. None of
-// them has a safe value to clamp to, so face is turned off and PAM falls
-// through to the next module. The anti-spoofing threshold only counts when
-// anti-spoofing is on.
+// A threshold outside [0, 1] can only loosen a check. Recognition matches on
+// similarity > threshold (-2 lets any face in). Anti-spoofing flags a spoof on
+// probability >= threshold (above 1 or NaN never does).
 bool faceThresholdsValid(const FaceMethodConfig& face) {
   return thresholdInRange(face.detection.threshold) &&
          thresholdInRange(face.recognition.threshold) &&
@@ -89,8 +82,6 @@ void validateConfig(BiopassConfig& config) {
 
 namespace {
 
-// Sets `out` from node[key] when the key is there. Throws YAML::Exception if
-// the value has the wrong type.
 template <typename T>
 void readIf(const YAML::Node& node, const char* key, T& out) {
   if (node[key]) {
@@ -98,9 +89,8 @@ void readIf(const YAML::Node& node, const char* key, T& out) {
   }
 }
 
-// A YAML 1.2 core bool, as the app's YAML parser reads one: plain true or
-// false (also True/TRUE, False/FALSE). yaml-cpp's as<bool>() also takes
-// yes/on/y; for a security setting those must reject the config instead.
+// A YAML 1.2 core bool, as the app's parser reads it. yaml-cpp's as<bool>()
+// also takes yes/on/y. For a security setting those must reject the config.
 void readStrictBool(const YAML::Node& node, const char* key, bool& out) {
   const YAML::Node value = node[key];
   if (!value) {
@@ -126,12 +116,10 @@ void readOptionalString(const YAML::Node& node, const char* key, std::optional<s
   }
 }
 
-// Only the exact name picks sequential; any other value means parallel.
 ExecutionMode parseExecutionMode(const std::string& name) {
   return name == "sequential" ? ExecutionMode::Sequential : ExecutionMode::Parallel;
 }
 
-// nullopt for a name that is not a method; such names are dropped.
 std::optional<MethodKind> parseMethodKind(const std::string& name) {
   if (name == "face") {
     return MethodKind::Face;
@@ -178,9 +166,6 @@ void parseAntiSpoofing(const YAML::Node& a, AntiSpoofingConfig& out) {
   readIf(a, "ir_presence_timeout_ms", out.ir_presence_timeout_ms);
 }
 
-// A list of {camera, ir_camera, allow_without_ir} maps; null is no profiles, as in the app.
-// Anything else throws, so the whole config is rejected (the app rejects it
-// too).
 void parseCameraProfiles(const YAML::Node& node, std::vector<CameraProfile>& out) {
   if (node.IsNull()) {
     out.clear();
@@ -229,8 +214,6 @@ void parseFingerprint(const YAML::Node& fp, FingerprintMethodConfig& out) {
   readIf(fp, "timeout", out.timeout);
 }
 
-// Builds a config from a document of the current schema. Throws
-// YAML::Exception on the first bad value.
 BiopassConfig parseDocument(const YAML::Node& yaml) {
   BiopassConfig config;
   config.schema_version = kCurrentSchemaVersion;
@@ -252,14 +235,11 @@ BiopassConfig parseDocument(const YAML::Node& yaml) {
 }  // namespace
 
 std::optional<BiopassConfig> parseConfig(const std::string& text) {
-  // No config unless the whole document parses. Defaults are no fallback:
-  // they turn face on and reset ignore_services, so a user who turned face
-  // off would get the camera on every sudo. With no config the helper steps
-  // aside, as when config.yaml is missing.
+  // No config unless the whole document parses. Defaults would turn face on
+  // for a user who turned it off.
   try {
     const YAML::Node yaml = YAML::Load(text);
 
-    // An older schema is migrated by biopass-store, never here.
     const int schema_version = yaml["schema_version"] ? yaml["schema_version"].as<int>() : 0;
     if (schema_version != kCurrentSchemaVersion) {
       spdlog::warn("Biopass: config.yaml schema_version {} does not match expected {}, ignoring it",

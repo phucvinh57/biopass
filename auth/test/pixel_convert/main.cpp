@@ -1,7 +1,3 @@
-// Byte-order checks for the packed RGB converters (face/common/pixel_convert.h)
-// used for libcamera SoftISP output, and the values the YUYV (BT.601 limited
-// range), NV12/NV21/YUV420 and GREY converters produce. Exits non-zero on any failure.
-
 #include <cstdio>
 #include <vector>
 
@@ -24,7 +20,6 @@ struct Rgb {
   uint8_t r, g, b;
 };
 
-// 2x2 test image: red, green / blue, (10, 20, 30).
 const Rgb kPixels[4] = {{255, 0, 0}, {0, 255, 0}, {0, 0, 255}, {10, 20, 30}};
 constexpr int kWidth = 2;
 constexpr int kHeight = 2;
@@ -87,7 +82,7 @@ void checkLayout(PackedRgbLayout layout, const char* name) {
 
 // libcamera follows DRM fourcc naming: RGB888 is B,G,R in memory.
 void checkLibcameraRgb888Bytes() {
-  const uint8_t bgr_red[3] = {0, 0, 255};  // a red pixel as libcamera RGB888 stores it
+  const uint8_t bgr_red[3] = {0, 0, 255};
   ImageRGB out;
   const bool ok =
       biopass::packedRgbToRgb(bgr_red, sizeof(bgr_red), 1, 1, 3, PackedRgbLayout::kBgr24, out);
@@ -100,11 +95,10 @@ bool pixelIs(const ImageRGB& img, int x, int y, Rgb want) {
   return px[0] == want.r && px[1] == want.g && px[2] == want.b;
 }
 
-// YUYV packs two pixels in four bytes: Y0 U Y1 V, sharing U and V.
 void checkYuyv() {
   ImageRGB out;
 
-  // Limited range: Y 16 is black and Y 235 white; one pair shares U and V.
+  // Limited range: Y 16 is black and Y 235 white. One pair shares U and V.
   const uint8_t black_white[4] = {16, 128, 235, 128};
   expect(biopass::yuyvToRgb(black_white, sizeof(black_white), 2, 1, 4, out) && out.width == 2 &&
              out.height == 1 && pixelIs(out, 0, 0, {0, 0, 0}) &&
@@ -120,31 +114,26 @@ void checkYuyv() {
   expect(biopass::yuyvToRgb(green, sizeof(green), 2, 1, 4, out) && pixelIs(out, 0, 0, {0, 255, 1}),
          "YUYV: BT.601 green decodes to (0, 255, 1)");
 
-  // Out-of-range results clamp to [0, 255].
   const uint8_t hot[4] = {255, 255, 255, 255};
   expect(biopass::yuyvToRgb(hot, sizeof(hot), 2, 1, 4, out) && pixelIs(out, 0, 0, {255, 125, 255}),
          "YUYV: Y/U/V 255 clamps to (255, 125, 255)");
 
-  // Row padding (0xEE) is skipped: row 1 is read from `stride`, not 2*width.
   const uint8_t padded[16] = {16,  128, 16,  128, 0xEE, 0xEE, 0xEE, 0xEE,
                               235, 128, 235, 128, 0xEE, 0xEE, 0xEE, 0xEE};
   expect(biopass::yuyvToRgb(padded, sizeof(padded), 2, 2, 8, out) &&
              pixelIs(out, 1, 0, {0, 0, 0}) && pixelIs(out, 0, 1, {255, 255, 255}),
          "YUYV: row padding is skipped");
 
-  // A stride below 2*width is read as packed rows.
   const uint8_t packed[8] = {235, 128, 235, 128, 16, 128, 16, 128};
   expect(biopass::yuyvToRgb(packed, sizeof(packed), 2, 2, 0, out) &&
              pixelIs(out, 0, 0, {255, 255, 255}) && pixelIs(out, 0, 1, {0, 0, 0}),
          "YUYV: stride 0 means packed rows");
 
-  // Odd width: the trailing unpaired column is left black.
   const uint8_t odd[6] = {235, 128, 235, 128, 235, 128};
   expect(biopass::yuyvToRgb(odd, sizeof(odd), 3, 1, 6, out) && out.width == 3 &&
              pixelIs(out, 1, 0, {255, 255, 255}) && pixelIs(out, 2, 0, {0, 0, 0}),
          "YUYV: odd width leaves the last column black");
 
-  // The last row needs only 2*width bytes, not a full stride.
   expect(biopass::yuyvToRgb(padded, 12, 2, 2, 8, out), "YUYV: last row may omit its padding");
   expect(!biopass::yuyvToRgb(padded, 11, 2, 2, 8, out), "YUYV: rejects a truncated buffer");
   expect(!biopass::yuyvToRgb(nullptr, 4, 2, 1, 4, out), "YUYV: rejects a null buffer");
@@ -152,7 +141,6 @@ void checkYuyv() {
          "YUYV: rejects zero width");
 }
 
-// GREY copies each byte to R, G and B.
 void checkGrey() {
   ImageRGB out;
   const uint8_t grey[6] = {0, 77, 0xEE, 255, 128, 0xEE};
@@ -186,7 +174,6 @@ bool isRedGreen(const ImageRGB& img) {
   return true;
 }
 
-// NV12: Y plane, then one row of interleaved U,V pairs per two Y rows.
 void checkNv12() {
   ImageRGB out;
   const uint8_t y[8] = {81, 81, 145, 145, 81, 81, 145, 145};
@@ -195,7 +182,6 @@ void checkNv12() {
       biopass::nv12ToRgb(y, sizeof(y), 4, uv, sizeof(uv), 4, 4, 2, false, out) && isRedGreen(out),
       "NV12: known pixels, chroma shared per 2x2 block");
 
-  // NV21 stores V before U.
   const uint8_t vu[4] = {240, 90, 34, 54};
   expect(biopass::nv12ToRgb(y, sizeof(y), 4, vu, sizeof(vu), 4, 4, 2, true, out) && isRedGreen(out),
          "NV21: V,U order decodes to the same pixels");
@@ -203,7 +189,6 @@ void checkNv12() {
              !pixelIs(out, 0, 0, kRed),
          "NV12 read of NV21 bytes swaps the colours");
 
-  // Strides wider than the row (0xEE padding) are skipped on both planes.
   const uint8_t y_pad[12] = {81, 81, 145, 145, 0xEE, 0xEE, 81, 81, 145, 145, 0xEE, 0xEE};
   const uint8_t uv_pad[6] = {90, 240, 54, 34, 0xEE, 0xEE};
   expect(biopass::nv12ToRgb(y_pad, sizeof(y_pad), 6, uv_pad, sizeof(uv_pad), 6, 4, 2, false, out) &&
@@ -228,7 +213,6 @@ void checkNv12() {
   expect(!biopass::nv12ToRgb(y, sizeof(y), 4, uv, sizeof(uv), 4, 0, 2, false, out),
          "NV12: rejects zero width");
 
-  // Odd sizes round the chroma plane up: 3x3 needs 2x2 chroma pairs.
   const uint8_t y_odd[9] = {235, 235, 235, 235, 235, 235, 235, 235, 235};
   const uint8_t uv_odd[8] = {128, 128, 128, 128, 128, 128, 128, 128};
   expect(biopass::nv12ToRgb(y_odd, sizeof(y_odd), 3, uv_odd, sizeof(uv_odd), 4, 3, 3, false, out) &&
@@ -238,7 +222,6 @@ void checkNv12() {
          "NV12: odd size rejects a chroma plane missing its last pair");
 }
 
-// YUV420 (I420): Y plane, then separate half-size U and V planes.
 void checkYuv420() {
   ImageRGB out;
   const uint8_t y[8] = {81, 81, 145, 145, 81, 81, 145, 145};
@@ -248,7 +231,7 @@ void checkYuv420() {
              isRedGreen(out),
          "YUV420: known pixels, chroma shared per 2x2 block");
 
-  // 4x4 with padded rows (Y stride 6, U/V stride 3); the bottom blocks swap.
+  // 4x4 with padded rows (Y stride 6, U/V stride 3). The bottom blocks swap.
   const uint8_t y_pad[24] = {81,  81,  145, 145, 0xEE, 0xEE, 81,  81,  145, 145, 0xEE, 0xEE,
                              145, 145, 81,  81,  0xEE, 0xEE, 145, 145, 81,  81,  0xEE, 0xEE};
   const uint8_t u_pad[6] = {90, 54, 0xEE, 54, 90, 0xEE};

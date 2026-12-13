@@ -1,6 +1,4 @@
-/// Runs `f` on Tauri's blocking pool so slow device or helper I/O never ties
-/// up the main thread or an async worker. A panic in `f` comes back as
-/// "`what` task failed: ...".
+/// A panic in `f` comes back as an error.
 pub async fn run_blocking<T: Send + 'static>(
     what: &'static str,
     f: impl FnOnce() -> Result<T, String> + Send + 'static,

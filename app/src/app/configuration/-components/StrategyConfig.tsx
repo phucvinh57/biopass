@@ -123,7 +123,6 @@ export function StrategyConfig() {
           </p>
         </div>
 
-        {/* Method Order - Only show in sequential mode */}
         {strategy.execution_mode === "sequential" && (
           <div className="grid gap-2.5">
             <Label className="text-sm font-medium text-muted-foreground">

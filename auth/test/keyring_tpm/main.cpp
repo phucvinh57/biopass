@@ -1,6 +1,3 @@
-// Seals and unseals against swtpm (keyring/tpm_seal.h): unbound and PCR 7
-// bound passwords round-trip, a changed PCR 7, another TPM, or a blob sealed
-// by the other backend refuses them.
 // Exits 77 (skipped) when swtpm isn't installed.
 
 #include <arpa/inet.h>
@@ -33,7 +30,6 @@ void expect(bool cond, const std::string& what) {
   }
 }
 
-// One swtpm process with its own state dir, killed on destruction.
 class Swtpm {
  public:
   explicit Swtpm(int port) : port_(port) {
@@ -95,7 +91,6 @@ class Swtpm {
       if (write(fd, cmd, sizeof(cmd)) == sizeof(cmd)) {
         uint8_t resp[4];
         if (read(fd, resp, sizeof(resp)) < 0) {
-          // Shutting down anyway.
         }
       }
     }
@@ -115,7 +110,6 @@ class Swtpm {
     return nullptr;
   }
 
-  // Extends PCR 7 in every bank, as a Secure Boot change would.
   bool extendPcr7() const {
     size_t size = 0;
     if (Tss2_Tcti_Swtpm_Init(nullptr, &size, conf().c_str()) != TSS2_RC_SUCCESS) {
@@ -149,8 +143,6 @@ class Swtpm {
 
 bool haveSwtpm() { return system("command -v swtpm >/dev/null 2>&1") == 0; }
 
-// The same password as a TPM 1.2 file would hold it: a payload of the right
-// size, tagged with the other backend.
 biopass::SealedBlob tpm12Sealed(const biopass::SealedBlob& blob) {
   biopass::SealedBlob out;
   out.uid = blob.uid;
@@ -207,7 +199,6 @@ int main() {
   expect(ctx->unseal(tampered, out) == biopass::TpmStatus::LoadFailed && out.empty(),
          "tampered blob refused");
 
-  // A password saved on a TPM 1.2 machine, read on this one.
   biopass::SealedBlob foreign = tpm12Sealed(unbound);
   expect(ctx->unseal(foreign, out) == biopass::TpmStatus::LoadFailed && out.empty(),
          "TPM 1.2 blob refused by a TPM 2.0");

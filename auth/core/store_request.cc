@@ -32,7 +32,6 @@ std::vector<std::string> splitWords(const std::string& line) {
   return words;
 }
 
-// Decimal digits only, no sign or leading zero (except "0"), at most `max`.
 std::optional<uint64_t> parseNumber(const std::string& text, uint64_t max) {
   if (text.empty() || text.size() > 19 || (text.size() > 1 && text[0] == '0')) {
     return std::nullopt;

@@ -1,10 +1,8 @@
-# Face Engine in Face Pass
+# Face engine test
+
 ## Preparation
 
-ONNX Runtime is automatically fetched via CMake FetchContent. Camera capture links a pinned libcamera built from
-source (see `auth/BundleLibcamera.cmake`) plus the system libjpeg-turbo package (`libturbojpeg0-dev`) found
-via pkg-config — install libjpeg-turbo and libcamera's build tools (`meson`, `ninja-build`, `python3-jinja2`,
-`python3-yaml`, `python3-ply`, `libudev-dev`) before configuring.
+CMake fetches ONNX Runtime (FetchContent). Camera capture links a pinned libcamera built from source (see `auth/BundleLibcamera.cmake`) and the system libjpeg-turbo package (`libturbojpeg0-dev`, found via pkg-config). Before configuring, install libjpeg-turbo and libcamera's build tools (`meson`, `ninja-build`, `python3-jinja2`, `python3-yaml`, `python3-ply`, `libudev-dev`).
 
 ## Build
 ```bash
@@ -33,5 +31,5 @@ Optional arguments:
 
 Notes:
 - Default models are loaded from `auth/face/models`.
-- The CLI detects all faces and uses the largest one in each image for comparison.
-- Similarity score and match result are printed to the terminal.
+- The CLI uses the largest face in each image.
+- It prints the similarity score and match result.

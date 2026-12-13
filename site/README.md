@@ -1,10 +1,10 @@
 # Biopass website
 
-The site presents Biopass, compares biometric sign-in options, and hosts a walkthrough of the desktop app. Cloudflare Workers Static Assets serves the site at [biopass.phucvinh57.dev](https://biopass.phucvinh57.dev/).
+The site presents Biopass, compares biometric sign-in options and hosts a walkthrough of the desktop app. Cloudflare Workers Static Assets serves it at [biopass.phucvinh57.dev](https://biopass.phucvinh57.dev/).
 
 ## Build and preview
 
-Run from `site/`. The build renders the walkthrough to `out/biopass-demo.mp4` and copies the website assets into `dist/`. The video is not deployed with the site: it is served from the shared `packages` R2 bucket at [packages.phucvinh57.dev/biopass/biopass-demo.mp4](https://packages.phucvinh57.dev/biopass/biopass-demo.mp4).
+Run from `site/`. The build renders the walkthrough to `out/biopass-demo.mp4` and copies the website assets into `dist/`. The video is not deployed with the site. It is served from the shared `packages` R2 bucket at [packages.phucvinh57.dev/biopass/biopass-demo.mp4](https://packages.phucvinh57.dev/biopass/biopass-demo.mp4).
 
 ```sh
 bun install --frozen-lockfile
@@ -17,7 +17,7 @@ Run `bun run deploy` with Wrangler authenticated to the Cloudflare account that 
 
 ## Edit the walkthrough
 
-The 35-second `BiopassDemo` composition uses UI captures with fictional data. The camera, fingerprint scans, and Linux sign-in are staged. The export uses on-screen English captions and has no audio.
+The 35-second `BiopassDemo` composition uses UI captures with fictional data. The camera, fingerprint scans and Linux sign-in are staged. The export has English on-screen captions and no audio.
 
 ```sh
 bun run studio

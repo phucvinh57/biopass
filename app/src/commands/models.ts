@@ -12,9 +12,7 @@ function list(task?: ModelTask): Promise<Model[]> {
   return commands.listModels(task ?? null);
 }
 
-// Adding, renaming and removing change the user's model list, which is
-// saved with the next save on the Configuration page. Adding also installs
-// the file for the computer (administrator prompt).
+// Add, rename and remove only change the model list until the next save. Adding also installs the file (administrator prompt).
 async function addFromUrl(
   name: string,
   task: ModelTask,
@@ -61,8 +59,7 @@ function onDownloadProgress(
   });
 }
 
-// Downloads the built-in models that are not installed and installs them
-// (one administrator prompt). Returns the names it installed.
+// One administrator prompt installs all missing built-in models.
 function installDefaults() {
   return commands.installDefaultModels();
 }

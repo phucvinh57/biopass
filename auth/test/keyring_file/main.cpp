@@ -1,6 +1,3 @@
-// Checks the sealed password file format (keyring/sealed_file.h): a blob
-// round-trips, and anything malformed or inconsistent is refused.
-
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -31,7 +28,6 @@ int finish() {
 
 }  // namespace
 
-// A TPM 2.0 blob, bound or not: the payload is what tpm2_seal.cc writes.
 biopass::SealedBlob makeBlob(bool pcr7) {
   biopass::SealedBlob blob;
   blob.uid = 1000;
@@ -107,7 +103,6 @@ int main() {
            "short header refused" + tag);
   }
 
-  // A TPM 1.2 file: the backend decides how to read the payload.
   const biopass::SealedBlob tpm12 = makeTpm12Blob(true);
   const std::vector<uint8_t> tpm12_data = biopass::serializeSealed(tpm12);
   expect(!tpm12_data.empty(), "TPM 1.2 blob serializes");

@@ -16,17 +16,13 @@ enum class CameraCaptureFormat {
   DirectV4L2Grey,  // Bypass libcamera and require native GREY on the explicit node.
 };
 
-// Colour sessions discard this many frames once, so auto-exposure settles.
 constexpr int kColorCaptureWarmupFrames = 5;
 
-// IR sessions use a short warmup and timeout: IR sensors settle faster and
-// the anti-spoofing check should fail fast rather than block login. Each
-// capture keeps the brightest non-over-exposed of kIrCaptureSampleFrames
-// frames, so a strobing emitter still yields a usable frame.
+// IR sensors settle faster and the check should fail fast. Each capture keeps the
+// brightest non-over-exposed of kIrCaptureSampleFrames, since emitters strobe.
 constexpr int kIrCaptureWarmupFrames = 3;
 constexpr int kIrCaptureSampleFrames = 4;
 constexpr int kIrCaptureTimeoutMs = 3000;
-// Colour sessions: how long one capture may wait for a frame.
 constexpr int kColorCaptureTimeoutMs = 10000;
 
 class ICameraCaptureSession {
@@ -46,7 +42,6 @@ ImageRGB captureImageByIRCamera(const std::string& device_path,
                                 int warmup_frames = kIrCaptureWarmupFrames,
                                 int capture_timeout_ms = kIrCaptureTimeoutMs);
 
-// Used by camera_capture_test for field debugging.
 struct CameraDeviceInfo {
   std::string id;
   std::string model;

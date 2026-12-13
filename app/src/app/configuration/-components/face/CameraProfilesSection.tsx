@@ -20,11 +20,7 @@ interface Props {
 
 const OPTIONS = { shouldDirty: true, shouldValidate: true } as const;
 
-/**
- * Ordered camera + IR camera pairs (methods.face.camera_profiles), the only
- * camera setting; face login needs at least one. Auth uses the first whose
- * camera is connected; see pickCameraProfile in auth/core/camera_profile.h.
- */
+/** Auth uses the first profile whose camera is connected (see pickCameraProfile in auth/core/camera_profile.h). */
 export function CameraProfilesSection({ videoDevices }: Props) {
   const {
     control,
@@ -39,7 +35,6 @@ export function CameraProfilesSection({ videoDevices }: Props) {
     name: "methods.face.camera_profiles",
   });
 
-  // Profile index whose "None" IR choice awaits confirmation.
   const [confirmNoIr, setConfirmNoIr] = useState<number | null>(null);
   const profilesError = errors.methods?.face?.camera_profiles;
   const profilesErrorMessage =
@@ -62,7 +57,6 @@ export function CameraProfilesSection({ videoDevices }: Props) {
         return (
           <div key={field.id} className="@container space-y-2">
             <div className="flex items-end gap-2">
-              {/* Side by side when wide, one select per line when tight. */}
               <div className="flex min-w-0 flex-1 flex-col gap-2 @xl:flex-row">
                 <div className="grid min-w-0 flex-1 grid-cols-1 gap-1">
                   <Label

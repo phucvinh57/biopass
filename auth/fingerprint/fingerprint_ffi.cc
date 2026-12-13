@@ -10,8 +10,8 @@
 
 namespace {
 
-// A C++ exception must not unwind into the Rust caller (undefined
-// behaviour), so each entry point catches everything and returns failure.
+// A C++ exception must not unwind into Rust (undefined behaviour), so each
+// entry point catches everything and returns failure.
 void logException(const char* fn) {
   try {
     throw;
@@ -76,7 +76,7 @@ char** fingerprint_list_enrolled_fingers(void* auth, const char* username, int* 
       return nullptr;
     }
 
-    // +1 for the null terminator
+    // +1 for the terminator.
     result = new char*[fingers.size() + 1]();
 
     for (; filled < fingers.size(); ++filled) {

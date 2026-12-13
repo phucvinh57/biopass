@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  # Keep every main run so its caches get saved; only supersede PR runs.
+  # Keep every main run so its caches get saved. Only supersede PR runs.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -28,7 +28,6 @@ jobs:
       cpp: ${{ steps.filter.outputs.cpp }}
       rust: ${{ steps.filter.outputs.rust }}
     steps:
-      # Full history for the diff, but no file contents: only names are needed.
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
@@ -133,7 +132,6 @@ jobs:
         with:
           lfs: true
 
-      # Cheap checks first, so they fail before the long build.
       - name: clang-format
         if: needs.changes.outputs.cpp == 'true'
         run: |
@@ -149,7 +147,6 @@ jobs:
         working-directory: app/src-tauri
         run: cargo fmt --all --check
 
-      # swtpm is only for the C++ TPM test.
       - name: Install system dependencies
         env:
           EXTRA: ${{ needs.changes.outputs.cpp == 'true' && 'swtpm' || '' }}
@@ -182,12 +179,11 @@ jobs:
         if: needs.changes.outputs.cpp == 'true'
         run: make test-auth BUILD_TYPE=Release
 
-      # Rust-only change: still needs the auth libs to link.
       - name: Build auth
         if: needs.changes.outputs.cpp != 'true'
         run: make build-auth BUILD_TYPE=Release
 
-      # ctest skips this as non-root; it checks the helper's root file writes.
+      # ctest skips this as non-root. It checks the helper's root file writes.
       - name: Root-only C++ tests
         if: needs.changes.outputs.cpp == 'true'
         run: sudo auth/build/test/fs_user/fs_user_test
@@ -214,7 +210,6 @@ jobs:
         working-directory: app/src-tauri
         run: cargo test
 
-  # Single required check for the main ruleset, whichever area jobs ran.
   ci-ok:
     name: CI OK
     needs: [changes, frontend, shell, native]

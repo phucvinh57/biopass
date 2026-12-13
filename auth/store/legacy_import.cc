@@ -21,7 +21,6 @@ namespace {
 
 constexpr int kOpenFlags = O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC;
 
-// A regular file of 1..max bytes behind `fd`.
 std::optional<std::string> readRegular(UniqueFd fd, size_t max) {
   struct stat st{};
   std::string out;

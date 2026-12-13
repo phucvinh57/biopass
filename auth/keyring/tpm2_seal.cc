@@ -48,7 +48,6 @@ TPML_PCR_SELECTION pcr7Selection() {
   return sel;
 }
 
-// Flushes every handle it holds (objects and sessions) on scope exit.
 class Handles {
  public:
   explicit Handles(ESYS_CONTEXT* esys) : esys_(esys) {}
@@ -66,9 +65,8 @@ class Handles {
   std::vector<ESYS_TR> handles_;
 };
 
-// The TCG ECC P-256 storage root key template, under the owner hierarchy.
-// Primary keys are derived from the hierarchy seed, so the same key comes
-// back every time without being stored.
+// The TCG ECC P-256 storage root key template, under the owner hierarchy. Primary keys
+// are derived from the hierarchy seed, so the same key comes back without being stored.
 TSS2_RC createPrimary(ESYS_CONTEXT* esys, ESYS_TR* out) {
   TPM2B_SENSITIVE_CREATE sensitive{};
   TPM2B_PUBLIC pub{};
@@ -102,9 +100,7 @@ TpmStatus primaryStatus(TSS2_RC rc) {
   return TpmStatus::Error;
 }
 
-// A session salted with `salt_key`, so its parameter encryption key never
-// crosses the bus in clear. `attrs` picks command (DECRYPT) or response
-// (ENCRYPT) encryption.
+// Salted with `salt_key` so its parameter encryption key never crosses the bus in clear.
 TSS2_RC startSession(ESYS_CONTEXT* esys, ESYS_TR salt_key, TPM2_SE type, TPMA_SESSION attrs,
                      ESYS_TR* out) {
   const TPMT_SYM_DEF sym = aes128Cfb();
@@ -120,7 +116,6 @@ TSS2_RC startSession(ESYS_CONTEXT* esys, ESYS_TR salt_key, TPM2_SE type, TPMA_SE
   return rc;
 }
 
-// True when the TPM has an active SHA-256 bank with PCR 7.
 bool hasPcr7(ESYS_CONTEXT* esys) {
   const TPML_PCR_SELECTION sel = pcr7Selection();
   UINT32 counter = 0;
@@ -136,7 +131,6 @@ bool hasPcr7(ESYS_CONTEXT* esys) {
   return ok;
 }
 
-// The policy digest of PolicyPCR(sha256:7) at the current PCR value.
 TSS2_RC pcr7PolicyDigest(ESYS_CONTEXT* esys, TPM2B_DIGEST& out) {
   TPMT_SYM_DEF sym{};
   sym.algorithm = TPM2_ALG_NULL;
@@ -164,7 +158,6 @@ TSS2_RC pcr7PolicyDigest(ESYS_CONTEXT* esys, TPM2B_DIGEST& out) {
   return rc;
 }
 
-// Loads the object under `primary` and unseals it into `out`.
 TpmStatus unsealUnder(ESYS_CONTEXT* esys, ESYS_TR primary, const TPM2B_PUBLIC& pub,
                       const TPM2B_PRIVATE& priv, bool pcr7, SecretBuffer& out) {
   out.clear();
@@ -354,7 +347,6 @@ TpmStatus Tpm2Seal::seal(const SecretBuffer& secret, bool pcr7, std::vector<uint
     return TpmStatus::Error;
   }
 
-  // Prove the blob round-trips before anything is stored.
   const std::optional<std::pair<TPM2B_PUBLIC, TPM2B_PRIVATE>> blob =
       unmarshalTpm2Payload(made.data(), made.size(), pcr7);
   if (!blob) {

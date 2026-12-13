@@ -68,8 +68,6 @@ std::string emitMeta(const StoreMeta& meta) {
   return std::string(out.c_str()) + "\n";
 }
 
-// Names in `dir` that pass isFaceName(). False when the directory holds more
-// than kMaxFaces of them.
 bool listFaces(int dir, std::vector<std::string>& out) {
   out.clear();
   const int dup_fd = dup(dir);
@@ -102,8 +100,7 @@ bool listFaces(int dir, std::vector<std::string>& out) {
   return ok;
 }
 
-// Removes `name` under `parent`: a file, or a directory tree at most `depth`
-// levels deep. Never follows a symlink. True when nothing is left.
+// Never follows a symlink.
 bool removeTree(int parent, const std::string& name, int depth = 2) {
   if (unlinkat(parent, name.c_str(), 0) == 0 || errno == ENOENT) {
     return true;
@@ -139,8 +136,6 @@ bool removeTree(int parent, const std::string& name, int depth = 2) {
   return unlinkat(parent, name.c_str(), AT_REMOVEDIR) == 0;
 }
 
-// Creates `name` in `dir` with `bytes`, owned by `owner` and readable by
-// `reader`, synced. The name must not exist.
 bool writeNew(int dir, const std::string& name, const std::string& bytes, uid_t owner,
               uid_t reader) {
   UniqueFd file(
@@ -160,7 +155,6 @@ int makeDir(int parent, const std::string& name, uid_t owner, uid_t reader) {
   return dir.release();
 }
 
-// <root>/users, created 0711 when asked.
 int openUsersDir(const StoreRoot& root, bool create) {
   UniqueFd base(openOwnedPath(root.base, root.rel, root.owner, create ? 1 : 0, 0755));
   if (!base.ok()) {
@@ -169,9 +163,9 @@ int openUsersDir(const StoreRoot& root, bool create) {
   return openDirAt(base.get(), "users", create, 0711, root.owner);
 }
 
-// <root>/users for passing through to one user's dir. It is 0711, so a
-// helper run as the user (a lock screen) may search it but not read it: open
-// it with O_PATH. Root tools that list, lock or fsync it use openUsersDir().
+// <root>/users for passing through to one user's dir. It is 0711, so a helper
+// run as the user (a lock screen) may search it but not read it. Opened with
+// O_PATH. Root tools that list, lock or fsync it use openUsersDir().
 int openUsersDirForTraversal(const StoreRoot& root) {
   UniqueFd base(openOwnedPath(root.base, root.rel, root.owner, 0, 0755));
   if (!base.ok()) {
@@ -208,7 +202,6 @@ StoreState openUserDirAt(int users, uid_t owner, uid_t uid, UniqueFd& dir, Store
   return StoreState::Ok;
 }
 
-// Whether every model the config names is known. An empty id is "not set".
 bool modelsResolve(const BiopassConfig& config, const UserModels& models) {
   const FaceMethodConfig& face = config.methods.face;
   for (const std::string* id :
@@ -285,7 +278,6 @@ std::optional<std::string> UserStore::readFace(const std::string& name) const {
 
 ApplyResult applyStoreChange(const StoreRoot& root, const StoreUser& user,
                              const StoreChange& change) {
-  // Everything that needs no store access first.
   std::set<std::string> added;
   for (const auto& [name, bytes] : change.add_faces) {
     if (!isFaceName(name) || bytes.empty() || bytes.size() > kMaxFaceBytes ||
@@ -326,14 +318,12 @@ ApplyResult applyStoreChange(const StoreRoot& root, const StoreUser& user,
     }
     discard_old = true;
   } else if (state == StoreState::Error) {
-    // A broken store can only be replaced as a whole.
     if (!change.replace_stale) {
       return ApplyResult::StaleOwner;
     }
     discard_old = true;
   } else if (state == StoreState::Ok && change.replace_stale) {
-    // The account cannot read its own store (its ACL entry was lost, say), so it
-    // has nothing to merge with and starts over.
+    // The account cannot read its own store (lost ACL entry), so start over.
     discard_old = true;
   }
   const bool have_old = state == StoreState::Ok && !discard_old;
@@ -342,7 +332,6 @@ ApplyResult applyStoreChange(const StoreRoot& root, const StoreUser& user,
     return ApplyResult::Conflict;
   }
 
-  // What the next generation holds.
   std::optional<std::string> config = change.config;
   std::optional<std::string> models = change.models;
   std::vector<std::string> kept_faces;
@@ -375,7 +364,6 @@ ApplyResult applyStoreChange(const StoreRoot& root, const StoreUser& user,
     return ApplyResult::BadInput;
   }
 
-  // Build the new directory next to the live one.
   const std::string uid_name = std::to_string(user.uid);
   const std::string new_name = "." + uid_name + ".new";
   if (!removeTree(users.get(), new_name)) {
@@ -419,8 +407,7 @@ ApplyResult applyStoreChange(const StoreRoot& root, const StoreUser& user,
     return fail();
   }
 
-  // Swap it in. With a live directory the two names are exchanged in one
-  // step, so a reader never finds the uid missing.
+  // Swap it in. An exchange keeps the uid present for readers.
   if (state == StoreState::Absent) {
     if (renameat(users.get(), new_name.c_str(), users.get(), uid_name.c_str()) != 0) {
       return fail();
@@ -430,7 +417,6 @@ ApplyResult applyStoreChange(const StoreRoot& root, const StoreUser& user,
                 RENAME_EXCHANGE) != 0) {
       return fail();
     }
-    // new_name now holds the previous generation.
     removeTree(users.get(), new_name);
   }
   fsync(users.get());

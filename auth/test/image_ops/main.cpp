@@ -1,8 +1,3 @@
-// Pins the outputs of the face image helpers (resize, letterbox, crop,
-// CHW tensors) so moving or deduplicating them can't change what the models
-// see. Hashes and boxes were recorded from the implementation at the time
-// the test was added. Exits non-zero on any failure.
-
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -23,7 +18,6 @@ void expect(bool cond, const char* what) {
   }
 }
 
-// Deterministic non-uniform test pattern.
 ImageRGB pattern(int w, int h) {
   ImageRGB img(w, h);
   for (int y = 0; y < img.height; ++y) {
@@ -42,7 +36,6 @@ ImageRGB solid(int w, int h, uint8_t v) {
   return img;
 }
 
-// FNV-1a over dims and pixels.
 uint64_t hashImage(const ImageRGB& img) {
   uint64_t h = 1469598103934665603ull;
   auto mix = [&h](uint8_t b) {
@@ -69,7 +62,6 @@ struct Rect {
   int x1, y1, x2, y2;
 };
 
-// Bounding box of the pixels that differ from `pad` (end-exclusive).
 Rect contentRect(const ImageRGB& img, uint8_t pad) {
   Rect r{img.width, img.height, 0, 0};
   for (int y = 0; y < img.height; ++y) {
@@ -101,8 +93,6 @@ void checkResize() {
          "area / lanczos to a non-positive size are empty");
 }
 
-// Detection letterbox (bilinear, pad 114): where the image lands for odd
-// frame sizes, and scale_boxes() maps that box back onto the whole frame.
 void checkDetectionLetterbox() {
   struct Case {
     int w, h;
@@ -138,7 +128,6 @@ void checkDetectionLetterbox() {
             0x96a341e6083425efull);
 }
 
-// Recognition: zero-padded letterbox to 112.
 void checkResizePad() {
   struct Case {
     int w, h;
@@ -156,7 +145,6 @@ void checkResizePad() {
             0x35f7056a7b1de9deull);
 }
 
-// MiniFASv2: square context crop + reflect-101 letterbox.
 void checkAntispoofPreprocess() {
   checkHash("imageLetterboxReflect101 31x47 -> 128 (up)",
             imageLetterboxReflect101(pattern(31, 47), 128), 0x0292ef85230565feull);

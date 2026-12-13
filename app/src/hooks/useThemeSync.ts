@@ -5,11 +5,7 @@ import { useEffect } from "react";
 export const APPEARANCES = ["light", "dark", "system"] as const;
 export type Appearance = (typeof APPEARANCES)[number];
 
-/**
- * The theme is the webview's own setting: next-themes keeps the user's
- * choice in localStorage, so picking one needs no password and writes no
- * Biopass file. (Biopass 1.x kept it in config.yaml.)
- */
+/** The theme lives in the webview (localStorage), so it needs no password and writes no Biopass file. */
 export function useThemeSync() {
   const { theme, setTheme } = useTheme();
 

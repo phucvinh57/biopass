@@ -1,10 +1,4 @@
-// Golden test against the app (app/src-tauri/src/config.rs), which writes
-// auth/test/config/defaults.yaml and limits.yaml (its tests fail when the
-// files are out of date):
-// - parseConfig reads the app's default config as the helper's own
-//   BiopassConfig{}, field by field, and validateConfig leaves it unchanged.
-// - The app's value ranges match kMax*, kMinThreshold and kMaxThreshold.
-// Exits non-zero on any failure.
+// Golden test. app/src-tauri/src/config.rs writes auth/test/config/defaults.yaml and limits.yaml.
 
 #include <yaml-cpp/yaml.h>
 
@@ -37,7 +31,6 @@ std::string readFile(const char* path) {
   return text.str();
 }
 
-// Each field of `a` against `b`, so a failure names the field.
 void expectSameConfig(const BiopassConfig& a, const BiopassConfig& b, const std::string& what) {
   const auto field = [&](bool same, const char* name) { expect(same, what + ": " + name); };
   field(a.schema_version == b.schema_version, "schema_version");
@@ -83,11 +76,11 @@ void checkDefaults() {
   }
 
   BiopassConfig expected;
-  // BiopassConfig{} has 0 (no config read yet); parseConfig accepts only the
+  // BiopassConfig{} has 0 (no config read yet). parseConfig accepts only the
   // current version.
   expected.schema_version = biopass::kCurrentSchemaVersion;
 
-  // TODO(#222): known drift. The app fills in the built-in models; the helper
+  // TODO(#222): known drift. The app fills in the built-in models. The helper
   // leaves model_id empty, so a hand-written config without a model_id loads
   // no model in the helper (face fails) but shows the default in the app.
   // Picking one side changes what authentication loads, so it is left to the
@@ -130,7 +123,7 @@ void checkLimits() {
          "fingerprint_timeout_ms max");
   expect(limits["threshold"]["min"].as<float>() == biopass::kMinThreshold, "threshold min");
   expect(max("threshold").as<float>() == biopass::kMaxThreshold, "threshold max");
-  // The helper clamps the IR delays from 0; the app's other minima are its
+  // The helper clamps the IR delays from 0. The app's other minima are its
   // own (the helper only clamps retries and timeouts from above).
   expect(limits["ir_warmup_delay_ms"]["min"].as<int>() == 0, "ir_warmup_delay_ms min");
   expect(limits["ir_presence_timeout_ms"]["min"].as<int>() == 0, "ir_presence_timeout_ms min");

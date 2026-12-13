@@ -2,9 +2,8 @@
 
 namespace biopass {
 
-// Exit codes of biopass-store, read by the app (app/src-tauri/src/store.rs
-// keeps the same numbers). 126 and 127 are pkexec's own (not authorized,
-// dismissed); stay clear of them.
+// Read by the app (app/src-tauri/src/store.rs keeps the same numbers).
+// Avoid 126 and 127, which pkexec uses.
 enum class StoreExit : int {
   Ok = 0,
   Usage = 2,

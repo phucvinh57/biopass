@@ -1,8 +1,5 @@
 #pragma once
 
-// Shared by the store tests: a PASS/FAIL counter, temp dirs and a minimal
-// protobuf writer for building ONNX models.
-
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -29,7 +26,6 @@ inline int finish() {
   return g_failures == 0 ? 0 : 1;
 }
 
-// A fresh directory under /tmp, 0755, owned by the test user.
 inline std::string makeTempDir() {
   std::string tmpl = "/tmp/biopass-test-XXXXXX";
   if (mkdtemp(tmpl.data()) == nullptr) {
@@ -61,7 +57,6 @@ inline bool exists(const std::string& path) {
   return lstat(path.c_str(), &st) == 0;
 }
 
-// Minimal protobuf writer, enough for the ONNX messages below.
 inline std::string varint(uint64_t v) {
   std::string out;
   while (v >= 0x80) {
@@ -78,7 +73,6 @@ inline std::string bytesField(int field, const std::string& v) {
   return varint(field << 3 | 2) + varint(v.size()) + v;
 }
 
-// TensorProto W: float[16]. Inline zeros, or 64 bytes kept in `location`.
 inline std::string tensorW(const std::string& external_location = "") {
   std::string tensor = intField(1, 16)        // dims: [16]
                        + intField(2, 1)       // data_type: FLOAT
@@ -93,13 +87,10 @@ inline std::string tensorW(const std::string& external_location = "") {
   return tensor;
 }
 
-// ModelProto around a graph: ir_version, graph, opset_import.
 inline std::string modelWithGraph(const std::string& graph) {
   return intField(1, 8) + bytesField(7, graph) + bytesField(8, bytesField(1, "") + intField(2, 13));
 }
 
-// GraphProto computing Y = X + W, with `initializer` as W and `extra`
-// appended (more nodes, sparse initializers, ...).
 inline std::string addGraph(const std::string& initializer, const std::string& extra = "") {
   const std::string node =
       bytesField(1, "X") + bytesField(1, "W") + bytesField(2, "Y") + bytesField(4, "Add");

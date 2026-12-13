@@ -14,9 +14,7 @@ interface Props {
   videoDevices: VideoDeviceInfo[];
 }
 
-/** Payload of the backend's `face-preview-frame` event. */
 interface PreviewFrame {
-  /** Base64 JPEG. */
   jpeg: string;
   width: number;
   height: number;
@@ -26,7 +24,6 @@ interface PreviewFrame {
 
 type FrameFaces = Omit<PreviewFrame, "jpeg">;
 
-/** Calls `onFrame` for each preview frame while mounted. */
 function usePreviewFrames(onFrame: (frame: PreviewFrame) => void) {
   const callback = useRef(onFrame);
   callback.current = onFrame;
@@ -52,12 +49,7 @@ function usePreviewFrames(onFrame: (frame: PreviewFrame) => void) {
   }, []);
 }
 
-/**
- * Shows each preview frame: the JPEG goes straight into `target` and the face
- * boxes are drawn over it, so only this overlay re-renders per frame. `slice`
- * scales the boxes the same way `object-cover` scales the image under them.
- * The first (largest) box is the face Capture takes.
- */
+/** The JPEG goes straight into `target` and only this overlay re-renders per frame. `slice` scales the boxes like `object-cover` scales the image. */
 function PreviewOverlay({
   target,
 }: {
@@ -91,7 +83,7 @@ function PreviewOverlay({
     >
       {faces.map(([x1, y1, x2, y2], i) => (
         <rect
-          // Ordered largest first, and the style depends on the position.
+          // Keyed by position: boxes are ordered largest first.
           key={i}
           x={x1}
           y={y1}
@@ -108,7 +100,6 @@ function PreviewOverlay({
   );
 }
 
-/** A face image, loaded from the store or from memory (not yet saved). */
 function FaceThumbnail({ name }: { name: string }) {
   const [src, setSrc] = useState<string | null>(null);
 

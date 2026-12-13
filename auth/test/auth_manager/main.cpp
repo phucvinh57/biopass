@@ -1,6 +1,3 @@
-// Outcome checks for AuthManager (core/auth_manager.h) with fake methods, in
-// both execution modes. Exits non-zero on any failure.
-
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -37,7 +34,6 @@ struct Calls {
   int authenticate = 0;
   int begin = 0;
   int end = 0;
-  // When the last attempt returned / the session's end() finished.
   std::chrono::steady_clock::time_point attempt_done;
   std::chrono::steady_clock::time_point end_done;
 };
@@ -47,15 +43,11 @@ struct Spec {
   bool available = true;
   uint32_t retries = 1;
   uint32_t retry_delay_ms = 0;
-  // How long each attempt takes. Like fprintd's verify, it ends early (as
-  // Failure) once the cancel signal is set.
+  // Ends early as Failure once cancelled, like fprintd's verify.
   uint32_t attempt_ms = 0;
-  // Where the method throws, and what: a std::exception or a non-std type.
   enum class Throw { None, Available, Begin, Attempt, End } throw_at = Throw::None;
   bool throw_non_std = false;
-  // How long endAuthenticationSession() takes (fprintd's VerifyStop/Release).
   uint32_t end_ms = 0;
-  // Sent with reportScanStart() if set.
   std::string prompt;
 };
 
@@ -71,8 +63,6 @@ void maybeThrow(const Spec& spec, Spec::Throw at) {
   throw std::runtime_error("fake method blew up");
 }
 
-// Returns `results` in order (the last one repeats). `available` = false
-// makes isAvailable() refuse before any attempt.
 class FakeMethod : public IAuthMethod {
  public:
   FakeMethod(Spec spec, Calls* calls) : spec_(std::move(spec)), calls_(calls) {}
@@ -141,16 +131,11 @@ long long msSince(std::chrono::steady_clock::time_point start) {
       .count();
 }
 
-// Times out the slow cases instead of letting them pass by waiting.
 constexpr long long kQuickMs = 1000;
-// Retries forever, waiting 5 s between attempts.
 const Spec kSlowRetrier{{AuthResult::Retry}, true, 1000, 5000};
-// One attempt that takes 5 s unless cancelled.
 const Spec kSlowAttempt{{AuthResult::Failure}, true, 1, 0, 5000};
 
 void checkTiming() {
-  // Parallel: a success must be returned right away, not after the slower
-  // sibling finishes its retry sleep (which used to overrun the PAM deadline).
   {
     const Spec quick_ok{{AuthResult::Success}, true, 1, 0, 50};
     auto start = std::chrono::steady_clock::now();
@@ -168,8 +153,6 @@ void checkTiming() {
                                 std::to_string(took) + " ms)");
   }
 
-  // Time budget: no new attempt or retry sleep once the deadline passed, and
-  // an attempt in flight is cancelled, so the helper ends before PAM kills it.
   const Spec busy_retrier{{AuthResult::Retry}, true, 1000, 50};
   const Spec ok{{AuthResult::Success}};
   for (ExecutionMode mode : {ExecutionMode::Sequential, ExecutionMode::Parallel}) {
@@ -212,7 +195,6 @@ void checkTiming() {
   }
 
   {
-    // Sequential: once the budget is spent, later methods don't start.
     std::vector<Calls> calls;
     AuthManager manager;
     setUp(manager, ExecutionMode::Sequential, {kSlowAttempt, ok}, calls);
@@ -267,8 +249,6 @@ void checkMode(ExecutionMode mode, const char* label) {
          name("not-available method is never started"));
 }
 
-// A throwing method must count as a failed attempt, never as success, and
-// must not take the helper (or a parallel sibling) down with it.
 void checkExceptions(ExecutionMode mode, const char* label) {
   auto name = [label](const std::string& what) { return std::string(label) + ": " + what; };
   const Spec ok{{AuthResult::Success}};
@@ -315,7 +295,6 @@ void checkExceptions(ExecutionMode mode, const char* label) {
   }
 }
 
-// Status lines sent during one run.
 std::string promptsOf(ExecutionMode mode, const std::vector<Spec>& specs) {
   int fds[2];
   if (pipe(fds) != 0) {
@@ -325,7 +304,7 @@ std::string promptsOf(ExecutionMode mode, const std::vector<Spec>& specs) {
   biopass::resetScanStart();
   biopass::setStatusFd(fds[1]);
   run(mode, specs);
-  biopass::setStatusFd(-1);  // closes the write end
+  biopass::setStatusFd(-1);
   std::string out;
   char buf[256];
   ssize_t n;
