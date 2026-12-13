@@ -50,6 +50,12 @@ bool makeReadableBy(int fd, uid_t owner, uid_t reader, bool is_dir);
 // errno = ENOENT when it is missing, EPERM when it fails isSafeDir().
 int openDirAt(int parent, const std::string& name, bool create, mode_t mode, uid_t owner);
 
+// Like openDirAt() without `create`, but opens with O_PATH: it needs only
+// search (x) permission, so a non-root caller can pass through a 0711
+// directory. The fd serves only as an *at() dirfd and for fstat(): it cannot
+// be read, listed, fsync'd or chmod'ed.
+int openDirPathAt(int parent, const std::string& name, uid_t owner);
+
 // Opens `rel` (components separated by '/', no "." or "..") under `base`, one
 // component at a time with openDirAt(), so every directory from `base` down
 // is owned by `owner`, not group/other writable and not a symlink. `base`

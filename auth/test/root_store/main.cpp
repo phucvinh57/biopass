@@ -198,6 +198,21 @@ void userStoreChecks(const std::string& tmp, const std::string& defaults_yaml) {
     expect(size == 44 && acl[4 + 8] == 0x02 && le32toh(id) == user.uid && acl[4 + 16 + 2] == 0,
            path + ": readable by the user through an ACL, not by the group");
   }
+  // A helper run as the user (a lock screen) may search users/ but not read
+  // it (#276). Run non-root, dropping our own read bit reproduces that; root
+  // reads it anyway, so the check proves nothing then.
+  if (geteuid() == 0) {
+    std::printf("SKIP search-only users dir check: running as root\n");
+  } else {
+    chmod((tmp + "/var/biopass/users").c_str(), 0311);
+    biopass::UniqueFd fd;
+    biopass::StoreMeta meta;
+    expect(biopass::openUserStoreDir(root, user.uid, fd, meta) == biopass::StoreState::Ok,
+           "the store opens through a search-only users dir");
+    expect(biopass::UserStore::open(user.username, root).has_value(),
+           "UserStore::open works through a search-only users dir");
+  }
+  chmod((tmp + "/var/biopass/users").c_str(), 0711);
 
   {
     const auto store = biopass::UserStore::open(user.username, root);
