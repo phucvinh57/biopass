@@ -102,14 +102,22 @@ jobs:
       !cancelled() && needs.prepare.result == 'success' &&
       (needs.export-key.result == 'success' || needs.export-key.result == 'skipped')
     runs-on: ${{ matrix.runner }}
+    # The ubuntu-26.04 image installs Ubuntu's amd64v3 variant, whose GCC
+    # targets x86-64-v3 (AVX2, FMA) by default. Pin the baseline so the
+    # packages still run on older x86-64 CPUs.
+    env:
+      CFLAGS: ${{ matrix.cflags }}
+      CXXFLAGS: ${{ matrix.cflags }}
     strategy:
       max-parallel: 2
       matrix:
         include:
           - runner: ubuntu-26.04
             arch: amd64
+            cflags: -march=x86-64 -mtune=generic
           - runner: ubuntu-26.04-arm
             arch: arm64
+            cflags: ""
 
     steps:
       - uses: actions/checkout@v6

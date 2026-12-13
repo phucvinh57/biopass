@@ -122,6 +122,11 @@ jobs:
     # rust covers auth/ too: the Rust crate links the auth fingerprint lib.
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-26.04
+    # The image's GCC targets x86-64-v3 (amd64v3 variant). Build what the
+    # release ships: baseline x86-64, which the golden image hashes assume.
+    env:
+      CFLAGS: -march=x86-64 -mtune=generic
+      CXXFLAGS: -march=x86-64 -mtune=generic
     steps:
       # LFS models: C++ face tests, and the Rust test pinning their hashes.
       - uses: actions/checkout@v6
