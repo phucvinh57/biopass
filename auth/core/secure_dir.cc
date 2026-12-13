@@ -91,6 +91,19 @@ int openDirAt(int parent, const std::string& name, bool create, mode_t mode, uid
   return fd;
 }
 
+int openDirPathAt(int parent, const std::string& name, uid_t owner) {
+  const int fd = openat(parent, name.c_str(), O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+  if (fd < 0) {
+    return -1;
+  }
+  if (!isSafeDir(fd, owner)) {
+    close(fd);
+    errno = EPERM;
+    return -1;
+  }
+  return fd;
+}
+
 int openOwnedPath(const std::string& base, const std::string& rel, uid_t owner, size_t create_last,
                   mode_t mode) {
   std::vector<std::string> parts;

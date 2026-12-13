@@ -32,6 +32,16 @@ file(MAKE_DIRECTORY "${LIBCAMERA_INCDIR}")
 # AT_SECURE, where ld.so expands an executable's $ORIGIN only into trusted dirs.
 set(LIBCAMERA_RPATH "$ORIGIN:${LIBCAMERA_PREFIX}/${LIBCAMERA_LIBDIR}")
 
+# libcamera falls back to the libyaml wrap only when the system has no yaml-0.1.
+# It is third-party, so hide its compiler warnings. Pass the option only then:
+# meson rejects options for a subproject it doesn't configure.
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(SYSTEM_YAML QUIET yaml-0.1)
+set(LIBCAMERA_LIBYAML_ARGS "")
+if(NOT SYSTEM_YAML_FOUND)
+    set(LIBCAMERA_LIBYAML_ARGS -Dlibyaml:warning_level=0)
+endif()
+
 ExternalProject_Add(libcamera_ext
     GIT_REPOSITORY https://gitlab.freedesktop.org/camera/libcamera.git
     GIT_TAG        ${LIBCAMERA_VERSION}
@@ -47,9 +57,7 @@ ExternalProject_Add(libcamera_ext
         -Dpipelines=uvcvideo,simple -Dipas=softisp -Dgstreamer=disabled -Dv4l2=disabled
         -Dcam=disabled -Dqcam=disabled -Dlc-compliance=disabled
         -Dtracing=disabled -Ddocumentation=disabled -Dpycamera=disabled -Dtest=false -Dudev=enabled
-        # libyaml (wrap fallback when the system has no yaml-0.1) is third-party:
-        # don't print its compiler warnings.
-        -Dlibyaml:warning_level=0
+        ${LIBCAMERA_LIBYAML_ARGS}
         <BINARY_DIR> <SOURCE_DIR>
     BUILD_COMMAND   ninja -C <BINARY_DIR>
     INSTALL_COMMAND ${CMAKE_COMMAND} -E env DESTDIR=${LIBCAMERA_STAGING} ninja -C <BINARY_DIR> install

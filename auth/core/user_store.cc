@@ -169,6 +169,17 @@ int openUsersDir(const StoreRoot& root, bool create) {
   return openDirAt(base.get(), "users", create, 0711, root.owner);
 }
 
+// <root>/users for passing through to one user's dir. It is 0711, so a
+// helper run as the user (a lock screen) may search it but not read it: open
+// it with O_PATH. Root tools that list, lock or fsync it use openUsersDir().
+int openUsersDirForTraversal(const StoreRoot& root) {
+  UniqueFd base(openOwnedPath(root.base, root.rel, root.owner, 0, 0755));
+  if (!base.ok()) {
+    return -1;
+  }
+  return openDirPathAt(base.get(), "users", root.owner);
+}
+
 StoreState stateFromErrno() {
   return errno == ENOENT  ? StoreState::Absent
          : errno == EPERM ? StoreState::Unsafe
@@ -225,7 +236,7 @@ bool isFaceName(const std::string& name) {
 }
 
 StoreState openUserStoreDir(const StoreRoot& root, uid_t uid, UniqueFd& dir, StoreMeta& meta) {
-  UniqueFd users(openUsersDir(root, /*create=*/false));
+  UniqueFd users(openUsersDirForTraversal(root));
   if (!users.ok()) {
     return stateFromErrno();
   }
