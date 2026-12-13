@@ -121,6 +121,15 @@ If an agent wrote your PR, you are still its author: you answer review comments 
 - **Revert first, debug second.** If a merged change breaks login, packaging, or install, revert it and investigate on a branch.
 - **Feed misses back.** When a bug gets past review, or the same issue is flagged twice, add a line to REVIEW.md's "Recurring issues", or fix it at the source (lint rule, check, or CLAUDE.md note).
 
+### Releases
+
+Pushing a stable tag (`X.Y.Z`) runs `.github/workflows/release.yaml`: it builds the `.deb`/`.rpm` packages on Ubuntu 26.04 runners, creates the GitHub release and publishes the apt/rpm repositories. Then:
+
+- `update-aur` renders `aur/` with the new version and `.deb` hashes and pushes it to `aur.archlinux.org/biopass-bin.git`. It needs the `aur` environment with the `AUR_SSH_PRIVATE_KEY` secret (a key registered on the AUR account that maintains `biopass-bin`). The AUR host keys are pinned in `.github/aur_known_hosts`.
+- `update-nix` opens a `chore(nix): bump package to X.Y.Z` pull request for `nix/package.nix`. It needs "Allow GitHub Actions to create and approve pull requests" in the repository settings. Pull requests opened with `GITHUB_TOKEN` do not start CI: run `nix build .#biopass` and `nix flake check` before merging.
+
+Edit packaging in `aur/` and `nix/`, not in the AUR repository: the next release overwrites it.
+
 ### What humans review
 
 Automation handles routine bugs and style. Humans focus on:
@@ -184,6 +193,8 @@ biopass/
 │   ├── pam/              # libbiopass_pam.so and biopass-helper
 │   └── CMakeLists.txt
 │
+├── aur/                  # AUR biopass-bin template (PKGBUILD); release CI pushes it
+├── nix/                  # Nix package and NixOS module (flake.nix at the root)
 ├── docs/                 # Data layout, PAM, Polkit, IR camera, keyring guides
 └── Makefile              # Root build (CMake + Tauri)
 ```

@@ -21,7 +21,7 @@ jobs:
   # instead of `on.paths`.
   changes:
     name: Detect changed areas
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     outputs:
       frontend: ${{ steps.filter.outputs.frontend }}
       shell: ${{ steps.filter.outputs.shell }}
@@ -72,7 +72,7 @@ jobs:
     name: Frontend (Biome + tsc)
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v6
 
@@ -105,7 +105,7 @@ jobs:
     name: Shell scripts (shellcheck)
     needs: changes
     if: needs.changes.outputs.shell == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - uses: actions/checkout@v6
 
@@ -121,7 +121,7 @@ jobs:
     needs: changes
     # rust covers auth/ too: the Rust crate links the auth fingerprint lib.
     if: needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       # LFS models: C++ face tests, and the Rust test pinning their hashes.
       - uses: actions/checkout@v6
@@ -209,7 +209,7 @@ jobs:
     name: CI OK
     needs: [changes, frontend, shell, native]
     if: always()
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Check job results
         env:

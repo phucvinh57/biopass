@@ -1,0 +1,51 @@
+_biopass_migration_notice() {
+  echo ""
+  echo ">>> Biopass 2.0 keeps all data in root-owned /var/lib/biopass."
+  echo ">>> To move your 1.x settings, faces and models from your home folder, run:"
+  echo ">>>   sudo biopass-migrate"
+  echo ">>> See: https://github.com/phucvinh57/biopass/blob/main/docs/Data.md"
+  echo ""
+}
+
+_biopass_run_post_install() {
+  if command -v ldconfig >/dev/null 2>&1; then
+    ldconfig
+  fi
+}
+
+post_install() {
+  _biopass_run_post_install
+  echo ""
+  echo ">>> Biopass PAM module has been installed to /usr/lib/security/libbiopass_pam.so"
+  echo ">>> To enable Biopass authentication, you need to MANUALLY edit /etc/pam.d/system-auth"
+  echo ">>> (or other relevant files like /etc/pam.d/sudo)."
+  echo ">>> "
+  echo ">>> WARNING: Keep a root terminal (sudo -s or tty) open while testing to avoid being locked out!"
+  echo ">>> "
+  echo ">>> Suggested configuration (insert before pam_unix.so):"
+  echo ">>>   auth [success=2 default=ignore] libbiopass_pam.so"
+  echo ">>>   auth [success=1 default=ignore] pam_unix.so nullok"
+  echo ">>>   auth requisite pam_deny.so"
+  echo ">>> "
+  echo ">>> To keep a saved keyring password in sync on password change, add after"
+  echo ">>> the 'password ... pam_unix.so' line:"
+  echo ">>>   password optional libbiopass_pam.so"
+  echo ">>> "
+  echo ">>> For more details, see: https://github.com/phucvinh57/biopass/blob/main/docs/PAM.md"
+  echo ""
+}
+
+post_upgrade() {
+  _biopass_run_post_install
+  if [ "$(vercmp "$2" 2.0.0)" -lt 0 ]; then
+    _biopass_migration_notice
+  fi
+}
+
+post_remove() {
+  if command -v ldconfig >/dev/null 2>&1; then
+    ldconfig
+  fi
+  echo ">>> Biopass data in /var/lib/biopass and logs in /var/log/biopass were kept."
+  echo ">>> Delete them by hand if you no longer need them."
+}
