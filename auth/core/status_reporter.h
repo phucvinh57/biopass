@@ -5,6 +5,7 @@
 #include <signal.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <mutex>
 #include <string>
 
@@ -24,6 +25,7 @@ struct State {
   // Methods may run in parallel; serialize so lines never interleave.
   std::mutex mutex;
   int fd = -1;
+  std::atomic<bool> scan_announced{false};
 };
 
 inline State& state() {
@@ -88,5 +90,15 @@ inline void setStatusFd(int fd) {
 inline void reportInfo(const std::string& message) { status_detail::writeLine("INFO", message); }
 
 inline void reportError(const std::string& message) { status_detail::writeLine("ERROR", message); }
+
+// Sends only the first prompt until resetScanStart(). GNOME shows each
+// message for 2 s before it unlocks, so parallel methods share one.
+inline void reportScanStart(const std::string& message) {
+  if (!status_detail::state().scan_announced.exchange(true)) {
+    reportInfo(message);
+  }
+}
+
+inline void resetScanStart() { status_detail::state().scan_announced.store(false); }
 
 }  // namespace biopass

@@ -1,6 +1,9 @@
 // Outcome checks for AuthManager (core/auth_manager.h) with fake methods, in
 // both execution modes. Exits non-zero on any failure.
 
+#include <fcntl.h>
+#include <unistd.h>
+
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -11,6 +14,7 @@
 #include <vector>
 
 #include "auth_manager.h"
+#include "status_reporter.h"
 
 namespace {
 
@@ -51,6 +55,8 @@ struct Spec {
   bool throw_non_std = false;
   // How long endAuthenticationSession() takes (fprintd's VerifyStop/Release).
   uint32_t end_ms = 0;
+  // Sent with reportScanStart() if set.
+  std::string prompt;
 };
 
 struct NotAnException {};
@@ -91,6 +97,9 @@ class FakeMethod : public IAuthMethod {
   AuthResult authenticate(const std::string&, const biopass::AuthConfig&,
                           std::atomic<bool>* cancel) override {
     size_t i = static_cast<size_t>(calls_->authenticate++);
+    if (!spec_.prompt.empty()) {
+      biopass::reportScanStart(spec_.prompt);
+    }
     const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(spec_.attempt_ms);
     while (std::chrono::steady_clock::now() < end) {
       if (cancel != nullptr && cancel->load()) {
@@ -306,6 +315,46 @@ void checkExceptions(ExecutionMode mode, const char* label) {
   }
 }
 
+// Status lines sent during one run.
+std::string promptsOf(ExecutionMode mode, const std::vector<Spec>& specs) {
+  int fds[2];
+  if (pipe(fds) != 0) {
+    return "pipe failed";
+  }
+  fcntl(fds[0], F_SETFL, O_NONBLOCK);
+  biopass::resetScanStart();
+  biopass::setStatusFd(fds[1]);
+  run(mode, specs);
+  biopass::setStatusFd(-1);  // closes the write end
+  std::string out;
+  char buf[256];
+  ssize_t n;
+  while ((n = read(fds[0], buf, sizeof(buf))) > 0) {
+    out.append(buf, static_cast<size_t>(n));
+  }
+  close(fds[0]);
+  return out;
+}
+
+void checkScanPrompts() {
+  Spec a{{AuthResult::Failure}};
+  a.prompt = "A";
+  Spec b{{AuthResult::Failure}};
+  b.prompt = "B";
+  expect(promptsOf(ExecutionMode::Sequential, {a, b}) == "INFO A\nINFO B\n",
+         "sequential: each method sends its prompt");
+
+  Spec retrying{{AuthResult::Retry, AuthResult::Failure}, true, 2};
+  retrying.prompt = "A";
+  expect(promptsOf(ExecutionMode::Sequential, {retrying}) == "INFO A\n",
+         "sequential: a retrying method prompts once");
+
+  a.attempt_ms = 50;
+  b.attempt_ms = 50;
+  const std::string parallel = promptsOf(ExecutionMode::Parallel, {a, b});
+  expect(parallel == "INFO A\n" || parallel == "INFO B\n", "parallel: one prompt for the run");
+}
+
 }  // namespace
 
 int main() {
@@ -320,6 +369,7 @@ int main() {
   expect(calls[1].authenticate == 0, "sequential: stops after the first success");
 
   checkTiming();
+  checkScanPrompts();
 
   if (g_failures != 0) {
     std::printf("%d FAILED\n", g_failures);

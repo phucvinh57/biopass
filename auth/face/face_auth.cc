@@ -255,7 +255,7 @@ AuthResult FaceAuth::attempt(const std::string& username, const AuthConfig& conf
   // (camera open, faces enrolled, models loaded).
   if (!scan_announced_) {
     scan_announced_ = true;
-    reportInfo("Looking for you...");
+    reportScanStart("Looking for you...");
   }
 
   ImageRGB loginFace = camera_session_->capture();
