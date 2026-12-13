@@ -351,7 +351,6 @@ fn legacy_data_present(app: &AppHandle) -> bool {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn load_store(app: AppHandle, pending: State<'_, PendingState>) -> Result<StoreView, String> {
     let snap = snapshot()?;
     let config = snap.config()?;
@@ -387,7 +386,6 @@ pub struct SaveRequest {
 /// nothing is written (SAVE_CONFLICT). Pending changes are kept on any
 /// failure and cleared on success.
 #[tauri::command]
-#[specta::specta]
 pub async fn save_store(
     pending: State<'_, PendingState>,
     request: SaveRequest,
@@ -435,7 +433,6 @@ pub async fn save_store(
 /// Forgets captured faces, face removals and model list edits that were
 /// not saved. Returns whether there was anything.
 #[tauri::command]
-#[specta::specta]
 pub fn discard_pending(pending: State<'_, PendingState>) -> bool {
     let mut p = pending.lock();
     let had = !p.is_empty();

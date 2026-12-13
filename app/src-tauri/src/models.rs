@@ -325,7 +325,6 @@ pub fn model_file_installed(sha256: &str) -> bool {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn list_models(
     pending: State<'_, PendingState>,
     task: Option<String>,
@@ -718,7 +717,6 @@ fn add_custom(
 /// and adds it to the user's model list. The list itself is saved with the
 /// next Save.
 #[tauri::command]
-#[specta::specta]
 pub async fn add_model_from_url(
     app: AppHandle,
     pending: State<'_, PendingState>,
@@ -760,7 +758,6 @@ pub async fn add_model_from_url(
 /// As add_model_from_url, from a .onnx file the user picked. The file is
 /// read where it is; biopass-models hashes what it receives.
 #[tauri::command]
-#[specta::specta]
 pub async fn add_model_from_file(
     pending: State<'_, PendingState>,
     name: String,
@@ -814,7 +811,6 @@ async fn download_builtin(
 /// with one administrator prompt. Returns the installed names; if a
 /// download fails, the others are still installed and the errors returned.
 #[tauri::command]
-#[specta::specta]
 pub async fn install_default_models(app: AppHandle) -> Result<Vec<String>, String> {
     let dir = download_dir()?;
     let client = http_client()?;
@@ -873,7 +869,6 @@ fn is_model_referenced(config: &BiopassConfig, id: &str) -> bool {
 /// Takes a custom model off the user's list (saved with the next Save). The
 /// file stays in /var/lib/biopass/models: other users may name it.
 #[tauri::command]
-#[specta::specta]
 pub fn delete_model(pending: State<'_, PendingState>, id: String) -> Result<(), String> {
     if known_model(&id).is_some() {
         return Err("Default models cannot be deleted".to_string());
@@ -892,7 +887,6 @@ pub fn delete_model(pending: State<'_, PendingState>, id: String) -> Result<(), 
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn rename_model(
     pending: State<'_, PendingState>,
     id: String,

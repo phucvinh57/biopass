@@ -4,7 +4,7 @@
 # holds the headers and the linux-x64/linux-arm64 libraries (the x64 library is
 # byte-identical to the old GitHub tarball's).
 # Bump with libonnxruntime.so.<version> in app/src-tauri/tauri.conf.json.
-set(ONNXRUNTIME_VERSION "1.31.1")
+set(ONNXRUNTIME_VERSION "1.32.0")
 include(FetchContent)
 
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64|ARM64")
@@ -16,7 +16,7 @@ endif()
 FetchContent_Declare(
     onnxruntime
     URL https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/${ONNXRUNTIME_VERSION}/microsoft.ml.onnxruntime.${ONNXRUNTIME_VERSION}.nupkg
-    URL_HASH SHA256=6871ccbc97f3d5bdb4095a1dcec33aa78d56f6ed8de5980ef5fa1d9f2e7c679a
+    URL_HASH SHA256=a9150bc2992cbbb6722070da9910e1ffa989a8bfc67bdd5bb8e745ca755641db
     # .nupkg is a zip; the name tells CMake how to extract it.
     DOWNLOAD_NAME onnxruntime-${ONNXRUNTIME_VERSION}.zip
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
@@ -61,7 +61,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/BundleLibcamera.cmake)
 FetchContent_Declare(
     stb
     GIT_REPOSITORY https://github.com/nothings/stb.git
-    GIT_TAG        d14d46f6b44456eb88beac58cba833a4135d4c89
+    GIT_TAG        21866938dc8288aec83f31bb02e655a0d3847cd7
 )
 FetchContent_MakeAvailable(stb)
 set(STB_INCLUDE_DIRS "${stb_SOURCE_DIR}")

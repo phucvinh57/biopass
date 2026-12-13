@@ -33,7 +33,6 @@ fn merged_faces(saved: &[String], pending: &Pending) -> Vec<FaceEntry> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn list_faces(pending: State<'_, PendingState>) -> Result<Vec<FaceEntry>, String> {
     let snap = store::snapshot()?;
     Ok(merged_faces(&snap.faces, &pending.lock()))
@@ -75,7 +74,6 @@ fn remove_face(saved: &[String], pending: &mut Pending, name: &str) -> Result<()
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn delete_face(pending: State<'_, PendingState>, name: String) -> Result<(), String> {
     let snap = store::snapshot()?;
     remove_face(&snap.faces, &mut pending.lock(), &name)
@@ -96,7 +94,6 @@ fn data_url(name: &str, bytes: &[u8]) -> String {
 /// A face image as a data: URL, from memory (unsaved) or the store. The
 /// webview has no file access to either.
 #[tauri::command]
-#[specta::specta]
 pub fn get_face_image(pending: State<'_, PendingState>, name: String) -> Result<String, String> {
     if let Some((_, bytes)) = pending.lock().added.iter().find(|(n, _)| *n == name) {
         return Ok(data_url(&name, bytes));
