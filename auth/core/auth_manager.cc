@@ -9,6 +9,7 @@
 #include <mutex>
 
 #include "auth_deadline.h"
+#include "status_reporter.h"
 
 namespace biopass {
 
@@ -210,6 +211,8 @@ AuthOutcome AuthManager::runSequential(const std::string& username, std::atomic<
       continue;
     }
 
+    // Let each method show its own prompt.
+    resetScanStart();
     const AuthResult result = runMethod(*method, username, this->config_, cancel);
 
     switch (result) {

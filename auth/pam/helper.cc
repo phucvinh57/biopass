@@ -433,9 +433,7 @@ biopass::HelperExit authenticate(const std::string& username, const std::string&
 
   const biopass::AuthOutcome outcome = manager.authenticate(pUsername);
   // Windows Hello-style closing line; Ignore (nothing ran) stays silent.
-  // Greeters hold each message on screen (GNOME: 2 s or more) before they
-  // finish, so the greeting would only delay an unlock: send it at login,
-  // when the user has no desktop session yet.
+  // Greet only at login. On the lock screen it would delay the unlock.
   if (outcome == biopass::AuthOutcome::Success) {
     const std::optional<biopass::UserPaths> user = biopass::resolveUser(username);
     if (!user || !biopass::hasGraphicalSession(user->uid, kSessionQueryTimeout)) {
