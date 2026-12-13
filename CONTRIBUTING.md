@@ -20,6 +20,10 @@ sudo apt install cmake make g++ pkg-config libpam0g-dev libcli11-dev libturbojpe
   libudev-dev libdrm-dev libegl-dev libgles-dev
 # Optional: swtpm, so `make test-auth` also runs the TPM seal/unseal test.
 sudo apt install swtpm
+# Optional: libtspi-dev (trousers), for the TPM 1.2 keyring fallback. Enable it
+# with `make build-auth CMAKE_ARGS="-DBIOPASS_TPM12=ON"`; the binaries then need
+# the trousers daemon (tcsd) at run time.
+sudo apt install libtspi-dev
 ```
 
 **Tauri app** ([Bun](https://bun.sh/), Rust, and system UI libraries):
