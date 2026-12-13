@@ -12,8 +12,8 @@ add_library(biopass_keyring STATIC
 )
 
 # TPM 1.2 fallback (tpm12_seal.cc) reaches the TPM through tcsd with trousers.
-# Off by default: it links libtspi, which the deb/rpm packages do not depend on.
-# Shipping a build with it on needs a trousers runtime dependency first.
+# Off by default so source builds don't need libtspi. Release and CI builds
+# turn it on; the deb/rpm/AUR/Nix packages depend on libtspi (trousers).
 option(BIOPASS_TPM12 "Build the TPM 1.2 keyring fallback (needs trousers)" OFF)
 if(BIOPASS_TPM12)
     find_path(TSPI_INCLUDE_DIR

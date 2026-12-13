@@ -18,6 +18,7 @@
 , libjpeg_turbo
 , libglvnd
 , tpm2-tss
+, trousers
 , libxcrypt
 , libxcrypt-legacy
 , linux-pam
@@ -53,6 +54,7 @@ stdenv.mkDerivation rec {
     libjpeg_turbo
     libglvnd
     tpm2-tss
+    trousers
     libxcrypt
     libxcrypt-legacy
     linux-pam

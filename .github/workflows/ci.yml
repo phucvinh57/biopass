@@ -153,7 +153,7 @@ jobs:
         run: |
           sudo apt-get update
           # shellcheck disable=SC2086
-          sudo apt-get install -y librsvg2-dev libwebkit2gtk-4.1-dev build-essential file libxdo-dev libssl-dev libayatana-appindicator3-dev libpam0g-dev libcli11-dev pkg-config libturbojpeg0-dev libtss2-dev libcrypt-dev meson ninja-build python3-jinja2 python3-yaml python3-ply libudev-dev libdrm-dev libegl-dev libgles-dev $EXTRA
+          sudo apt-get install -y librsvg2-dev libwebkit2gtk-4.1-dev build-essential file libxdo-dev libssl-dev libayatana-appindicator3-dev libpam0g-dev libcli11-dev pkg-config libturbojpeg0-dev libtss2-dev libtspi-dev libcrypt-dev meson ninja-build python3-jinja2 python3-yaml python3-ply libudev-dev libdrm-dev libegl-dev libgles-dev $EXTRA
 
       # Caches below hold host-built objects: key them on the runner image.
       - name: Runner image
@@ -177,11 +177,11 @@ jobs:
 
       - name: Build auth and run C++ unit tests
         if: needs.changes.outputs.cpp == 'true'
-        run: make test-auth BUILD_TYPE=Release
+        run: make test-auth BUILD_TYPE=Release CMAKE_ARGS=-DBIOPASS_TPM12=ON
 
       - name: Build auth
         if: needs.changes.outputs.cpp != 'true'
-        run: make build-auth BUILD_TYPE=Release
+        run: make build-auth BUILD_TYPE=Release CMAKE_ARGS=-DBIOPASS_TPM12=ON
 
       # ctest skips this as non-root. It checks the helper's root file writes.
       - name: Root-only C++ tests

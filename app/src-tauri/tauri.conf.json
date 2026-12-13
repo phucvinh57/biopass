@@ -41,7 +41,8 @@
           "pkexec | policykit-1",
           "libtss2-esys-3.0.2-0t64 | libtss2-esys-3.0.2-0",
           "libtss2-mu-4.0.1-0t64 | libtss2-mu-4.0.1-0",
-          "libtss2-tcti-device0t64 | libtss2-tcti-device0"
+          "libtss2-tcti-device0t64 | libtss2-tcti-device0",
+          "libtspi1"
         ],
         "postInstallScript": "scripts/deb/postinst",
         "preRemoveScript": "scripts/deb/prerm",
@@ -74,6 +75,7 @@
           "libglvnd-egl",
           "libglvnd-gles",
           "tpm2-tss",
+          "trousers-lib",
           "polkit",
           "libxcrypt-compat"
         ],
