@@ -4,19 +4,23 @@ name: PR risk
 # auto-merge (squash) for low-risk PRs from collaborators. Medium/high PRs wait
 # for manual review.
 #
-# pull_request_target runs this file and the classifier from the base branch,
-# so a PR can't change its own classification. Never check out or run PR code
-# here: the token can write.
+# pr-risk-trigger.yml runs on pull_request without permissions; this workflow
+# runs after it through workflow_run, from the default branch, so a PR can't
+# change its own classification. GitHub blocks pull_request_target in public
+# repositories by default. Never check out or run PR code here: the token can
+# write. The PR is found from the run's head commit through the API; nothing
+# from the trigger run is trusted.
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_run:
+    workflows: ["PR risk trigger"]
+    types: [completed]
 
 permissions:
   contents: write
   pull-requests: write
 
 concurrency:
-  group: pr-risk-${{ github.event.pull_request.number }}
+  group: pr-risk-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
   cancel-in-progress: true
 
 jobs:
@@ -26,21 +30,32 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
 
       - name: Label and set auto-merge
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-          AUTHOR_ASSOC: ${{ github.event.pull_request.author_association }}
-          DRAFT: ${{ github.event.pull_request.draft }}
-          CHANGED_FILES: ${{ github.event.pull_request.changed_files }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          BASE_REPO: ${{ github.event.pull_request.base.repo.full_name }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
         run: |
           set -euo pipefail
+
+          # The open PR whose head is still this commit; a newer push gets its own run.
+          PR="$(gh api -X GET "repos/$GH_REPO/pulls" -f state=open -f head="$HEAD_OWNER:$HEAD_BRANCH" \
+            --jq '.[] | "\(.head.sha) \(.number)"' | awk -v sha="$HEAD_SHA" '$1 == sha && !n++ { print $2 }')"
+          if [ -z "$PR" ]; then
+            echo "No open PR has head $HEAD_SHA; nothing to classify."
+            exit 0
+          fi
+          pr_json="$(gh api "repos/$GH_REPO/pulls/$PR")"
+          AUTHOR_ASSOC="$(jq -r .author_association <<<"$pr_json")"
+          DRAFT="$(jq -r .draft <<<"$pr_json")"
+          CHANGED_FILES="$(jq -r .changed_files <<<"$pr_json")"
+          HEAD_REPO="$(jq -r .head.repo.full_name <<<"$pr_json")"
+          BASE_REPO="$(jq -r .base.repo.full_name <<<"$pr_json")"
 
           # Fail closed: turn auto-merge off first, so any later error leaves it off.
           gh pr merge "$PR" --disable-auto >/dev/null 2>&1 || true

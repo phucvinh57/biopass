@@ -1,0 +1,17 @@
+name: PR risk trigger
+
+# Starts pr-risk.yml through workflow_run. GitHub blocks pull_request_target in
+# public repositories by default, and this job has no token permissions and no
+# secrets, so it is safe to run with the PR's own workflow files.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+
+permissions: {}
+
+jobs:
+  trigger:
+    name: Trigger risk classification
+    runs-on: ubuntu-26.04
+    steps:
+      - run: echo "Classifying PR risk in pr-risk.yml."
