@@ -179,7 +179,6 @@ fn describe_with(class_dir: &Path, name: &str, udev_data: &Path) -> (String, Str
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn get_current_username() -> Result<String, String> {
     username_from(|key| std::env::var(key).ok())
         .ok_or_else(|| "Could not determine current username".to_string())
@@ -205,7 +204,6 @@ fn video_device_sort_key(path: &str) -> i32 {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn list_video_devices() -> Result<Vec<VideoDeviceInfo>, String> {
     let mut devices = Vec::new();
     let entries = fs::read_dir("/dev").map_err(|e| format!("Failed to read /dev: {}", e))?;

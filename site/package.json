@@ -12,15 +12,15 @@
     "upload-demo": "wrangler r2 object put packages/biopass/biopass-demo.mp4 --file out/biopass-demo.mp4 --content-type video/mp4 --cache-control 'public, max-age=3600' --remote"
   },
   "dependencies": {
-    "@remotion/cli": "4.0.548",
+    "@remotion/cli": "4.0.549",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "remotion": "4.0.548"
+    "remotion": "4.0.549"
   },
   "devDependencies": {
-    "@types/react": "19.3.0",
-    "playwright": "1.65.1",
+    "@types/react": "19.3.3",
+    "playwright": "1.66.0",
     "typescript": "7.0.2",
-    "wrangler": "^4.169.1"
+    "wrangler": "^4.173.1"
   }
 }

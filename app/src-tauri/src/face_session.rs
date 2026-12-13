@@ -520,7 +520,6 @@ fn capture(slot: &Slot) -> Result<Option<Vec<u8>>, String> {
 const TASK: &str = "Preview";
 
 #[tauri::command]
-#[specta::specta]
 pub async fn start_face_preview(
     app: AppHandle,
     state: State<'_, PreviewState>,
@@ -533,7 +532,6 @@ pub async fn start_face_preview(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn stop_face_preview(state: State<'_, PreviewState>) -> Result<(), String> {
     let slot = state.0.clone();
     run_blocking(TASK, move || {
@@ -548,7 +546,6 @@ pub async fn stop_face_preview(state: State<'_, PreviewState>) -> Result<(), Str
 /// Captures a face and keeps it in memory until the next Save. Returns the
 /// name it will be saved under.
 #[tauri::command]
-#[specta::specta]
 pub async fn capture_face_in_session(
     state: State<'_, PreviewState>,
     pending: State<'_, PendingState>,

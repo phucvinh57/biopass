@@ -65,7 +65,6 @@ fn read_mode(uid: u32) -> Option<bool> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn get_keyring_status() -> Result<KeyringStatus, String> {
     let uid = current_uid()?;
     // The dir is 0711: the file can be stat'ed by name, not read.
@@ -154,7 +153,6 @@ fn run_tool(args: &[&str], stdin_data: Option<&[u8]>) -> Result<(), String> {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn save_keyring_password(password: String, bind_pcr7: bool) -> Result<(), String> {
     let mut bytes = password.into_bytes();
     let checked = std::str::from_utf8(&bytes)
@@ -178,7 +176,6 @@ pub async fn save_keyring_password(password: String, bind_pcr7: bool) -> Result<
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn forget_keyring_password() -> Result<(), String> {
     run_blocking(TASK, || run_tool(&["forget"], None)).await
 }
