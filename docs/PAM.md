@@ -77,3 +77,24 @@ It always returns `PAM_IGNORE`, so it can't block a password change. It replaces
 ## Login screen and keyring
 
 If Biopass is enabled for your login screen (GDM, SDDM, LightDM, ...), the login keyring (GNOME Keyring or oo7) / KWallet stays locked because no password is typed, unless you save your password in the app. See [Keyring.md](Keyring.md).
+
+## Slow unlock on GNOME
+
+GNOME's login and lock screens show each PAM message for at least 2 seconds (longer for long messages) and unlock only after the last one has been shown. Biopass sends one message when scanning starts ("Looking for you..." or "Touch the fingerprint sensor") and, at the login screen only, "Hello, <user>!" after a match. So an unlock takes about 2 seconds even when the face matches sooner.
+
+To shorten it, scale GNOME's message times with `GDM_MESSAGE_TIME_MULTIPLIER` (any number above 0; default 1). For example, `0.25` turns 2 seconds into 0.5:
+
+```bash
+echo 'GDM_MESSAGE_TIME_MULTIPLIER=0.25' | sudo tee /etc/environment.d/90-gdm-messages.conf
+```
+
+GNOME Shell reads it when it starts, so log out and back in for the lock screen, and reboot for the login screen. To check that the lock screen sees it:
+
+```bash
+tr '\0' '\n' < /proc/$(pgrep -u "$USER" -x gnome-shell)/environ | grep GDM_MESSAGE_TIME_MULTIPLIER
+```
+
+Other ways to make it faster:
+
+- The `quiet` module option drops Biopass's messages entirely.
+- If GNOME's own fingerprint login is also on, it adds an "(or place finger on reader)" hint and claims the reader, so Biopass's fingerprint method can't use it (`Device was already claimed` in the Biopass log). Turn it off with `sudo -u gdm dbus-run-session gsettings set org.gnome.login-screen enable-fingerprint-authentication false` for the login screen, and `gsettings set org.gnome.login-screen enable-fingerprint-authentication false` for the lock screen.

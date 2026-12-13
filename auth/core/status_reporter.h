@@ -89,4 +89,12 @@ inline void reportInfo(const std::string& message) { status_detail::writeLine("I
 
 inline void reportError(const std::string& message) { status_detail::writeLine("ERROR", message); }
 
+// "Scanning started" prompt: only the first call in the process is sent.
+// Methods run in parallel, and greeters hold each message on screen before
+// they unlock, so one prompt per run is enough.
+inline void reportScanStart(const std::string& message) {
+  static std::once_flag once;
+  std::call_once(once, [&message] { reportInfo(message); });
+}
+
 }  // namespace biopass
