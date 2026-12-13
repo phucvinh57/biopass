@@ -29,10 +29,8 @@ package: package-app
 build-auth:
 	@echo "==> [auth] Configuring CMake (BUILD_TYPE=$(BUILD_TYPE))…"
 	cmake -S auth -B $(AUTH_BUILD) \
-	      -Wno-deprecated \
+	      -Werror=deprecated \
 	      -DCMAKE_BUILD_TYPE=$(BUILD_TYPE) \
-	      -DCMAKE_WARN_DEPRECATED=OFF \
-	      -DCMAKE_ERROR_DEPRECATED=OFF \
 	      -DPROJECT_VERSION=$(VERSION) \
 	      $(CMAKE_ARGS)
 	@echo "==> [auth] Building…"
