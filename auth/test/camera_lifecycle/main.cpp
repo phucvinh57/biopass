@@ -72,7 +72,7 @@ void testStopFailed() {
 void testDisconnectedWhileRunning() {
   // Unplugged while running: libcamera forces the camera to Configured
   // without cancelling its requests, so stop() returns 0 and does nothing.
-  // The pipeline may still hold the requests; release() is still allowed.
+  // The pipeline may still hold the requests. release() is still allowed.
   CameraLifecycle life;
   life.markAcquired();
   life.markStarted();

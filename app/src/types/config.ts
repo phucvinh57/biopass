@@ -25,6 +25,6 @@ export type ModelDownloadProgress = DownloadProgress_Serialize;
 // config.yaml holds, and the helper drops unknown names.
 export type MethodKind = "face" | "fingerprint";
 
-// Anti-spoofing only; auth picks preprocessing and output decoding from it.
+// Anti-spoofing only. Auth picks preprocessing and output decoding from it.
 // The app stores it as a string (Model.architecture).
 export type AntiSpoofArchitecture = "mobilenetv3" | "minifasv2";

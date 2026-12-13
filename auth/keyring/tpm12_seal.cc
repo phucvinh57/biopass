@@ -15,7 +15,7 @@ namespace biopass {
 bool tpm12PayloadValid(const std::vector<uint8_t>& payload) {
   // A TPM_SEALED_DATA structure: two digests, an auth session, the parent's
   // public half and the sealed bytes. The lower bound only catches a file that
-  // is obviously not one; the TPM checks the rest when it unseals.
+  // is obviously not one. The TPM checks the rest when it unseals.
   return payload.size() >= 64 && payload.size() <= 1024;
 }
 
@@ -27,7 +27,6 @@ namespace {
 constexpr UINT32 kPcr7 = 7;
 constexpr TSS_HOBJECT kNoObject = 0;
 
-// Closes an object on its context when it goes out of scope.
 class TssObject {
  public:
   TssObject(TSS_HCONTEXT ctx, TSS_FLAG type, TSS_FLAG init) : ctx_(ctx) {
@@ -65,7 +64,7 @@ std::string tssStep(const char* step, unsigned rc) {
 // that secret again on unseal. trousers has no default for it, so without a
 // policy Tspi_Data_Unseal fails with TSS_E_POLICY_NO_SECRET. The well-known
 // secret (20 zero bytes), the value tpm-tools uses, keeps the blob openable
-// after a reboot; the TPM, not this value, is what protects it. The policy
+// after a reboot. The TPM, not this value, is what protects it. The policy
 // must outlive the call, so it is returned to the caller's scope.
 std::unique_ptr<TssObject> wellKnownPolicy(TSS_HCONTEXT ctx, TSS_HOBJECT object) {
   std::unique_ptr<TssObject> policy(new TssObject(ctx, TSS_OBJECT_TYPE_POLICY, TSS_POLICY_USAGE));
@@ -159,7 +158,7 @@ TpmStatus Tpm12Seal::seal(const SecretBuffer& secret, bool pcr_bound,
     pcrs = pcr_info->get();
   }
 
-  // Tspi_Data_Seal wants the secret writable; do not leave a second copy.
+  // Tspi_Data_Seal wants the secret writable. Do not leave a second copy.
   std::vector<uint8_t> copy(secret.data(), secret.data() + secret.size());
   const TSS_RESULT rc =
       Tspi_Data_Seal(enc.get(), impl_->srk, static_cast<UINT32>(copy.size()), copy.data(), pcrs);
@@ -235,8 +234,8 @@ TpmStatus Tpm12Seal::unseal(const std::vector<uint8_t>& payload, bool pcr_bound,
     } else {
       detail_ = "Tspi_Data_Unseal: no secret returned";
     }
-    // TPM 1.2 reports a changed PCR 7 and a blob from another TPM the same way;
-    // with the binding on, the PCR value is the one to tell the user about.
+    // TPM 1.2 reports a changed PCR 7 and a blob from another TPM the same way.
+    // With the binding on, the PCR value is the one to tell the user about.
     return pcr_bound ? TpmStatus::PolicyFailed : TpmStatus::LoadFailed;
   }
   const bool ok = secret_size > 0 && out.assign(secret, secret_size);

@@ -1,4 +1,4 @@
-; Lets biopass-helper unlock the keyring at the login screen (issue #252).
+; Lets biopass-helper unlock the keyring at the login screen.
 ; PAM runs the helper in the display manager's domain, xdm_t. After a face or
 ; fingerprint match it unseals the saved password with the TPM, then checks
 ; it against /etc/shadow before handing it to PAM. Fedora's policy allows

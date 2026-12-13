@@ -525,7 +525,7 @@ bool V4l2CaptureSession::waitForBuffer(std::chrono::steady_clock::time_point dea
   }
 }
 
-// Requeues every frame already filled. False on error; the caller closes.
+// Requeues every frame already filled. False on error, and the caller closes.
 bool V4l2CaptureSession::drainPending() {
   for (size_t i = 0; i < buffers_.size(); ++i) {
     v4l2_buffer buffer{};
@@ -588,7 +588,7 @@ void V4l2CaptureSession::close() {
   if (fd_ < 0) {
     return;
   }
-  // After an unplug these ioctls fail; closing the fd still frees everything.
+  // After an unplug these ioctls fail. Closing the fd still frees everything.
   if (streaming_) {
     int type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
     if (xioctl(fd_, VIDIOC_STREAMOFF, &type) < 0) {

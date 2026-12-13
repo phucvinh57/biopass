@@ -17,7 +17,6 @@ float cosineSimilarity(const std::vector<float>& feat1, const std::vector<float>
 inline bool isSameFace(float similarity, float threshold) { return similarity > threshold; }
 
 struct MatchResult {
-  // Cosine similarity of the two faces' embeddings.
   float similarity;
   bool similar;
   MatchResult(float similarity, bool similar) : similarity(similarity), similar(similar) {}

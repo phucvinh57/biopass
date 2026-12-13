@@ -22,8 +22,8 @@ const OPTIONS = { shouldDirty: true, shouldValidate: true } as const;
 
 /**
  * Ordered camera + IR camera pairs (methods.face.camera_profiles), the only
- * camera setting; face login needs at least one. Auth uses the first whose
- * camera is connected; see pickCameraProfile in auth/core/camera_profile.h.
+ * camera setting. Face login needs at least one. Auth uses the first whose
+ * camera is connected (see pickCameraProfile in auth/core/camera_profile.h).
  */
 export function CameraProfilesSection({ videoDevices }: Props) {
   const {

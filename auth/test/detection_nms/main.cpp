@@ -73,7 +73,7 @@ void checkConversionAndCut() {
   dets = run({{10, 10, 4, 4, 0.5f}}, 0.6f);
   expect(dets.empty(), "conf_thres is the caller's, not a fixed 0.25");
 
-  // The score is a sigmoid in [0, 1]; anything lower is read as 0.
+  // The score is a sigmoid in [0, 1]. Anything lower is read as 0.
   dets = run({{10, 10, 4, 4, -1.0f}}, 0.0f);
   expect(dets.size() == 1 && dets[0].conf == 0.0f,
          "a negative score counts as 0, so conf_thres 0 keeps it with conf 0");

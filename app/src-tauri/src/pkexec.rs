@@ -22,9 +22,8 @@ pub fn current_uid() -> Result<u32, String> {
         .map_err(|e| format!("Could not determine the current user: {e}"))
 }
 
-/// Runs `pkexec <tool> <args>`, lets `feed` write the tool's stdin, closes it
-/// (the tools read to the end of the request) and returns the exit code:
-/// None when the tool was killed by a signal.
+/// Runs `pkexec <tool> <args>`, lets `feed` write its stdin, then closes it.
+/// Returns the exit code, or None if the tool was killed by a signal.
 pub fn run(
     tool: &str,
     args: &[&str],
@@ -42,9 +41,8 @@ pub fn run(
             _ => format!("Failed to start pkexec: {e}"),
         })?;
     if let Some(mut stdin) = child.stdin.take() {
-        // A write error means the tool exited early; its code says why.
+        // A write error means the tool exited early. Its exit code says why.
         let _ = feed(&mut stdin);
-        // Dropped here, which closes it.
     }
     let status = child
         .wait()

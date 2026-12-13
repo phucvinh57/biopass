@@ -81,9 +81,9 @@ SpoofResult FaceAntiSpoofing::inference(const ImageRGB& frame, const Box& face_b
   const size_t count = output_tensors[0].GetTensorTypeAndShapeInfo().GetElementCount();
 
   if (this->architecture == AntiSpoofArchitecture::MobileNetV3) {
-    // The bundled mobilenetv3_antispoof.onnx ends in a Softmax; its output
-    // tensor is named "logits" but already holds probabilities. User-imported
-    // models are labelled mobilenetv3 too, so check rather than assume.
+    // The bundled mobilenetv3_antispoof.onnx ends in a Softmax. Its output tensor
+    // is named "logits" but holds probabilities. User-imported models are labelled
+    // mobilenetv3 too, so check rather than assume.
     const AntiSpoofDecision decision = decodeMobileNetV3Output(logits, count, this->threshold);
     if (!decision.valid) {
       spdlog::error(

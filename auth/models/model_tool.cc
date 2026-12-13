@@ -9,7 +9,7 @@
 //   install-builtin --from-user UID DIR
 //                               install the files in DIR, read as that user,
 //                               whose hash is a built-in model's
-//                               (core/builtin_models.h); used by
+//                               (core/builtin_models.h). Used by
 //                               biopass-migrate
 //
 // install and remove run as `pkexec biopass-models <cmd>` from the Biopass
@@ -46,7 +46,7 @@ namespace {
 
 using biopass::ModelsExit;
 
-// Covers a slow pipe from the app; the app has the bytes before it starts us.
+// Covers a slow pipe from the app. The app has the bytes before it starts us.
 constexpr auto kStdinTimeout = std::chrono::seconds(300);
 
 int fail(ModelsExit code, const char* message) {

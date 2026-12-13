@@ -117,7 +117,7 @@ void shaChecks() {
   expect(!isSha256Hex(std::string(63, 'a') + std::string(1, '\0')), "NUL is refused");
 }
 
-// The repo's models (Git LFS; pointer files in a checkout without LFS).
+// The repo's models (Git LFS, so pointer files in a checkout without LFS).
 void pinChecks(const std::string& models_dir) {
   static const struct {
     const char* id;

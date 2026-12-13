@@ -30,8 +30,8 @@ class AuthManager {
   void addMethod(std::unique_ptr<IAuthMethod> method);
   void setMode(ExecutionMode mode);
   void setConfig(const AuthConfig& config);
-  // After `deadline` no attempt or retry sleep starts and attempts in flight
-  // get their cancel signal. Default: none. The helper sets now + kAuthBudget.
+  // After `deadline` nothing new starts and attempts in flight are cancelled.
+  // Default: none. The helper sets now + kAuthBudget.
   void setDeadline(std::chrono::steady_clock::time_point deadline);
   AuthOutcome authenticate(const std::string& username);
 

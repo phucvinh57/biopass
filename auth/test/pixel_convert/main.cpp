@@ -104,7 +104,7 @@ bool pixelIs(const ImageRGB& img, int x, int y, Rgb want) {
 void checkYuyv() {
   ImageRGB out;
 
-  // Limited range: Y 16 is black and Y 235 white; one pair shares U and V.
+  // Limited range: Y 16 is black and Y 235 white. One pair shares U and V.
   const uint8_t black_white[4] = {16, 128, 235, 128};
   expect(biopass::yuyvToRgb(black_white, sizeof(black_white), 2, 1, 4, out) && out.width == 2 &&
              out.height == 1 && pixelIs(out, 0, 0, {0, 0, 0}) &&
@@ -248,7 +248,7 @@ void checkYuv420() {
              isRedGreen(out),
          "YUV420: known pixels, chroma shared per 2x2 block");
 
-  // 4x4 with padded rows (Y stride 6, U/V stride 3); the bottom blocks swap.
+  // 4x4 with padded rows (Y stride 6, U/V stride 3). The bottom blocks swap.
   const uint8_t y_pad[24] = {81,  81,  145, 145, 0xEE, 0xEE, 81,  81,  145, 145, 0xEE, 0xEE,
                              145, 145, 81,  81,  0xEE, 0xEE, 145, 145, 81,  81,  0xEE, 0xEE};
   const uint8_t u_pad[6] = {90, 54, 0xEE, 54, 90, 0xEE};

@@ -105,7 +105,7 @@ pub struct KnownModel {
     pub size: u64,
 }
 
-/// Built-in models. Every user has them in their list; the files are
+/// Built-in models. Every user has them in their list. The files are
 /// installed once for the computer (install_default_models).
 pub const KNOWN_MODELS: &[KnownModel] = &[
     KnownModel {
@@ -345,14 +345,14 @@ pub fn list_models(
 #[derive(Clone, Serialize, specta::Type)]
 pub struct DownloadProgress {
     id: String,
-    // Byte counts; a JS number is exact up to 2^53.
+    // Byte counts. A JS number is exact up to 2^53.
     #[specta(type = specta_typescript::Number)]
     downloaded: u64,
     #[specta(type = Option<specta_typescript::Number>)]
     total: Option<u64>,
 }
 
-/// Only anti-spoofing models take an architecture; auth picks preprocessing
+/// Only anti-spoofing models take an architecture. Auth picks preprocessing
 /// and output decoding from it.
 fn validate_task(task: &str, architecture: Option<&str>) -> Result<ModelTask, String> {
     let parsed = ModelTask::parse(task).ok_or_else(|| {
@@ -756,7 +756,7 @@ pub async fn add_model_from_url(
 }
 
 /// As add_model_from_url, from a .onnx file the user picked. The file is
-/// read where it is; biopass-models hashes what it receives.
+/// read in place. biopass-models hashes what it receives.
 #[tauri::command]
 pub async fn add_model_from_file(
     pending: State<'_, PendingState>,
@@ -808,7 +808,7 @@ async fn download_builtin(
 }
 
 /// Downloads the built-in models that are not installed and installs them
-/// with one administrator prompt. Returns the installed names; if a
+/// with one administrator prompt. Returns the installed names. If a
 /// download fails, the others are still installed and the errors returned.
 #[tauri::command]
 pub async fn install_default_models(app: AppHandle) -> Result<Vec<String>, String> {
@@ -1324,7 +1324,7 @@ mod tests {
         }
     }
 
-    /// The release ships auth/face/models/*.onnx; when the real files are
+    /// The release ships auth/face/models/*.onnx. When the real files are
     /// checked out (not LFS pointers), the pins must match them.
     #[test]
     fn builtin_pins_match_repo_models() {

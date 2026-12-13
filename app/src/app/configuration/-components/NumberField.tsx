@@ -19,7 +19,7 @@ interface Props {
 
 /**
  * A numeric config field. biopassConfigSchema (validation.ts) owns the real
- * limits and messages; `min`/`max`/`step` also feed the browser's own check
+ * limits and messages. `min`/`max`/`step` also feed the browser's own check
  * on submit, so keep them no stricter than the schema.
  */
 export function NumberField({ name, id, label, min, max, step }: Props) {

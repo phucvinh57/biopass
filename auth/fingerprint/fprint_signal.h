@@ -9,23 +9,20 @@
 
 namespace biopass {
 
-// Pure decisions behind the fprintd VerifyStatus wait, kept free of D-Bus so
-// they can be unit tested.
+// Pure decisions behind the fprintd VerifyStatus wait, free of D-Bus for
+// unit tests.
 
 // Maps a VerifyStatus (result, done) pair to the result that ends the wait.
 // std::nullopt means keep waiting for the next status.
 std::optional<AuthResult> mapVerifyStatus(const std::string& status, bool done);
 
 // Maps an EnrollStatus (result, done) pair to the end of the enroll wait:
-// true when the finger is enrolled, false when enrollment failed, and
-// std::nullopt to keep waiting for the next scan. Takes a string_view so the
-// D-Bus signal handler doesn't allocate.
+// true when the finger is enrolled, false when it failed, and std::nullopt to
+// keep waiting. Takes a string_view so the signal handler doesn't allocate.
 std::optional<bool> mapEnrollStatus(std::string_view status, bool done);
 
 // The enroll wait gives up after kEnrollIdleTimeout without an accepted
-// EnrollStatus (the user walked away, fprintd wedged), or kEnrollMaxDuration
-// after EnrollStart at the latest. Readers that need many touches and retries
-// keep going as long as the user keeps scanning, up to the cap.
+// EnrollStatus, or kEnrollMaxDuration after EnrollStart at the latest.
 inline constexpr std::chrono::seconds kEnrollIdleTimeout{60};
 inline constexpr std::chrono::seconds kEnrollMaxDuration{300};
 
@@ -34,9 +31,9 @@ inline constexpr std::chrono::seconds kEnrollMaxDuration{300};
 bool enrollWaitExpired(std::chrono::steady_clock::duration since_start,
                        std::chrono::steady_clock::duration since_status);
 
-// True when a failed ListEnrolledFingers only means the user has no prints:
-// fprintd answers an empty list with this D-Bus error. Any other error,
-// including a local one with no remote name (""), is a real failure.
+// True when a failed ListEnrolledFingers only means the user has no prints
+// (fprintd answers an empty list with this D-Bus error). Any other error,
+// including a local one with no remote name, is a real failure.
 bool isNoEnrolledPrints(std::string_view remote_error);
 
 // True only when a VerifyStatus (or EnrollStatus) signal came from fprintd's

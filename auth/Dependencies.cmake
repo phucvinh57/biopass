@@ -1,8 +1,5 @@
-# ONNX Runtime
-# microsoft/onnxruntime (and its GitHub release assets) returned 404 from
-# 2026-11-18. Fetch Microsoft's official NuGet package instead: one archive
-# holds the headers and the linux-x64/linux-arm64 libraries (the x64 library is
-# byte-identical to the old GitHub tarball's).
+# ONNX Runtime, from Microsoft's NuGet package. One archive holds the headers
+# and the linux-x64 and linux-arm64 libraries.
 # Bump with libonnxruntime.so.<version> in app/src-tauri/tauri.conf.json.
 set(ONNXRUNTIME_VERSION "1.32.0")
 include(FetchContent)
@@ -27,12 +24,12 @@ set(ONNXRUNTIME_ROOT "${onnxruntime_SOURCE_DIR}")
 set(ONNXRUNTIME_INCLUDE_DIRS "${ONNXRUNTIME_ROOT}/build/native/include")
 
 # The package ships an unversioned libonnxruntime.so (SONAME libonnxruntime.so.1).
-# Stage it with the soname layout the old tarball had; tauri.conf.json and
-# test/runpath read libonnxruntime.so.${ONNXRUNTIME_VERSION} from here.
+# Stage it under a versioned name. tauri.conf.json and test/runpath read
+# libonnxruntime.so.${ONNXRUNTIME_VERSION} from here.
 set(ONNXRUNTIME_LIB_DIR "${CMAKE_BINARY_DIR}/onnxruntime/lib")
 set(_ort_native "${ONNXRUNTIME_ROOT}/runtimes/${ONNXRUNTIME_ARCH}/native")
 file(MAKE_DIRECTORY "${ONNXRUNTIME_LIB_DIR}")
-# Drop libs staged by an older version so install(DIRECTORY) can't ship them.
+# Drop libs staged for another version so install(DIRECTORY) can't ship them.
 file(GLOB _ort_staged "${ONNXRUNTIME_LIB_DIR}/libonnxruntime.so.*.*.*")
 list(REMOVE_ITEM _ort_staged "${ONNXRUNTIME_LIB_DIR}/libonnxruntime.so.${ONNXRUNTIME_VERSION}")
 if(_ort_staged)
@@ -46,8 +43,7 @@ file(CREATE_LINK "libonnxruntime.so.${ONNXRUNTIME_VERSION}"
     "${ONNXRUNTIME_LIB_DIR}/libonnxruntime.so.1" SYMBOLIC)
 file(CREATE_LINK "libonnxruntime.so.1"
     "${ONNXRUNTIME_LIB_DIR}/libonnxruntime.so" SYMBOLIC)
-# Search every configure: a build tree from before the NuGet switch caches
-# the old _deps/onnxruntime-src/lib path, which no longer exists.
+# Search on every configure so a stale cached path is never reused.
 unset(ONNXRUNTIME_LIB CACHE)
 find_library(ONNXRUNTIME_LIB onnxruntime PATHS ${ONNXRUNTIME_LIB_DIR} NO_DEFAULT_PATH)
 
@@ -91,8 +87,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(spdlog)
 
 # tpm2-tss and libxcrypt: system packages, used by biopass-helper and
-# biopass-keyring to seal the login password for keyring unlock
-# (docs/Keyring.md). The device TCTI is linked directly, not through
-# tss2-tctildr, so no TCTI is dlopen'ed at runtime.
+# biopass-keyring to seal the login password (docs/Keyring.md). The device
+# TCTI is linked directly, so no TCTI is dlopen'ed at runtime.
 pkg_check_modules(TSS2 REQUIRED IMPORTED_TARGET tss2-esys tss2-mu tss2-tcti-device)
 pkg_check_modules(LIBCRYPT REQUIRED IMPORTED_TARGET libcrypt)

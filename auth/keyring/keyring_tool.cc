@@ -1,6 +1,6 @@
 // biopass-keyring: saves or forgets the user's login password for keyring
 // unlock (docs/Keyring.md). seal and forget run only as
-// `pkexec biopass-keyring <cmd>` from the Biopass app; the polkit action
+// `pkexec biopass-keyring <cmd>` from the Biopass app. The polkit action
 // (com.ticklab.biopass.policy) asks the user to authenticate as themselves.
 // update runs only from the PAM module, as root without pkexec.
 //
@@ -112,7 +112,7 @@ bool readPassword(biopass::SecretBuffer& out) {
     }
     got += static_cast<size_t>(n);
     if (got > biopass::kMaxSecretLen) {
-      break;  // too long
+      break;
     }
   }
   ok = ok && out.assign(chunk, got) && out.isCString();
@@ -178,7 +178,7 @@ int sealPassword(uid_t uid, const std::string& username, biopass::SecretBuffer& 
   if (biopass::writeSealed(store, uid, data) != biopass::StoreResult::Ok) {
     return fail(KeyringExit::StorageError, "could not write /var/lib/biopass/keyring");
   }
-  // Only for display; the password is already saved, so this can't fail the save.
+  // Only for display. The password is already saved, so this can't fail the save.
   biopass::writeSealedMode(store, uid, pcr7);
   return biopass::keyringExitCode(KeyringExit::Ok);
 }
@@ -243,7 +243,7 @@ int main(int argc, char** argv) {
   const struct rlimit no_core = {0, 0};
   setrlimit(RLIMIT_CORE, &no_core);
   umask(077);
-  // tpm2-tss logs to stderr by default; the app shows only our own line.
+  // tpm2-tss logs to stderr by default. The app shows only our own line.
   setenv("TSS2_LOG", "all+NONE", 1);
 
   static constexpr char kUsage[] = "usage: biopass-keyring seal [--pcr7] | forget | update USER";

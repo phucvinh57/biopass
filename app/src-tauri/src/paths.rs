@@ -1,6 +1,5 @@
-//! Nothing of Biopass's lives in the home folder any more (the data is in
-//! /var/lib/biopass, see store.rs). What is left here makes the directory
-//! model downloads wait in.
+//! Private directory helpers. Biopass data is in /var/lib/biopass (see
+//! store.rs), never the home folder.
 
 use std::fs;
 use std::io;
@@ -8,7 +7,7 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::Path;
 
 /// Creates `dir` and any missing parents as 0700, then drops group/other
-/// bits from `dir` if it already existed with them. See `restrict_mode`.
+/// bits from `dir` if it already existed.
 pub fn ensure_private_dir(dir: &Path) -> io::Result<()> {
     fs::DirBuilder::new()
         .recursive(true)
@@ -17,9 +16,8 @@ pub fn ensure_private_dir(dir: &Path) -> io::Result<()> {
     restrict_mode(dir, 0o700)
 }
 
-/// Clears the mode bits of `path` outside `max`. A symlink is left alone
-/// (not followed), and so is a path we don't own: only its owner may chmod
-/// it, so that is logged, not failed.
+/// Clears the mode bits of `path` outside `max`. Symlinks and paths we
+/// don't own are left alone (the latter is logged, not failed).
 fn restrict_mode(path: &Path, max: u32) -> io::Result<()> {
     let meta = fs::symlink_metadata(path)?;
     if meta.file_type().is_symlink() {
@@ -66,7 +64,7 @@ mod tests {
         let tmp = temp_dir("mkdir");
         let faces = tmp.path().join("data").join("faces");
         ensure_private_dir(&faces).unwrap();
-        // The umask may clear owner bits too; only group/other must be clear.
+        // The umask may clear owner bits too, so only check group/other.
         assert_eq!(mode(&faces) & 0o077, 0);
         assert_eq!(mode(&tmp.path().join("data")) & 0o077, 0);
     }

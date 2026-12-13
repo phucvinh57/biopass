@@ -33,10 +33,10 @@ enum class LegacyRead {
 
 // Reads the legacy files as the user (fs_user.h), never following a symlink
 // at the last path component, and keeps what the store would accept:
-// - the config must pass parseConfig();
+// - the config must pass parseConfig().
 // - face login is turned off when the config names a model that is not
-//   built in: custom models are not imported, and running with another model
-//   at the same threshold would not be the check the user set up;
+//   built in. Custom models are not imported, and running with another model
+//   at the same threshold would not be the check the user set up.
 // - faces are kept when their name passes isFaceName() and the image
 //   decodes, at most kMaxFaces of them.
 // Nothing here writes anything.

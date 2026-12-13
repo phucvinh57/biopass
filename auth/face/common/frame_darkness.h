@@ -14,7 +14,7 @@ struct LumaStats {
 LumaStats measureLuma(const ImageRGB& image, int step = 4);
 
 // Covered lens / closed shutter thresholds. At max gain such a frame has mean
-// luma in the single digits and stddev of a few levels; a dim but real scene
+// luma in the single digits and stddev of a few levels. A dim but real scene
 // (face lit by the monitor, a lamp) has stddev well above 10. Both limits must
 // hold. YUYV is expanded from limited range, so they hold for YUYV and MJPEG.
 //

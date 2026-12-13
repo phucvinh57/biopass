@@ -39,10 +39,9 @@ target_link_libraries(biopass-helper
     biopass_keyring
     biopass_session
     spdlog::spdlog_header_only
-    # Linked last, so it ends the RUNPATH after the build-tree entries (a dev
-    # build never picks up an installed copy). Needed when the helper is
-    # exec'd AT_SECURE (a setuid caller such as su): ld.so then expands an
-    # executable's $ORIGIN only into trusted system dirs, and /usr/lib is not
+    # Linked last so it ends the RUNPATH after the build-tree entries. Needed
+    # when the helper is exec'd AT_SECURE (a setuid caller such as su): ld.so
+    # then expands $ORIGIN only into trusted system dirs, and /usr/lib is not
     # one everywhere (Fedora: /lib64, /usr/lib64).
     -Wl,-rpath,/usr/lib/biopass
 )

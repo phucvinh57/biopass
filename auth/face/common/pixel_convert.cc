@@ -111,8 +111,8 @@ bool yuyvToRgb(const uint8_t* src, size_t size, int width, int height, int strid
       yuvToRgbPixel(y0, u, v, dst_row + x * 3);
       yuvToRgbPixel(y1, u, v, dst_row + (x + 1) * 3);
     }
-    // YUYV encodes pixels in pairs; a trailing unpaired column (odd width,
-    // which real cameras never report) is left black.
+    // YUYV encodes pixels in pairs. A trailing unpaired column (odd width, which
+    // real cameras never report) is left black.
   }
   return true;
 }
@@ -196,8 +196,8 @@ bool mjpegToRgb(const uint8_t* src, size_t bytes_used, ImageRGB& out) {
     return false;
   }
 
-  // The stream's own header sizes the decode; ImageRGB caps it (an empty
-  // out means the header is over the limit).
+  // The stream's own header sizes the decode. ImageRGB caps it (an empty out
+  // means the header is over the limit).
   out = ImageRGB(width, height);
   if (out.empty()) {
     tjDestroy(handle);

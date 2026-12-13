@@ -2,9 +2,8 @@ use crate::blocking::run_blocking;
 use crate::fingerprint_ffi::FingerprintAuth;
 use tauri::AppHandle;
 
-// fprintd calls block (enroll waits for the scans, up to its own deadline),
-// so they run on the blocking pool. FingerprintAuth isn't Send, so each
-// closure creates its own.
+// fprintd calls block, so they run on the blocking pool. FingerprintAuth
+// isn't Send, so each closure creates its own.
 const TASK: &str = "Fingerprint";
 
 #[tauri::command]

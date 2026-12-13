@@ -10,7 +10,7 @@
 // Encoding and decoding through stb. This and stb_impl.cc are the only
 // library translation units that include stb.
 
-// Enrolled faces are small crops; this only stops absurd files.
+// Enrolled faces are small crops. This only stops absurd files.
 inline constexpr size_t kMaxImageFileBytes = 32u << 20;
 
 // Any stb_image format, detected from the encoded bytes.

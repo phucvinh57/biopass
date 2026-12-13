@@ -77,7 +77,7 @@ function profile(
   return { camera, ir_camera, allow_without_ir };
 }
 
-/** A config with only the camera fields set; the rest is not read. */
+/** A config with only the camera fields set. The rest is not read. */
 function config(
   camera_profiles: ReturnType<typeof profile>[],
   ir_camera: string | null = null,

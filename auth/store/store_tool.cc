@@ -10,7 +10,7 @@
 //             does not exist yet (legacy_import.h)
 //   gc        delete stores of accounts that no longer exist (root only)
 //
-// From the Biopass app these run as `pkexec biopass-store <cmd>`; the polkit
+// From the Biopass app these run as `pkexec biopass-store <cmd>`. The polkit
 // action asks the user to authenticate as themselves, and the user is always
 // the one who ran pkexec (PKEXEC_UID), never an argument. An administrator
 // can act for an account with `sudo biopass-store <cmd> --user NAME`.

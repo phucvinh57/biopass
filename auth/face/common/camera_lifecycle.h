@@ -11,9 +11,9 @@ namespace biopass {
 // can't skip stop().
 //
 // When the camera is unplugged while running, libcamera forces it back to
-// Configured without cancelling its requests: stop() then returns 0 and does
+// Configured without cancelling its requests. stop() then returns 0 and does
 // nothing, and the pipeline may still hold the requests. Those buffers are
-// kept (leaked) rather than freed; release() is still allowed. The state
+// kept (leaked) rather than freed, and release() is still allowed. The state
 // change comes before the disconnected signal, so a failed queueRequest() or a
 // request still pending after stop() is treated the same way.
 class CameraLifecycle {
@@ -21,7 +21,7 @@ class CameraLifecycle {
   void markAcquired() { acquired_ = true; }
   void markStarted() { started_ = true; }
 
-  // `ok` is false when stop() failed; the camera may then still be running,
+  // `ok` is false when stop() failed. The camera may then still be running,
   // so its buffers are kept and it is not released.
   void markStopped(bool ok) {
     started_ = false;

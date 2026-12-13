@@ -18,7 +18,7 @@ struct SpoofResult {
   SpoofResult(float score, bool spoof) : score(score), spoof(spoof) {}
 };
 
-// Selects preprocessing and output decoding; stored per model in biopass.db.
+// Selects preprocessing and output decoding. Stored per model in biopass.db.
 enum class AntiSpoofArchitecture { MobileNetV3, MiniFASv2 };
 
 // Parses the `architecture` column value ("mobilenetv3", "minifasv2").
@@ -30,7 +30,7 @@ class FaceAntiSpoofing {
   FaceAntiSpoofing(const ModelBytes& model, AntiSpoofArchitecture architecture, int imgsz = 128,
                    const float threshold = 0.8);
 
-  // frame: the full camera frame; face_box: the detected face in it.
+  // frame: the full camera frame. face_box: the detected face in it.
   SpoofResult inference(const ImageRGB& frame, const Box& face_box);
 
  private:

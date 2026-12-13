@@ -8,7 +8,7 @@ struct AntiSpoofDecision {
   // False when the output is not a 2-class probability vector.
   bool valid;
   bool spoof;
-  // Spoof probability; 1 when the output is invalid.
+  // Spoof probability. 1 when the output is invalid.
   float score;
 };
 

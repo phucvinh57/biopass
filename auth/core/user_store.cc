@@ -169,9 +169,9 @@ int openUsersDir(const StoreRoot& root, bool create) {
   return openDirAt(base.get(), "users", create, 0711, root.owner);
 }
 
-// <root>/users for passing through to one user's dir. It is 0711, so a
-// helper run as the user (a lock screen) may search it but not read it: open
-// it with O_PATH. Root tools that list, lock or fsync it use openUsersDir().
+// <root>/users for passing through to one user's dir. It is 0711, so a helper
+// run as the user (a lock screen) may search it but not read it. Opened with
+// O_PATH. Root tools that list, lock or fsync it use openUsersDir().
 int openUsersDirForTraversal(const StoreRoot& root) {
   UniqueFd base(openOwnedPath(root.base, root.rel, root.owner, 0, 0755));
   if (!base.ok()) {
@@ -332,8 +332,7 @@ ApplyResult applyStoreChange(const StoreRoot& root, const StoreUser& user,
     }
     discard_old = true;
   } else if (state == StoreState::Ok && change.replace_stale) {
-    // The account cannot read its own store (its ACL entry was lost, say), so it
-    // has nothing to merge with and starts over.
+    // The account cannot read its own store (lost ACL entry), so start over.
     discard_old = true;
   }
   const bool have_old = state == StoreState::Ok && !discard_old;
@@ -419,8 +418,7 @@ ApplyResult applyStoreChange(const StoreRoot& root, const StoreUser& user,
     return fail();
   }
 
-  // Swap it in. With a live directory the two names are exchanged in one
-  // step, so a reader never finds the uid missing.
+  // Swap it in. An exchange keeps the uid present for readers.
   if (state == StoreState::Absent) {
     if (renameat(users.get(), new_name.c_str(), users.get(), uid_name.c_str()) != 0) {
       return fail();

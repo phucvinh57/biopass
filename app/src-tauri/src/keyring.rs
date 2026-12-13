@@ -1,8 +1,8 @@
 //! Saving the login password so a face or fingerprint login can unlock the
-//! keyring (docs/Keyring.md). The app never stores it: it hands it to
+//! keyring (docs/Keyring.md). The app never stores it. It hands it to
 //! `pkexec biopass-keyring seal`, which checks it against /etc/shadow and
-//! seals it with the TPM under /var/lib/biopass/keyring/<uid>.sealed, with
-//! <uid>.mode beside it saying whether it is locked to Secure Boot (PCR 7).
+//! seals it with the TPM under /var/lib/biopass/keyring/<uid>.sealed.
+//! <uid>.mode beside it says whether it is locked to Secure Boot (PCR 7).
 
 use crate::blocking::run_blocking;
 use crate::pkexec::{self, current_uid};
@@ -13,7 +13,7 @@ use std::time::UNIX_EPOCH;
 
 const TASK: &str = "Keyring";
 const TPM_DEVICE: &str = "/dev/tpmrm0";
-/// TPM 1.2 has no resource manager device; biopass-keyring reaches it through
+/// TPM 1.2 has no resource manager device. biopass-keyring reaches it through
 /// tcsd instead (auth/keyring/tpm12_seal.cc).
 const TPM12_DEVICE: &str = "/dev/tpm0";
 const STORE_DIR: &str = "/var/lib/biopass/keyring";

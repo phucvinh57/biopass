@@ -7,7 +7,7 @@ pub struct VideoDeviceInfo {
     /// What config.yaml saves: a stable /dev/v4l link (see stable_path), or
     /// the node when there is none.
     pub path: String,
-    /// The /dev/videoN node; its number can change across boots and docking.
+    /// The /dev/videoN node. Its number can change across boots and docking.
     pub node: String,
     /// `node` and every /dev/v4l link to it, so an older saved value (e.g.
     /// /dev/video0) still matches this device.
@@ -17,14 +17,14 @@ pub struct VideoDeviceInfo {
     /// Camera"), else `name`.
     pub label: String,
     /// Built-in/external, maker and model, USB port and ID, joined with
-    /// " · "; empty for non-USB cameras.
+    /// " · ". Empty for non-USB cameras.
     pub details: String,
 }
 
 const BY_ID_DIR: &str = "/dev/v4l/by-id";
 const BY_PATH_DIR: &str = "/dev/v4l/by-path";
 
-/// (link, canonical target) for each symlink in `dir`; empty if it is missing.
+/// (link, canonical target) for each symlink in `dir`. Empty if it is missing.
 fn read_links(dir: &str) -> Vec<(String, String)> {
     let Ok(entries) = fs::read_dir(dir) else {
         return Vec::new();
@@ -97,13 +97,13 @@ fn read_attr(dir: &Path, name: &str) -> Option<String> {
     (!value.is_empty()).then(|| value.to_string())
 }
 
-/// Capture capabilities distinguish RGB/IR streams from metadata; the BRIO
+/// Capture capabilities distinguish RGB/IR streams from metadata. The BRIO
 /// uses indices 0 and 2 for capture, so index 0 alone is not enough.
 fn is_capture_node(class_dir: &Path, udev_data: &Path) -> bool {
     if let Some(caps) = udev_property(udev_data, class_dir, "ID_V4L_CAPABILITIES") {
         return caps.split(':').any(|cap| cap == "capture");
     }
-    // shortcut: without udev data, retain index-0 filtering; use QUERYCAP to support secondary nodes there.
+    // Without udev data only index 0 passes. QUERYCAP would be needed for secondary nodes.
     read_attr(class_dir, "index")
         .and_then(|index| index.parse::<u32>().ok())
         .is_none_or(|index| index == 0)
@@ -184,12 +184,11 @@ pub fn get_current_username() -> Result<String, String> {
         .ok_or_else(|| "Could not determine current username".to_string())
 }
 
-/// The login name from the environment: USER, then LOGNAME (set by login and
-/// PAM when USER isn't), then USERNAME. Empty values are skipped. This is only
-/// a hint, not authoritative: fprintd's polkit check on the D-Bus caller is
-/// the real guarantee (claiming a device for another name needs
-/// net.reactivated.fprint.device.setusername). A uid-based lookup would need
-/// getpwuid from a libc crate, which isn't a direct dependency.
+/// The login name from the environment: USER, then LOGNAME, then USERNAME.
+/// Empty values are skipped. Only a hint: fprintd's polkit check on the D-Bus
+/// caller is the real guarantee (claiming a device for another name needs
+/// net.reactivated.fprint.device.setusername). A uid lookup would need a libc
+/// crate, which isn't a direct dependency.
 fn username_from(var: impl Fn(&str) -> Option<String>) -> Option<String> {
     ["USER", "LOGNAME", "USERNAME"]
         .into_iter()

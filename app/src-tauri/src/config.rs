@@ -23,10 +23,9 @@ pub struct StrategyConfig {
 }
 
 /// Saved as "sequential" or "parallel". Any other string loads as Parallel,
-/// as the helper reads it (parseExecutionMode in auth/core/auth_config.cc),
-/// so the app shows and saves what applies instead of rejecting the config.
-/// A value that is not a string differs: the app rejects the config, while
-/// the helper reads a scalar (e.g. `1`, `~`) as parallel.
+/// as the helper reads it (parseExecutionMode in auth/core/auth_config.cc).
+/// A non-string value is rejected by the app, but the helper reads a scalar
+/// (e.g. `1`, `~`) as parallel.
 #[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq, Type)]
 #[serde(rename_all = "lowercase")]
 pub enum ExecutionMode {
@@ -57,7 +56,7 @@ pub struct FaceMethodConfig {
     pub retries: u32,
     pub retry_delay: u32,
     pub camera: Option<String>,
-    /// Tried in order at each auth; empty = `camera` + `anti_spoofing.ir_camera`.
+    /// Tried in order at each auth. Empty means `camera` + `anti_spoofing.ir_camera`.
     /// See pickCameraProfile in auth/core/camera_profile.h.
     pub camera_profiles: Vec<CameraProfile>,
     pub detection: DetectionConfig,
@@ -152,7 +151,7 @@ fn get_default_config() -> BiopassConfig {
                     threshold: 0.5,
                 },
                 anti_spoofing: AntiSpoofingConfig {
-                    // Off: the bundled checkpoints reject real faces (#76). Keep in sync
+                    // Off: the bundled checkpoints reject real faces. Keep in sync
                     // with AntiSpoofingConfig::enable in auth_config.h.
                     enable: false,
                     model: AntiSpoofingModelConfig {
@@ -210,11 +209,11 @@ pub struct Range<T> {
     pub max: T,
 }
 
-/// The one copy of the config value ranges. Exported to the frontend form as
-/// CONFIG_LIMITS in app/src/bindings.ts, and to auth/test/config/limits.yaml,
-/// which the config_golden ctest checks against the kMax*, kMinThreshold and
-/// kMaxThreshold constants in auth/core/auth_config.h. The minima other than
-/// the threshold's are the app's own: the helper only clamps from above.
+/// The one copy of the config value ranges. Exported as CONFIG_LIMITS in
+/// app/src/bindings.ts and to auth/test/config/limits.yaml, which the
+/// config_golden ctest checks against the constants in auth/core/auth_config.h.
+/// Minima other than the threshold's are the app's own: the helper only
+/// clamps from above.
 #[derive(Debug, Serialize, Clone, Copy, PartialEq)]
 pub struct ConfigLimits {
     pub face_retries: Range<u32>,
@@ -236,9 +235,8 @@ pub const CONFIG_LIMITS: ConfigLimits = ConfigLimits {
     threshold: Range { min: 0.0, max: 1.0 },
 };
 
-/// Brings retry, delay and timeout values into the ranges the helper uses,
-/// so a hand-edited config.yaml shows (and saves) what actually applies
-/// instead of failing form validation on fields the form may not even show.
+/// Clamps retry, delay and timeout values into the ranges the helper uses,
+/// so a hand-edited config.yaml shows what actually applies.
 fn clamp_limits(methods: &mut MethodsConfig) {
     let limits = CONFIG_LIMITS;
     let face = &mut methods.face;
@@ -260,7 +258,7 @@ fn clamp_limits(methods: &mut MethodsConfig) {
         limits.fingerprint_retries.min,
         limits.fingerprint_retries.max,
     );
-    // 0 used to mean "wait forever"; the helper now treats it as the maximum.
+    // 0 means the maximum, as the helper reads it.
     if fp.timeout == 0 || fp.timeout > limits.fingerprint_timeout_ms.max {
         fp.timeout = limits.fingerprint_timeout_ms.max;
     }
@@ -421,7 +419,7 @@ mod tests {
         assert_eq!(face.anti_spoofing.ir_warmup_delay_ms, 5000);
         assert_eq!(face.anti_spoofing.ir_presence_timeout_ms, 10000);
         assert_eq!(loaded.methods.fingerprint.retries, 1);
-        // 0 used to mean "wait forever"; the helper treats it as the maximum.
+        // 0 means the maximum, as the helper reads it.
         assert_eq!(loaded.methods.fingerprint.timeout, 10000);
     }
 
@@ -658,7 +656,7 @@ mod tests {
         assert_eq!(parse_config("").unwrap(), get_default_config());
     }
 
-    /// Biopass 1.x kept the theme in config.yaml; it is now the webview's.
+    /// The theme belongs to the webview, not config.yaml.
     #[test]
     fn saved_config_has_no_appearance() {
         let yaml = format!("schema_version: {CURRENT_SCHEMA_VERSION}\nappearance: dark\n");

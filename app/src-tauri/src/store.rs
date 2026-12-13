@@ -1,11 +1,8 @@
 //! The user's Biopass data in the root-owned store (/var/lib/biopass, see
-//! auth/core/user_store.h). The app reads it directly: users/<uid> is
-//! root-owned, readable by the user through an ACL. Only `pkexec biopass-store` writes it, and
-//! one Save is one request (settings, custom models, added and removed
-//! faces), so the user is asked for their password once.
-//!
-//! Nothing the user changed is written to their home before that: captured
-//! faces and the edited model list wait in memory (`PendingState`).
+//! auth/core/user_store.h). The app reads users/<uid> directly through an
+//! ACL. Only `pkexec biopass-store` writes it. One Save is one request
+//! (settings, custom models, added and removed faces), so the user is asked
+//! for their password once. Unsaved changes wait in memory (`PendingState`).
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -173,7 +170,7 @@ fn list_faces(dir: &Path) -> io::Result<Vec<String>> {
     Ok(names)
 }
 
-/// Reads <root>/users/<uid>. `username` is who the app runs as; a store
+/// Reads <root>/users/<uid>. `username` is who the app runs as. A store
 /// written for another name is Stale.
 pub fn read_store(root: &Path, uid: u32, username: &str) -> Snapshot {
     let dir = root.join("users").join(uid.to_string());
@@ -330,7 +327,7 @@ pub struct StoreView {
     /// Pass back to save_store.
     #[specta(type = specta_typescript::Number)]
     generation: u64,
-    /// The saved settings; the defaults when nothing is saved.
+    /// The saved settings, or the defaults when nothing is saved.
     config: BiopassConfig,
     /// Biopass 1.x data is still in the home folder and nothing is saved
     /// here: the user has to run `sudo biopass-migrate`.
@@ -393,7 +390,7 @@ pub async fn save_store(
     let SaveRequest { config, generation } = request;
     let config_yaml = config::to_yaml(&config)?;
     // A store that is not ours to keep (previous account, or unreadable) is
-    // replaced as a whole; biopass-store checks that for itself.
+    // replaced as a whole. biopass-store checks that for itself.
     let state = snapshot()?.state;
     let replace_stale = matches!(state, StoreState::Stale | StoreState::Unreadable);
     // Only when the page was loaded in that state too (it then showed the
@@ -420,7 +417,7 @@ pub async fn save_store(
 
     run_blocking(TASK, move || apply(&request)).await?;
 
-    // Drop what was saved; keep anything changed while the prompt was open.
+    // Drop what was saved. Keep anything changed while the prompt was open.
     let mut p = pending.lock();
     p.added.retain(|(name, _)| !saved_faces.contains(name));
     p.removed.retain(|name| !saved_removals.contains(name));

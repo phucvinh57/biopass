@@ -10,9 +10,9 @@
 namespace biopass {
 
 // One-shot channel carrying the saved password from biopass-helper to pam.cc
-// after a successful biometric match (see docs/Keyring.md). The helper writes
-// the raw bytes and closes the fd; pam.cc reads them once the helper has
-// exited. Dependency-free: pam.cc (loaded into gdm, sudo, ...) includes it.
+// after a match (see docs/Keyring.md). The helper writes the raw bytes and
+// closes the fd. pam.cc reads them once the helper has exited.
+// Dependency-free because pam.cc is loaded into gdm, sudo and others.
 
 // Same limit as the sealed secret (keyring/secret_buffer.h).
 inline constexpr size_t kMaxAuthtokLen = 128;
@@ -40,10 +40,9 @@ inline bool writeAuthtok(int fd, const char* data, size_t len) {
 
 // Reads what the helper left in the pipe into `buf` (at least
 // kMaxAuthtokLen + 2 bytes) and NUL-terminates it. Call only after the helper
-// has exited: the fd is switched to non-blocking, so a write end still held
-// open somewhere ends the read instead of hanging it. Returns the length, or
-// 0 when there is nothing valid (empty, too long, NUL inside, read error);
-// on 0 the buffer is wiped.
+// has exited. The fd is made non-blocking so a write end still held open
+// elsewhere can't hang the read. Returns the length, or 0 when nothing valid
+// (empty, too long, NUL inside, read error). On 0 the buffer is wiped.
 inline size_t readAuthtok(int fd, char* buf, size_t buf_size) {
   if (buf_size < kMaxAuthtokLen + 2) {
     return 0;

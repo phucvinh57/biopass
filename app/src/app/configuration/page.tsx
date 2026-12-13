@@ -87,12 +87,12 @@ function ConfigurationForm({
   reload,
 }: {
   initialConfig: BiopassConfig;
-  /** The saved data the form started from; a save against an older one is refused. */
+  /** The saved data the form started from. A save against an older one is refused. */
   generation: number;
   reload: () => Promise<void>;
 }) {
   const form = useForm<BiopassConfig>({
-    // Legacy camera fields move into profiles; auth picks the same cameras.
+    // Legacy camera fields move into profiles. Auth picks the same cameras.
     defaultValues: migrateCameraProfiles(structuredClone(initialConfig)),
     resolver: zodResolver(biopassConfigSchema),
   });
@@ -109,7 +109,7 @@ function ConfigurationForm({
         await cmd.face.listVideoDevices(),
       );
     } catch (err) {
-      // Raw /dev/videoN values still work; they get pinned on a later save.
+      // Raw /dev/videoN values still work. They get pinned on a later save.
       console.error("Failed to list video devices:", err);
     }
 
@@ -124,7 +124,7 @@ function ConfigurationForm({
     } catch (err) {
       const message = String(err);
       if (message === SAVE_CANCELLED) {
-        // Nothing was written; the form and the unsaved faces are kept.
+        // Nothing was written. The form and the unsaved faces are kept.
         toast.info("Not saved: the password prompt was cancelled.");
       } else if (message === SAVE_CONFLICT) {
         toast.error(message, {

@@ -49,7 +49,7 @@ export const commands = {
 	addModelFromUrl: (name: string, task: string, architecture: string | null, url: string, options?: InvokeOptions) => __TAURI_INVOKE<Model_Serialize>("add_model_from_url", { name, task, architecture, url }, options),
 	/**
 	 * As add_model_from_url, from a .onnx file the user picked. The file is
-	 * read where it is; biopass-models hashes what it receives.
+	 * read in place. biopass-models hashes what it receives.
 	 */
 	addModelFromFile: (name: string, task: string, architecture: string | null, srcPath: string, options?: InvokeOptions) => __TAURI_INVOKE<Model_Serialize>("add_model_from_file", { name, task, architecture, srcPath }, options),
 	/**
@@ -60,7 +60,7 @@ export const commands = {
 	renameModel: (id: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<Model_Serialize>("rename_model", { id, name }, options),
 	/**
 	 * Downloads the built-in models that are not installed and installs them
-	 * with one administrator prompt. Returns the installed names; if a
+	 * with one administrator prompt. Returns the installed names. If a
 	 * download fails, the others are still installed and the errors returned.
 	 */
 	installDefaultModels: (options?: InvokeOptions) => __TAURI_INVOKE<string[]>("install_default_models", undefined, options),
@@ -221,10 +221,9 @@ export type DownloadProgress_Serialize = {
 
 /**
  *  Saved as "sequential" or "parallel". Any other string loads as Parallel,
- *  as the helper reads it (parseExecutionMode in auth/core/auth_config.cc),
- *  so the app shows and saves what applies instead of rejecting the config.
- *  A value that is not a string differs: the app rejects the config, while
- *  the helper reads a scalar (e.g. `1`, `~`) as parallel.
+ *  as the helper reads it (parseExecutionMode in auth/core/auth_config.cc).
+ *  A non-string value is rejected by the app, but the helper reads a scalar
+ *  (e.g. `1`, `~`) as parallel.
  */
 export type ExecutionMode = "sequential" | "parallel";
 
@@ -242,7 +241,7 @@ export type FaceMethodConfig_Deserialize = {
 	retry_delay?: number,
 	camera?: string | null,
 	/**
-	 *  Tried in order at each auth; empty = `camera` + `anti_spoofing.ir_camera`.
+	 *  Tried in order at each auth. Empty means `camera` + `anti_spoofing.ir_camera`.
 	 *  See pickCameraProfile in auth/core/camera_profile.h.
 	 */
 	camera_profiles?: CameraProfile_Deserialize[],
@@ -257,7 +256,7 @@ export type FaceMethodConfig_Serialize = {
 	retry_delay: number,
 	camera: string | null,
 	/**
-	 *  Tried in order at each auth; empty = `camera` + `anti_spoofing.ir_camera`.
+	 *  Tried in order at each auth. Empty means `camera` + `anti_spoofing.ir_camera`.
 	 *  See pickCameraProfile in auth/core/camera_profile.h.
 	 */
 	camera_profiles: CameraProfile_Serialize[],
@@ -407,7 +406,7 @@ export type StoreView_Deserialize = {
 	state: StoreState,
 	/**  Pass back to save_store. */
 	generation: number,
-	/**  The saved settings; the defaults when nothing is saved. */
+	/**  The saved settings, or the defaults when nothing is saved. */
 	config: BiopassConfig_Deserialize,
 	/**
 	 *  Biopass 1.x data is still in the home folder and nothing is saved
@@ -424,7 +423,7 @@ export type StoreView_Serialize = {
 	state: StoreState,
 	/**  Pass back to save_store. */
 	generation: number,
-	/**  The saved settings; the defaults when nothing is saved. */
+	/**  The saved settings, or the defaults when nothing is saved. */
 	config: BiopassConfig_Serialize,
 	/**
 	 *  Biopass 1.x data is still in the home folder and nothing is saved
@@ -458,7 +457,7 @@ export type VideoDeviceInfo = {
 	 *  the node when there is none.
 	 */
 	path: string,
-	/**  The /dev/videoN node; its number can change across boots and docking. */
+	/**  The /dev/videoN node. Its number can change across boots and docking. */
 	node: string,
 	/**
 	 *  `node` and every /dev/v4l link to it, so an older saved value (e.g.
@@ -473,7 +472,7 @@ export type VideoDeviceInfo = {
 	label: string,
 	/**
 	 *  Built-in/external, maker and model, USB port and ID, joined with
-	 *  " · "; empty for non-USB cameras.
+	 *  " · ". Empty for non-USB cameras.
 	 */
 	details: string,
 };

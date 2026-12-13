@@ -15,11 +15,11 @@ enum class TpmBackend : uint8_t {
 };
 
 // On-disk format of /var/lib/biopass/keyring/<uid>.sealed, version 1. All
-// integers big-endian; nothing may follow the last field.
+// integers big-endian. Nothing may follow the last field.
 //
 //   0  4  magic "BPKS"
 //   4  1  version (1)
-//   5  1  flags: bit 0 = bound to PCR 7; other bits must be 0
+//   5  1  flags: bit 0 = bound to PCR 7, other bits must be 0
 //   6  2  reserved, 0
 //   8  4  uid the password was saved for
 //  12  1  backend that sealed it (1 = TPM 2.0 ECC P-256 SRK, 2 = TPM 1.2)

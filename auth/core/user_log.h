@@ -16,14 +16,12 @@ namespace biopass {
 //     <yyyy-mm-dd>.log              0640
 //     debugs/<reason>.<ms>.jpg      0750 dir, 0640 files
 //
-// The ACL lets the user, and no one else, read their own logs. Every directory on the way is
-// checked like the stores (core/secure_dir.h).
+// The ACL lets only the user read their own logs. Every directory on the way
+// is checked like the stores (core/secure_dir.h).
 struct LogRoot {
-  // The system log directory. Some distributions make it group-writable
-  // (Ubuntu: root:syslog 0775), so it only has to be a root-owned directory
-  // that others cannot write. `name` and everything below it must be
-  // root-owned and not group/other-writable. (That group could still put
-  // another such directory under this name; it holds only logs.)
+  // The system log directory may be group-writable (Ubuntu: root:syslog 0775),
+  // so it only has to be root-owned and not writable by others. `name` and
+  // everything below it must be root-owned and not group/other-writable.
   std::string base = "/var/log";
   std::string name = "biopass";
   uid_t owner = 0;
@@ -34,9 +32,9 @@ struct LogRoot {
 // root, or anything on the way is unsafe.
 int openUserLogDir(const LogRoot& root, uid_t uid, const std::string& sub = "");
 
-// Creates `name` in `dir` (readable by `reader`) if it is missing and returns its
-// path through /proc/self/fd, so a path-based logger opens exactly that
-// file. Empty on failure.
+// Creates `name` in `dir` (readable by `reader`) if missing and returns its
+// path through /proc/self/fd, so a path-based logger opens exactly that file.
+// Empty on failure.
 std::string touchLogFile(int dir, const std::string& name, uid_t owner, uid_t reader);
 
 // Writes `bytes` as a new file `name` in `dir`, readable by `reader`.

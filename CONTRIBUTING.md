@@ -18,10 +18,10 @@ sudo apt update
 sudo apt install cmake make g++ pkg-config libpam0g-dev libcli11-dev libturbojpeg0-dev \
   libtss2-dev libcrypt-dev meson ninja-build python3-jinja2 python3-yaml python3-ply \
   libudev-dev libdrm-dev libegl-dev libgles-dev
-# Optional: swtpm, so `make test-auth` also runs the TPM seal/unseal test.
+# Optional: swtpm, for the TPM seal/unseal test in `make test-auth`.
 sudo apt install swtpm
 # Optional: libtspi-dev (trousers), for the TPM 1.2 keyring fallback. Enable it
-# with `make build-auth CMAKE_ARGS="-DBIOPASS_TPM12=ON"`; the binaries then need
+# with `make build-auth CMAKE_ARGS="-DBIOPASS_TPM12=ON"`. The binaries then need
 # the trousers daemon (tcsd) at run time.
 sudo apt install libtspi-dev
 ```
@@ -83,7 +83,7 @@ Review is a stack of layers. Cheap ones run first so human time goes to what onl
 | 3 | Security review for high-risk paths | Your machine (`/pre-pr` → `/security-review`) | Yes |
 | 4 | Mechanical checks: Biome, tsc, clang-format, rustfmt, clippy, tests, build | GitHub CI | Yes |
 | 5 | Human approval, scaled by risk | GitHub, [CODEOWNERS](.github/CODEOWNERS) | Yes |
-| 6 | Revert and fix forward | After merge | — |
+| 6 | Revert and fix forward | After merge | No |
 
 All AI review runs locally. GitHub CI only runs the mechanical checks.
 
@@ -99,19 +99,19 @@ The [Claude Code hook](.claude/settings.json) and [lefthook](lefthook.yml) run f
 
 ### 2. On the pull request
 
-Fill in the [PR template](.github/PULL_REQUEST_TEMPLATE.md) (`/pre-pr` drafts it; read it before opening the PR). Reviewers check **Verification**, **Review report**, **Risk**, and **How to revert** first, so those must hold real output and facts.
+Fill in the [PR template](.github/PULL_REQUEST_TEMPLATE.md) (`/pre-pr` drafts it, so read it before opening the PR). Reviewers check **Verification**, **Review report**, **Risk** and **How to revert** first. They must hold real output and facts.
 
 Pick the risk tier from what the change touches:
 
 | Tier | Examples | Review needed |
 | --- | --- | --- |
-| Low | README, `docs/IR camera.md`, images, `app/src` styling and frontend tests | Green CI (auto-merges for collaborators; fork PRs need one maintainer approval) |
+| Low | README, `docs/IR camera.md`, images, `app/src` styling and frontend tests | Green CI (auto-merges for collaborators, fork PRs need one maintainer approval) |
 | Medium | App logic, Tauri commands, face/fingerprint pipeline | Green CI, `/pre-pr` report, one maintainer approval |
 | High | `auth/pam`, `auth/core`, `auth/keyring`, install/remove scripts, PAM config, packaging, `.github/` | Green CI, `/pre-pr` with security review, code owner approval, tested in a VM |
 
-The [PR risk workflow](.github/workflows/pr-risk.yml) labels every PR `risk: low`, `risk: medium` or `risk: high` from its changed paths ([rules](.github/scripts/pr-risk.sh); the highest tier wins, unknown paths are medium; PAM/Polkit/Keyring guides, CONTRIBUTING and Rust/C++ tests are medium). Low-risk PRs from collaborators auto-merge (squash) once the `CI OK` check passes. Low-risk PRs from forks, and all medium and high PRs, wait for a maintainer. Every push turns auto-merge off first, then re-enables it only for low risk.
+The [PR risk workflow](.github/workflows/pr-risk.yml) labels every PR `risk: low`, `risk: medium` or `risk: high` from its changed paths ([rules](.github/scripts/pr-risk.sh)). The highest tier wins, unknown paths are medium, and the PAM/Polkit/Keyring guides, CONTRIBUTING and Rust/C++ tests are medium. Low-risk PRs from collaborators auto-merge (squash) once the `CI OK` check passes. Low-risk PRs from forks, and all medium and high PRs, wait for a maintainer. Every push turns auto-merge off first, then re-enables it only for low risk.
 
-High-risk paths are listed in [CODEOWNERS](.github/CODEOWNERS) and always need a human code owner; bot or agent approvals never count. Commits pushed after approval get re-checked. All review threads must be resolved (fixed, or closed with a short reason) before merge.
+High-risk paths are listed in [CODEOWNERS](.github/CODEOWNERS) and always need a human code owner. Bot or agent approvals never count. Commits pushed after approval get re-checked. All review threads must be resolved (fixed, or closed with a short reason) before merge.
 
 If an agent wrote your PR, you are still its author: you answer review comments and own the result.
 
@@ -123,16 +123,16 @@ If an agent wrote your PR, you are still its author: you answer review comments 
 
 ### Releases
 
-Pushing a stable tag (`X.Y.Z`) runs `.github/workflows/release.yaml`: it builds the `.deb`/`.rpm` packages on Ubuntu 26.04 runners, creates the GitHub release and publishes the apt/rpm repositories. Then, from a tag or `main` and only for the latest stable release:
+Pushing a stable tag (`X.Y.Z`) runs `.github/workflows/release.yaml`. It builds the `.deb`/`.rpm` packages on Ubuntu 26.04 runners, creates the GitHub release and publishes the apt/rpm repositories. Then, from a tag or `main` and only for the latest stable release:
 
-- `update-aur` renders `aur/` with the new version and `.deb` hashes and pushes it to `aur.archlinux.org/biopass-bin.git`. It needs the `aur` environment with the `AUR_SSH_PRIVATE_KEY` secret (a key registered on the AUR account that maintains `biopass-bin`); restrict that environment's deployment branches to tags and `main`. The AUR host keys are pinned in `.github/aur_known_hosts`.
-- `update-nix` opens a `chore(nix): bump package to X.Y.Z` pull request for `nix/package.nix`. It is skipped for a `v`-prefixed tag, because `package.nix` uses the version as the tag; bump it by hand then. It needs "Allow GitHub Actions to create and approve pull requests" in the repository settings. Pull requests opened with `GITHUB_TOKEN` do not start CI: run `nix build .#biopass` and `nix flake check` before merging.
+- `update-aur` renders `aur/` with the new version and `.deb` hashes and pushes it to `aur.archlinux.org/biopass-bin.git`. It needs the `aur` environment with the `AUR_SSH_PRIVATE_KEY` secret (a key registered on the AUR account that maintains `biopass-bin`). Restrict that environment's deployment branches to tags and `main`. The AUR host keys are pinned in `.github/aur_known_hosts`.
+- `update-nix` opens a `chore(nix): bump package to X.Y.Z` pull request for `nix/package.nix`. It is skipped for a `v`-prefixed tag, because `package.nix` uses the version as the tag. Bump it by hand then. It needs "Allow GitHub Actions to create and approve pull requests" in the repository settings. Pull requests opened with `GITHUB_TOKEN` do not start CI, so run `nix build .#biopass` and `nix flake check` before merging.
 
-Edit packaging in `aur/` and `nix/`, not in the AUR repository: the next release overwrites it.
+Edit packaging in `aur/` and `nix/`, not in the AUR repository. The next release overwrites it.
 
 ### What humans review
 
-Automation handles routine bugs and style. Humans focus on:
+Automation handles routine bugs and style. Humans check:
 
 - **Should we build this?** Direction, scope, and fit.
 - **Dangerous code.** PAM, root-run scripts, packaging, CI and release workflows.
@@ -181,7 +181,7 @@ sequenceDiagram
 biopass/
 ├── app/                  # The Tauri Desktop Application
 │   ├── src/              # React frontend (Vite + TypeScript + Tailwind)
-│   └── src-tauri/        # Rust backend; tauri.conf.json bundle config
+│   └── src-tauri/        # Rust backend, tauri.conf.json bundle config
 │
 ├── auth/                 # The C++ Backend Authentication Module
 │   ├── core/             # Shared classes (config parsing, the root-owned data store)
@@ -193,7 +193,7 @@ biopass/
 │   ├── pam/              # libbiopass_pam.so and biopass-helper
 │   └── CMakeLists.txt
 │
-├── aur/                  # AUR biopass-bin template (PKGBUILD); release CI pushes it
+├── aur/                  # AUR biopass-bin template (PKGBUILD), pushed by release CI
 ├── nix/                  # Nix package and NixOS module (flake.nix at the root)
 ├── docs/                 # Data layout, PAM, Polkit, IR camera, keyring guides
 └── Makefile              # Root build (CMake + Tauri)
@@ -201,17 +201,17 @@ biopass/
 
 ### Config schema and generated files
 
-`app/src-tauri/src/config.rs` is the source of truth for `config.yaml`. `cargo test` checks these committed files and fails when one is out of date; regenerate them with `BIOPASS_UPDATE_GENERATED=1 cargo test` in `app/src-tauri` and commit the result:
+`app/src-tauri/src/config.rs` is the source of truth for `config.yaml`. `cargo test` fails when one of these committed files is out of date. Regenerate them with `BIOPASS_UPDATE_GENERATED=1 cargo test` in `app/src-tauri` and commit the result:
 
 - `app/src/bindings.ts`: TypeScript types, typed commands and `CONFIG_LIMITS` (specta, tauri-specta). Don't edit it by hand.
-- `auth/test/config/defaults.yaml` and `limits.yaml`: the `config_golden` ctest checks the helper reads the same defaults and ranges (`auth/core/auth_config.h`). The C++ structs are still hand-written; change both sides.
+- `auth/test/config/defaults.yaml` and `limits.yaml`: the `config_golden` ctest checks the helper reads the same defaults and ranges (`auth/core/auth_config.h`). The C++ structs are hand-written, so change both sides.
 - `auth/test/config/builtin_models.yaml`: the built-in models and their SHA-256 pins (`KNOWN_MODELS` in `app/src-tauri/src/models.rs`). The `builtin_models` ctest checks `auth/core/builtin_models.h` against it.
 
 ### Where data lives
 
-All user data is in the root-owned store `/var/lib/biopass` ([docs/Data.md](docs/Data.md)); nothing is read from the home folder. The helper reads it as root after checking that every path component is root-owned and not group/other-writable (`auth/core/secure_dir.h`). The app reads it directly (a per-user ACL entry lets the account read its own files) and changes it only through `pkexec biopass-store` / `pkexec biopass-models`, sending the request on stdin (`auth/core/store_request.h`). The app has no SQLite database any more.
+All user data is in the root-owned store `/var/lib/biopass` ([docs/Data.md](docs/Data.md)). Nothing is read from the home folder. The helper reads it as root after checking that every path component is root-owned and not group/other-writable (`auth/core/secure_dir.h`). The app reads it directly (a per-user ACL entry lets the account read its own files) and changes it only through `pkexec biopass-store` / `pkexec biopass-models`, sending the request on stdin (`auth/core/store_request.h`).
 
-The app runs the installed tools (`/usr/libexec/biopass/`), so saving from `bun run tauri dev` needs the package installed (or the two tools copied there) and the polkit policy in place. Do this in a VM.
+The app runs the installed tools (`/usr/libexec/biopass/`). Saving from `bun run tauri dev` needs the package installed (or the two tools copied there) and the polkit policy in place. Do this in a VM.
 
 ## 4. Development Warnings and Debugging
 

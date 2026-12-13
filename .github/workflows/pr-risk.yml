@@ -43,7 +43,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          # The open PR whose head is still this commit; a newer push gets its own run.
+          # The open PR whose head is still this commit. A newer push gets its own run.
           PR="$(gh api -X GET "repos/$GH_REPO/pulls" -f state=open -f head="$HEAD_OWNER:$HEAD_BRANCH" \
             --jq '.[] | "\(.head.sha) \(.number)"' | awk -v sha="$HEAD_SHA" '$1 == sha && !n++ { print $2 }')"
           if [ -z "$PR" ]; then
@@ -81,7 +81,7 @@ jobs:
           done
           gh pr edit "$PR" --add-label "risk: $tier"
 
-          # Only same-repo branches from collaborators; fork PRs always wait.
+          # Only same-repo branches from collaborators. Fork PRs always wait.
           trusted=false
           case "$AUTHOR_ASSOC" in
             OWNER|MEMBER|COLLABORATOR)

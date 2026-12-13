@@ -13,12 +13,12 @@ async function stopPreview(): Promise<void> {
   await commands.stopFacePreview();
 }
 
-// Keeps the captured face in memory until the next save; returns its name.
+// Keeps the captured face in memory until the next save. Returns its name.
 function captureInSession() {
   return commands.captureFaceInSession();
 }
 
-// An unsaved face is forgotten; a saved one is removed by the next save.
+// An unsaved face is forgotten. A saved one is removed by the next save.
 async function deleteImage(name: string): Promise<void> {
   await commands.deleteFace(name);
 }

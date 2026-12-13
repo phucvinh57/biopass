@@ -50,14 +50,14 @@ struct Query {
   GCancellable* cancellable;
   Clock::time_point deadline;
 
-  // Time left for one call; at least 1 ms, the cancellable ends it anyway.
+  // Time left for one call. At least 1 ms, the cancellable ends it anyway.
   int timeoutMs() const {
     const auto left =
         std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
     return static_cast<int>(std::max<long long>(left, 1));
   }
 
-  // The caller unrefs the result; null on error.
+  // The caller unrefs the result. Null on error.
   GVariant* call(const char* path, const char* iface, const char* method, GVariant* args,
                  const GVariantType* reply_type) const {
     return g_dbus_connection_call_sync(bus, kLogind, path, iface, method, args, reply_type,
@@ -65,7 +65,7 @@ struct Query {
                                        nullptr);
   }
 
-  // One property through org.freedesktop.DBus.Properties.Get; null on error.
+  // One property through org.freedesktop.DBus.Properties.Get. Null on error.
   GVariant* property(const char* path, const char* iface, const char* name) const {
     GVariant* reply = call(path, "org.freedesktop.DBus.Properties", "Get",
                            g_variant_new("(ss)", iface, name), G_VARIANT_TYPE("(v)"));

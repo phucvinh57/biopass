@@ -2,13 +2,11 @@
 
 Reference: https://www.redhat.com/en/blog/pluggable-authentication-modules-pam.
 
-Linux Pluggable Authentication Modules (PAM) is a suite of libraries that allow a Linux system administrator to configure methods to authenticate users. We can use PAM to create a FaceID login method for Linux.
-
-Sample login method using PAM: `sshd`, `sudo`, `ftpd`, or any cloud login methods.
+Linux Pluggable Authentication Modules (PAM) lets an administrator configure how users authenticate. Biopass uses it for face and fingerprint login in `sshd`, `sudo`, `ftpd` and other services.
 
 ## Dev guide
 
-After compile `libbiopass_pam.so`, copy to `/lib/security/`:
+After compiling `libbiopass_pam.so`, copy it to `/lib/security/`:
 
 ```bash
 sudo mkdir -p /lib/security
@@ -22,4 +20,4 @@ auth    required libbiopass_pam.so
 account required libbiopass_pam.so
 ```
 
-> WARN: This action may crash sudo, make sure your user has permission to edit this file without root permission first.
+> WARNING: This can break `sudo` and lock you out. Test in a VM and keep a root shell open (see "System Lockout Warnings" in [CONTRIBUTING.md](../../CONTRIBUTING.md)).

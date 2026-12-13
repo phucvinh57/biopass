@@ -74,7 +74,7 @@ bool hasContent(const ImageRGB& img, uint8_t pad) {
 }
 
 void checkGolden() {
-  // Hashes recorded from the pre-guard implementation: valid inputs must not change.
+  // Valid inputs are pinned by hashes.
   const ImageRGB src = pattern(64, 48);
   const ImageRGB face = pattern(30, 41);
   struct Case {
@@ -171,7 +171,7 @@ void checkCrop() {
          "reflect101Index mirrors and handles n <= 1");
 }
 
-// Last: before the guard this tried a multi-exabyte allocation.
+// Last: a huge box must not trigger a huge allocation.
 void checkHugeBox() {
   expect(isEmptyImage(imageSquareCropReflect101(pattern(20, 10), 0, 0, 1 << 29, 1 << 29, 2.7f)),
          "square crop with a huge box is empty");
@@ -248,7 +248,7 @@ void checkMjpeg() {
   const std::vector<uint8_t> jpeg = encodeJpeg(16, 8);
   expect(!jpeg.empty(), "test JPEG encodes");
 
-  // The frame decodes at the size its header gives; the caller compares it
+  // The frame decodes at the size its header gives. The caller compares it
   // with the configured size (some firmware pads, e.g. 1920x1088 for 1080p).
   ImageRGB out;
   expect(biopass::mjpegToRgb(jpeg.data(), jpeg.size(), out) && out.width == 16 && out.height == 8 &&

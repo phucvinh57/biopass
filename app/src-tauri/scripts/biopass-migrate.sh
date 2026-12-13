@@ -11,8 +11,8 @@
 #
 # Nothing here reads the home folder as root. The two tools do that, with
 # the account's own permissions (auth/models/model_tool.cc,
-# auth/store/legacy_import.cc); this script only runs them and reports.
-# Each step is reported; a failed step does not undo an earlier one, and the
+# auth/store/legacy_import.cc). This script only runs them and reports.
+# Each step is reported. A failed step does not undo an earlier one, and the
 # script can be run again.
 
 set -u

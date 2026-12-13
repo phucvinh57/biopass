@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { cmd } from "@/commands";
 import type { Model } from "@/types/config";
 
-/** All registered models; reloads when the default models are updated. */
+/** All registered models. Reloads when the default models are updated. */
 export function useModels(): Model[] {
   const [models, setModels] = useState<Model[]>([]);
 

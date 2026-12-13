@@ -153,7 +153,7 @@ ImageRGB imageLetterbox(const ImageRGB& src, int tw, int th, uint8_t pad_val) {
   if (src.empty() || out.empty())
     return {};
   float scale = std::min((float)tw / src.width, (float)th / src.height);
-  // A very thin source would round its short side to 0; keep at least 1 px.
+  // A very thin source would round its short side to 0. Keep at least 1 px.
   int nw = std::clamp((int)std::round(src.width * scale), 1, tw);
   int nh = std::clamp((int)std::round(src.height * scale), 1, th);
   ImageRGB resized = resizeImage(src, nw, nh);
@@ -193,7 +193,7 @@ ImageRGB imageLetterboxReflect101(const ImageRGB& src, int imgsz) {
   int old_h = src.height;
   int old_w = src.width;
   double ratio = (double)imgsz / std::max(old_h, old_w);
-  // A very thin source would truncate its short side to 0; keep at least 1 px.
+  // A very thin source would truncate its short side to 0. Keep at least 1 px.
   int scaled_h = std::clamp((int)(old_h * ratio), 1, imgsz);
   int scaled_w = std::clamp((int)(old_w * ratio), 1, imgsz);
 
@@ -227,7 +227,7 @@ ImageRGB imageSquareCropReflect101(const ImageRGB& src, int x1, int y1, int x2, 
 
   const double max_dim = std::max(w, h);
   const double side = max_dim * (double)scale;
-  // The output is side x side; past the image size limit it can't be built.
+  // The output is side x side. Past the image size limit it can't be built.
   if (!(side < ImageRGB::kMaxDim + 1.0))
     return {};
   const double fx = x1 + w / 2.0 - side / 2;

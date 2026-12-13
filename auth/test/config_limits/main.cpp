@@ -62,7 +62,7 @@ int main() {
 
   {
     BiopassConfig c;
-    c.methods.fingerprint.timeout = 0;  // used to mean "wait forever"
+    c.methods.fingerprint.timeout = 0;
     c.methods.face.anti_spoofing.ir_warmup_delay_ms = -5;
     c.methods.face.anti_spoofing.ir_presence_timeout_ms = -5;
     biopass::validateConfig(c);

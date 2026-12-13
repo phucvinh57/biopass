@@ -12,7 +12,7 @@ namespace biopass {
 template <typename Engine>
 class SessionEngine {
  public:
-  // load: () -> std::unique_ptr<Engine>; called only while nothing is kept.
+  // load: () -> std::unique_ptr<Engine>. Called only while nothing is kept.
   // Its exceptions propagate.
   template <typename Load>
   Engine* get(Load&& load) {

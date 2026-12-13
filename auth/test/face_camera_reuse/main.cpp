@@ -4,7 +4,7 @@
 // Unavailable vs Retry, and a session it gets is kept for the next attempt.
 // When the IR camera is the main camera, the IR presence check reuses the
 // main session instead of opening the device a second time.
-// Uses fake cameras and a tiny constant ONNX model; no hardware or user data is needed.
+// Uses fake cameras and a tiny constant ONNX model. No hardware or user data is needed.
 // Exits non-zero on any failure.
 
 #include <unistd.h>
@@ -133,7 +133,7 @@ void checkMissingCamera() {
 }
 
 // An attempt that can't open the camera: a second open that fails means the
-// camera is gone (Unavailable), as before.
+// camera is gone (Unavailable).
 void checkAttemptOpenFailsTwice() {
   CameraLog log;
   log.results = {Open::Fail, Open::Fail};
@@ -143,7 +143,7 @@ void checkAttemptOpenFailsTwice() {
   expect(log.opens == 2, "both opens fail: two open attempts");
 }
 
-// A second open that works means a passing glitch (Retry), as before; the
+// A second open that works means a passing glitch (Retry). The
 // session it opened is kept, so the next attempt doesn't open again.
 void checkAttemptOpenRecovers() {
   CameraLog log;
@@ -185,7 +185,7 @@ biopass::FaceMethodConfig withCameras(const std::string& camera, const std::stri
   return config;
 }
 
-// No IR camera configured: no presence session, no extra open; the main
+// No IR camera configured: no presence session, no extra open. The main
 // camera opens as colour.
 void checkNoIrCamera() {
   CameraLog log;
@@ -268,7 +268,7 @@ void checkSharedCameraClosesRgbBeforeIr(Open ir_result) {
 }
 
 // Float input [1,3,640,640], constant output [1,5,1]: one confident face box.
-// Both engines can load it; recognition must never run after the IR open fails.
+// Both engines can load it. Recognition must never run after the IR open fails.
 constexpr char kFaceModel[] =
     "\x08\x08\x3a\x74\x12\x09\x66\x61\x63\x65\x2d\x74\x65\x73\x74\x2a\x26\x08\x01\x08"
     "\x05\x08\x01\x10\x01\x42\x06\x6f\x75\x74\x70\x75\x74\x4a\x14\x00\x00\xa0\x43\x00"

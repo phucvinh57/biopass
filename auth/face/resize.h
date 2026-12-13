@@ -28,10 +28,9 @@ ImageRGB imageResizePad(const ImageRGB& src, int tw, int th);
 // (cv::BORDER_REFLECT_101).
 int reflect101Index(int i, int n);
 
-// Letterbox to imgsz x imgsz (Lanczos4 up, Area down, scaled size
-// truncated), reflect-101 padding. MiniFASv2 input; deliberately not
-// imageLetterbox(): it mirrors the model's own preprocessing, and the two
-// differ in rounding, resampling and padding.
+// Letterbox to imgsz x imgsz (Lanczos4 up, Area down, scaled size truncated),
+// reflect-101 padding. MiniFASv2 input. Not imageLetterbox() on purpose: it mirrors
+// the model's own preprocessing, which differs in rounding, resampling and padding.
 ImageRGB imageLetterboxReflect101(const ImageRGB& src, int imgsz);
 
 // Square crop of side `scale * max(w, h)` centred on the box, reflect-101

@@ -30,7 +30,7 @@ void expect(bool cond, const std::string& what) {
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 constexpr float kInf = std::numeric_limits<float>::infinity();
 
-// The range edges and in-range values keep face on; anything else turns it
+// The range edges and in-range values keep face on. Anything else turns it
 // off.
 const std::vector<std::pair<float, bool>> kThresholdCases = {
     {0.0f, true},   {1.0f, true},  {0.5f, true},  {-0.01f, false}, {1.01f, false},
@@ -64,7 +64,7 @@ std::vector<std::string> orderNames(const BiopassConfig& c) {
   return names;
 }
 
-// A config expected to parse; a failure shows up as a FAIL line.
+// A config expected to parse. A failure shows up as a FAIL line.
 BiopassConfig parseOrDie(const std::string& text) {
   const std::optional<BiopassConfig> c = biopass::parseConfig(text);
   expect(c.has_value(), "parse: config parses");

@@ -32,7 +32,7 @@ class OnnxSession {
 
   std::vector<Ort::Value> run(std::vector<float>& input, const std::vector<int64_t>& shape);
 
-  // Shape of the first model input; dynamic dimensions are -1.
+  // Shape of the first model input. Dynamic dimensions are -1.
   std::vector<int64_t> inputShape() const;
 
  private:
@@ -46,18 +46,17 @@ class OnnxSession {
 };
 
 // Text up to the first '\n'. ONNX Runtime's load errors can run to many
-// lines; logs keep only the first.
+// lines and logs keep only the first.
 inline std::string firstLine(const std::string& text) { return text.substr(0, text.find('\n')); }
 
 // Builds an engine (OnnxSession, or a class taking ModelBytes first) from the
 // model named by `sha256` in the root-owned model store (core/model_store.h).
-// readStoreModel() checks the store's ownership and refuses a model that
-// keeps tensor data in another file, so ONNX Runtime has nothing to open by
-// itself. Reading the model and building the session still run as the user
-// (fs_user.h): the store is world-readable, and a file ONNX Runtime did open
-// would get the user's permissions, not root's. Pool threads started here
-// keep the user's filesystem ids, which only takes privileges away. Throws on
-// any failure.
+// readStoreModel() checks the store's ownership and refuses a model with
+// external tensor data, so ONNX Runtime opens no file itself. Reading and
+// building run as the user (fs_user.h): the store is world-readable, and any
+// file ONNX Runtime did open would get the user's permissions, not root's.
+// Pool threads started here keep the user's filesystem ids. Throws on any
+// failure.
 template <typename Engine, typename... Args>
 std::unique_ptr<Engine> makeEngineFromStore(const std::string& username, const StoreRoot& root,
                                             const std::string& sha256, Args&&... args) {

@@ -17,7 +17,7 @@ namespace {
 // or truncates once the IR stream shares the bus.
 const libcamera::Size kMaxCompressedCaptureSize(1280, 720);
 const libcamera::Size kMaxUncompressedCaptureSize(640, 480);
-// Narrower frames leave too few pixels for a face at arm's length; prefer a
+// Narrower frames leave too few pixels for a face at arm's length. Prefer a
 // size above the cap over one below it.
 constexpr unsigned int kMinCaptureWidth = 640;
 
@@ -57,10 +57,10 @@ std::vector<libcamera::PixelFormat> pixelFormatPreference(CameraCaptureFormat fo
 
   std::vector<libcamera::PixelFormat> preference;
   if (format == CameraCaptureFormat::V4L2Grey) {
-    // Prefer a true grey stream, but some laptop IR sensors (e.g. Windows
-    // Hello cameras) only expose the IR stream as NV12/YUYV/MJPEG/RGB; decode
-    // those instead of failing outright. Planar 4:2:0 carries the same luma
-    // in fewer bytes than YUYV, so it comes first.
+    // Prefer a true grey stream, but some laptop IR sensors (e.g. Windows Hello
+    // cameras) only expose the IR stream as NV12/YUYV/MJPEG/RGB. Decode those
+    // instead of failing. Planar 4:2:0 carries the same luma in fewer bytes than
+    // YUYV, so it comes first.
     preference = {libcamera::formats::R8,     libcamera::formats::NV12, libcamera::formats::NV21,
                   libcamera::formats::YUV420, libcamera::formats::YUYV, libcamera::formats::MJPEG};
     preference.insert(preference.end(), packed_rgb.begin(), packed_rgb.end());
@@ -109,7 +109,7 @@ std::optional<libcamera::Size> pickCaptureSizeInRange(const libcamera::SizeRange
   const libcamera::Size& cap = maxCaptureSize(pixel_format);
 
   unsigned int width = snapToGrid(cap.width, range.min.width, range.max.width, h_step);
-  // Rounding down may land below the minimum width; one step up fixes it.
+  // Rounding down may land below the minimum width. One step up fixes it.
   if (width < kMinCaptureWidth && h_step <= range.max.width - width) {
     width += h_step;
   }

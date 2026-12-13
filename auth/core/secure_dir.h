@@ -40,9 +40,9 @@ bool isSafeDir(int fd, uid_t owner);
 
 // Makes `fd` (a file, or a directory when `is_dir`) owned by `owner` and
 // readable by `reader` alone besides it: mode 0600/0700 plus a POSIX ACL
-// entry for that one user (r-- / r-x). No group is used: a user's primary
-// group may be shared with other accounts. stat() then shows 0640/0750, the
-// group bits being the ACL mask. False when the filesystem has no ACLs.
+// entry for that one user. No group is used because a primary group may be
+// shared with other accounts. stat() shows 0640/0750 (group bits are the ACL
+// mask). False when the filesystem has no ACLs.
 bool makeReadableBy(int fd, uid_t owner, uid_t reader, bool is_dir);
 
 // Opens `name` under `parent` (AT_FDCWD for an absolute path) as a directory

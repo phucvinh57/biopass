@@ -37,8 +37,7 @@ bool writeFile(const std::string& path, const std::string& text) {
   return static_cast<bool>(out);
 }
 
-// $HOME with a config and an enrolled face, where the old $HOME fallback
-// found them.
+// $HOME with a config and an enrolled face, which must never be read.
 bool fillHome(const std::string& home) {
   const std::string config = home + "/.config/com.ticklab.biopass";
   const std::string data = home + "/.local/share/com.ticklab.biopass";

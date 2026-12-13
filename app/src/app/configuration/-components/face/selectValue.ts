@@ -5,7 +5,7 @@ export const DISABLED_OPTION = "__disabled__";
 
 /**
  * The value a config-backed <Select> shows. `selected` is null when the
- * setting is off; a selected value missing from `options` shows as
+ * setting is off. A selected value missing from `options` shows as
  * `unavailableOption` so the user sees it is gone instead of a blank.
  */
 export function selectValueFor(
@@ -19,7 +19,7 @@ export function selectValueFor(
 
 /**
  * The listed device path for a saved camera value. A config saved before
- * stable IDs holds /dev/videoN (or another /dev/v4l link); it matches the
+ * stable IDs holds /dev/videoN (or another /dev/v4l link). It matches the
  * device that lists it in `aliases`. Unmatched values come back unchanged.
  */
 export function devicePathFor(
@@ -40,7 +40,7 @@ type CameraProfile = FaceConfig["camera_profiles"][number];
  * `config` with the pre-profile camera settings moved into profiles, as the
  * camera UI edits profiles only. Auth picks the same cameras before and
  * after (pickCameraProfile, auth/core/camera_profile.h):
- * - no profiles: one profile from `camera` + `anti_spoofing.ir_camera`;
+ * - no profiles: one profile from `camera` + `anti_spoofing.ir_camera`.
  * - else `camera` was unused, and each profile without an IR camera (and
  *   not allowed without one) gets the fallback IR it used:
  *   `anti_spoofing.ir_camera`, else the first profile IR.
@@ -98,7 +98,7 @@ export function hasIrChoice(profile: CameraProfile): boolean {
  * (auth/core/camera_profile.h) with the legacy fields cleared (see
  * migrateCameraProfiles), and the device list in place of stat():
  * - the first profile whose camera is listed (no camera = auto-select),
- *   with its IR camera, else the fallback IR unless allow_without_ir;
+ *   with its IR camera, else the fallback IR unless allow_without_ir.
  * - none listed, or no profiles: auto-select with the fallback IR.
  */
 export function activeCameraProfile(

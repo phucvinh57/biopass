@@ -7,7 +7,7 @@ use std::path::Path;
 
 /// Fails when the committed file at `relative` (to the repository root)
 /// differs from `generated`. With BIOPASS_UPDATE_GENERATED=1 (exactly) it
-/// writes the file instead; any other value still checks.
+/// writes the file instead.
 pub fn check(relative: &str, generated: &str) {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")

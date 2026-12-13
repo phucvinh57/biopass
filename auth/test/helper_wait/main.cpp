@@ -44,7 +44,7 @@ struct Fake {
   int fd;  // read end of the status pipe, -1 without one
 };
 
-// Forks a fake helper running `body(write_fd)`; it exits with whatever
+// Forks a fake helper running `body(write_fd)`. It exits with whatever
 // `body` returns. `write_fd` is -1 without a pipe.
 template <typename Body>
 Fake spawn(bool with_pipe, Body body) {
@@ -82,7 +82,7 @@ int hang(int) {
   for (;;) pause();
 }
 
-// Runs a wait with a short deadline; checks it returned PAM_AUTH_ERR in time
+// Runs a wait with a short deadline. Checks it returned PAM_AUTH_ERR in time
 // and left no helper behind.
 void expectKilled(const Fake& f, const char* what, std::vector<std::string>* lines = nullptr) {
   const milliseconds deadline(300);
@@ -137,7 +137,7 @@ int main() {
   }
 
   {
-    // A grandchild keeps the write end open after the helper exits; the
+    // A grandchild keeps the write end open after the helper exits. The
     // helper's own exit status must still be returned.
     int rc = waitFake(spawn(true, [](int) {
       if (fork() == 0) {

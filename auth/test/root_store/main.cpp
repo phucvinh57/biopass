@@ -1,7 +1,7 @@
 // Checks the root-owned stores in a temp dir owned by the test user:
-// - core/secure_dir.h: every directory on the way is checked;
+// - core/secure_dir.h: every directory on the way is checked.
 // - core/model_store.h: models named by hash, refused when unsafe or not
-//   plain ONNX;
+//   plain ONNX.
 // - core/user_store.h: a user's config, models and faces, replaced as one
 //   generation, with every input validated before anything is written.
 
@@ -166,7 +166,7 @@ void userStoreChecks(const std::string& tmp, const std::string& defaults_yaml) {
   mkdir((tmp + "/var").c_str(), 0755);
   const biopass::StoreUser user{geteuid(), getegid(), self->pw_name};
   const std::string dir = tmp + "/var/biopass/users/" + std::to_string(user.uid);
-  // The app-only key is not part of the stored config; the parser ignores it.
+  // The app-only key is not part of the stored config. The parser ignores it.
   const std::string config = defaults_yaml;
   expect(!config.empty(), "defaults.yaml is readable");
 
@@ -199,7 +199,7 @@ void userStoreChecks(const std::string& tmp, const std::string& defaults_yaml) {
            path + ": readable by the user through an ACL, not by the group");
   }
   // A helper run as the user (a lock screen) may search users/ but not read
-  // it (#276). Run non-root, dropping our own read bit reproduces that; root
+  // it. Dropping our own read bit reproduces that when run non-root. Root
   // reads it anyway, so the check proves nothing then.
   if (geteuid() == 0) {
     std::printf("SKIP search-only users dir check: running as root\n");
@@ -383,7 +383,7 @@ void userStoreChecks(const std::string& tmp, const std::string& defaults_yaml) {
   }
 
   const auto uids = biopass::listStoreUids(root);
-  // Root never has a store of its own; the test only does when run as root.
+  // Root never has a store of its own. The test only does when run as root.
   expect(user.uid == 0 || (uids.size() == 1 && uids[0] == user.uid), "listStoreUids");
   expect(biopass::resetUserStore(root, user.uid) == ApplyResult::Ok && !exists(dir), "reset");
   expect(biopass::resetUserStore(root, user.uid) == ApplyResult::Ok, "reset with no store");

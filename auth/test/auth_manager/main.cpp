@@ -150,7 +150,7 @@ const Spec kSlowAttempt{{AuthResult::Failure}, true, 1, 0, 5000};
 
 void checkTiming() {
   // Parallel: a success must be returned right away, not after the slower
-  // sibling finishes its retry sleep (which used to overrun the PAM deadline).
+  // sibling finishes its retry sleep.
   {
     const Spec quick_ok{{AuthResult::Success}, true, 1, 0, 50};
     auto start = std::chrono::steady_clock::now();

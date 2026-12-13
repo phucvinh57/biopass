@@ -147,7 +147,7 @@ impl ChildGuard {
     }
 
     // SIGKILL, then wait at most KILL_WAIT. A helper stuck in the kernel (D
-    // state) only dies when its syscall returns; it is then reaped on a
+    // state) only dies when its syscall returns. It is then reaped on a
     // detached thread so the caller (and any lock it holds) is not blocked.
     fn kill(&self) {
         let mut slot = self.child();
@@ -259,8 +259,8 @@ fn read_line_trim<R: BufRead>(reader: &mut R) -> io::Result<String> {
 }
 
 // Reads lines until one is a reply the caller expects. Anything else on the
-// helper's stdout (e.g. a stray log line) is skipped; otherwise it would be
-// taken as the reply and leave the real one queued for the next command.
+// helper's stdout (e.g. a stray log line) is skipped, or it would be taken
+// as the reply and leave the real one queued for the next command.
 fn read_reply<R: BufRead>(reader: &mut R, is_reply: impl Fn(&str) -> bool) -> io::Result<String> {
     loop {
         let line = read_line_trim(reader)?;
@@ -353,7 +353,7 @@ fn read_payload<R: Read>(reader: &mut R, len: usize, max: usize) -> io::Result<V
 }
 
 /// `FRAME` -> `OK <n> <faces>\n<n bytes>` (Some) | `ERR <msg>` (None).
-/// An `Err` leaves the stream out of sync; the caller must drop the helper.
+/// An `Err` leaves the stream out of sync, so the caller must drop the helper.
 fn request_frame<W: Write>(
     io: &mut ChildIO<W>,
     timeout: Duration,
@@ -516,7 +516,7 @@ fn capture(slot: &Slot) -> Result<Option<Vec<u8>>, String> {
     }
 }
 
-// Helper I/O blocks, so it runs off the main thread and the UI never freezes.
+// Helper I/O blocks, so it runs off the main thread.
 const TASK: &str = "Preview";
 
 #[tauri::command]
@@ -720,7 +720,7 @@ mod tests {
             request_capture(&mut io, T).unwrap(),
             CaptureReply::Failed("ERR jpeg encode failed".into())
         );
-        // A bare OK is not a capture reply any more.
+        // A bare OK is not a capture reply.
         let mut io = io_with(b"OK\n");
         assert!(request_capture(&mut io, T).is_err());
     }

@@ -18,7 +18,7 @@
 
 namespace biopass {
 
-// The libcamera format a V4L2 fourcc decodes as; nullopt if unsupported.
+// The libcamera format a V4L2 fourcc decodes as. nullopt if unsupported.
 std::optional<libcamera::PixelFormat> pixelFormatFromV4l2(uint32_t fourcc);
 
 // The most preferred fourcc (pixelFormatPreference order) in `available`.

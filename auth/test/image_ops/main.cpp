@@ -1,7 +1,6 @@
 // Pins the outputs of the face image helpers (resize, letterbox, crop,
 // CHW tensors) so moving or deduplicating them can't change what the models
-// see. Hashes and boxes were recorded from the implementation at the time
-// the test was added. Exits non-zero on any failure.
+// see. Exits non-zero on any failure.
 
 #include <cmath>
 #include <cstdint>

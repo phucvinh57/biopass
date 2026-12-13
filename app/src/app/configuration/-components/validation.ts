@@ -23,7 +23,7 @@ const thresholdSchema = z
     `Threshold must be at most ${limits.threshold.max * 100}%`,
   );
 
-// A whole number in `range`; `unit` follows the bounds in messages.
+// A whole number in `range`. `unit` follows the bounds in messages.
 function intSchema(
   label: string,
   range: { readonly min: number; readonly max: number },

@@ -175,7 +175,7 @@ function KeyringSetupDialog({
 
   const tooLong = byteLength(password) > MAX_KEYRING_PASSWORD_BYTES;
 
-  // Reset the form each time the dialog opens; clear the password on close.
+  // Reset the form each time the dialog opens. Clear the password on close.
   useEffect(() => {
     setPassword("");
     if (open) setBindPcr7(initialPcr7);
@@ -202,7 +202,7 @@ function KeyringSetupDialog({
     }
   }
 
-  // Enter saves; it must not submit the config form around the card.
+  // Enter saves. It must not submit the config form around the card.
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     if (event.key === "Enter") {
       event.preventDefault();

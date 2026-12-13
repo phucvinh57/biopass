@@ -6,7 +6,7 @@ import type { FaceEntry } from "@/types/config";
 /**
  * The user's faces: the saved ones and the ones captured since the last
  * save (`pending`), loaded on mount. `capture` takes a frame from the
- * running preview session and keeps it in memory; a removed saved face is
+ * running preview session and keeps it in memory. A removed saved face is
  * gone from the list at once and from the store on the next save.
  */
 export function useFaceImages() {

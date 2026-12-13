@@ -13,8 +13,8 @@ import type { ModelStatusType } from "./ModelStatus";
 export function useModelStatuses() {
   const [models, setModels] = useState<Model[]>([]);
   const [loading, setLoading] = useState(true);
-  // null until the saved config is read; keeps every model "checking" (and
-  // undeletable) if that fails.
+  // null until the saved config is read. If that fails, every model stays
+  // "checking" and undeletable.
   const [inUseIds, setInUseIds] = useState<Set<string> | null>(null);
 
   const loadInUseIds = useCallback(async () => {

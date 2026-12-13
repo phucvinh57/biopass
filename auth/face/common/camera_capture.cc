@@ -70,7 +70,7 @@ class SpdlogStreambuf : public std::streambuf {
   std::string line_;
 };
 
-// Process-wide and outlives all sessions; RGB and IR capture run
+// Process-wide and outlives all sessions. RGB and IR capture run
 // concurrently as two Cameras from this one manager.
 std::shared_ptr<libcamera::CameraManager> cameraManager() {
   static std::mutex init_mutex;
@@ -280,7 +280,6 @@ bool negotiate(libcamera::CameraConfiguration& config, CameraCaptureFormat reque
   return true;
 }
 
-// One plane of a mapped frame: its data and the bytes it holds.
 struct PlaneView {
   const uint8_t* data = nullptr;
   size_t size = 0;
@@ -288,7 +287,7 @@ struct PlaneView {
 
 // Planes a 4:2:0 frame should have: NV12/NV21 two (Y, UV), YUV420 three (Y,
 // U, V). A frame delivered as one plane is split at the plane sizes the
-// stride implies; empty if it is too short.
+// stride implies. Empty if it is too short.
 std::vector<PlaneView> splitPlanarYuv(const libcamera::PixelFormat& pixel_format,
                                       const std::vector<PlaneView>& planes, int height,
                                       int stride) {
@@ -301,7 +300,7 @@ std::vector<PlaneView> splitPlanarYuv(const libcamera::PixelFormat& pixel_format
   }
   const size_t chroma_h = (static_cast<size_t>(height) + 1) / 2;
   const size_t y_size = static_cast<size_t>(stride) * static_cast<size_t>(height);
-  // NV12's UV rows are as wide as Y's; YUV420's U and V rows are half.
+  // NV12's UV rows are as wide as Y's. YUV420's U and V rows are half.
   const size_t chroma_size = want == 2 ? static_cast<size_t>(stride) * chroma_h
                                        : static_cast<size_t>(stride / 2) * chroma_h;
   const PlaneView& whole = planes[0];
@@ -383,7 +382,7 @@ class LibcameraCaptureSession : public ICameraCaptureSession {
       return {};
     }
 
-    // Colour sessions warm up once; grey/IR sessions warm up on every capture
+    // Colour sessions warm up once. Grey/IR sessions warm up on every capture
     // to let the IR emitter and auto-exposure settle.
     const int discard_count = (is_grey_ || !warmed_up_) ? warmup_frames_ : 0;
     warmed_up_ = true;
@@ -534,7 +533,7 @@ class LibcameraCaptureSession : public ICameraCaptureSession {
     for (auto& request : requests_) {
       if (camera_->queueRequest(request.get()) < 0) {
         // The camera owns the requests already queued. close() (via the
-        // destructor) stops it; the failure may be an unplug, where stop()
+        // destructor) stops it. The failure may be an unplug, where stop()
         // cancels nothing, so the buffers are kept.
         spdlog::error("FaceAuth: Failed to queue initial request for '{}'", camera_label_);
         lifecycle_.markRequestsHeld();
@@ -607,8 +606,8 @@ class LibcameraCaptureSession : public ICameraCaptureSession {
     return request;
   }
 
-  // Requeues every completed request. False if one couldn't be requeued; the
-  // caller must then close() (outside the lock).
+  // Requeues every completed request. False if one couldn't be requeued, and
+  // the caller must then close() (outside the lock).
   bool drainPending() {
     std::lock_guard<std::mutex> lock(events_->mutex);
     while (!events_->completed.empty()) {
@@ -693,7 +692,7 @@ class LibcameraCaptureSession : public ICameraCaptureSession {
         spdlog::error("FaceAuth: Failed to stop camera '{}': {}", camera_label_, ret);
       }
       // libcamera marks an unplugged camera stopped before it signals, so
-      // stop() may have cancelled nothing; a request still pending is held.
+      // stop() may have cancelled nothing. A request still pending is held.
       if (events_->disconnected || anyRequestPending()) {
         lifecycle_.markRequestsHeld();
       }
@@ -714,8 +713,8 @@ class LibcameraCaptureSession : public ICameraCaptureSession {
       allocator_.reset();
     } else {
       // libcamera may still hold these, and may still complete them, so the
-      // requestCompleted slot stays connected. Leaking beats a use-after-free;
-      // the leaked allocator keeps the Camera, and with it the slot, alive.
+      // requestCompleted slot stays connected. Leaking beats a use-after-free.
+      // The leaked allocator keeps the Camera, and with it the slot, alive.
       for (auto& request : requests_) {
         (void)request.release();
       }

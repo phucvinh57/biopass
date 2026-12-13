@@ -20,8 +20,7 @@ namespace biopass {
 
 class FaceAuth : public IAuthMethod {
  public:
-  // Opens a camera session; same arguments as openCameraSession(). Used for
-  // both the main and the IR camera.
+  // Same signature as openCameraSession().
   using CameraOpener = std::function<std::unique_ptr<ICameraCaptureSession>(
       const std::optional<std::string>& device_path, CameraCaptureFormat format, int warmup_frames,
       int capture_timeout_ms)>;
@@ -29,10 +28,10 @@ class FaceAuth : public IAuthMethod {
   using CameraShareProbe = bool (*)(const std::optional<std::string>& main_path,
                                     const std::string& ir_path);
 
-  // data: the user's store and model ids, opened once per helper run
-  // (UserData::load). An empty one means no faces and no models.
+  // data: the user's store and model ids, loaded once per helper run.
+  // Empty means no faces and no models.
   // open_camera: openCameraSession() unless a test passes a fake.
-  // The camera profile is picked once here, for this helper run.
+  // The camera profile is picked once here.
   FaceAuth(const FaceMethodConfig& config, const std::string& username, UserData data,
            CameraOpener open_camera = nullptr,
            CameraShareProbe share_camera = shareLibcameraCamera);
@@ -47,23 +46,20 @@ class FaceAuth : public IAuthMethod {
   AuthResult authenticate(const std::string& username, const AuthConfig& config,
                           std::atomic<bool>* cancel_signal = nullptr) override;
 
-  // The session the IR presence check captures from, or nullptr. When the IR
-  // camera is the main camera it is the main session: libcamera can't acquire
-  // one camera twice. Otherwise the IR session, opened on first use. Public
-  // for tests.
+  // The session the IR presence check captures from, or nullptr. The main
+  // session when the IR camera is the main camera (libcamera can't acquire one
+  // camera twice). Otherwise the IR session, opened on first use. Public for tests.
   ICameraCaptureSession* irPresenceSession();
 
  private:
-  // One attempt; authenticate() wraps it so nothing it throws escapes.
+  // One attempt. authenticate() wraps it so nothing it throws escapes.
   AuthResult attempt(const std::string& username, const AuthConfig& config,
                      std::atomic<bool>* cancel_signal);
-  // True when ir_camera names the same device as camera.
   bool irIsMainCamera() const;
-  // The main camera; opened as grey when it is the IR camera.
+  // The main camera. Opened as grey when it is the IR camera.
   std::unique_ptr<ICameraCaptureSession> openMainCamera() const;
-  // Loads detection + recognition once; false if either fails to load.
+  // Loads detection + recognition once. False if either fails to load.
   bool ensureModelsLoaded();
-  // True once `face` matches one of the user's enrolled images.
   bool matchAgainstEnrolled(const std::string& username, const ImageRGB& face,
                             const std::vector<std::string>& enrolled_names);
 
@@ -78,8 +74,7 @@ class FaceAuth : public IAuthMethod {
   std::unique_ptr<ICameraCaptureSession> ir_camera_session_;
   std::unique_ptr<FaceDetection> detector_;
   std::unique_ptr<FaceRecognition> recognizer_;
-  // Loaded by the first anti-spoofing check and kept, like detector_ and
-  // recognizer_, for this object's lifetime (one helper run).
+  // Loaded by the first anti-spoofing check and kept for this object's lifetime.
   SessionEngine<FaceAntiSpoofing> antispoof_model_;
 
   // Tells the user why the session failed when every frame looked like a

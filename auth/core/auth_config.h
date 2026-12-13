@@ -21,12 +21,12 @@ inline constexpr int kCurrentSchemaVersion = 2;
 
 // Mirrors app/src-tauri/src/config.rs.
 
-// A `strategy.order` entry: "face" or "fingerprint" in config.yaml.
+// A `strategy.order` entry.
 enum class MethodKind { Face, Fingerprint };
 
 struct StrategyConfig {
   bool debug = false;
-  // config.yaml: "sequential" or "parallel"; anything else is parallel.
+  // Anything other than "sequential" is parallel.
   ExecutionMode execution_mode = ExecutionMode::Parallel;
   std::vector<MethodKind> order = {MethodKind::Face, MethodKind::Fingerprint};
   std::vector<std::string> ignore_services = {"polkit-1", "pkexec"};
@@ -54,11 +54,11 @@ struct AntiSpoofingConfig {
   // e.g. "/dev/video2"; nullopt = disabled.
   std::optional<std::string> ir_camera = std::nullopt;
   // Delay after warmup frames so IR LEDs and auto-exposure settle.
-  // NOTE: the IR check is a face-presence check, not liveness: a printed
-  // photo the detector finds in IR still passes.
+  // The IR check is face presence, not liveness. A printed photo the detector
+  // finds in IR still passes.
   int ir_warmup_delay_ms = 300;
-  // Retry budget for the IR presence check: the emitter blinks, so single
-  // frames may be all-white or all-dark. 0 = single attempt.
+  // Retry budget for the IR presence check. The emitter blinks, so single
+  // frames may be all white or all dark. 0 = single attempt.
   int ir_presence_timeout_ms = 1500;
 };
 
@@ -106,12 +106,8 @@ struct BiopassConfig {
   StrategyConfig strategy = {};
   MethodsConfig methods = {};
 };
-// Upper bounds for the timing values in the user's config, so no single
-// value can stretch one wait or the retry count without limit. They do not
-// bound a whole run: retries x (delay + capture + IR waits), then the next
-// method in sequential mode, can add up past a minute. The helper's time
-// budget (kAuthBudget in auth_deadline.h) bounds the run; these keep each
-// wait well inside it.
+// Upper bounds for the timing values in the user's config. They bound each
+// wait, not a whole run. kAuthBudget (auth_deadline.h) bounds the run.
 inline constexpr uint32_t kMaxFaceRetries = 10;
 inline constexpr uint32_t kMaxRetryDelayMs = 5000;
 inline constexpr int kMaxIrWarmupDelayMs = 5000;
@@ -126,34 +122,26 @@ inline constexpr float kMaxThreshold = 1.0f;
 // Puts a config into the ranges the helper relies on. readConfig() calls it
 // on every config it returns.
 // - A face threshold outside [kMinThreshold, kMaxThreshold] (or NaN) turns
-//   face off: there is no safe value to clamp it to. The anti-spoofing
+//   face off. There is no safe value to clamp it to. The anti-spoofing
 //   threshold only counts while anti-spoofing is on.
-// - order keeps each method once and appends the missing ones;
+// - order keeps each method once and appends the missing ones.
 //   ignore_services drops empty and repeated names.
 // - Retries, delays and timeouts are clamped into [0, max].
-//   fingerprint.timeout 0 used to mean "wait forever"; it now means the
-//   maximum.
 void validateConfig(BiopassConfig& config);
 
 // Parses config.yaml's text and runs validateConfig() on the result.
-// camera_profiles must be null or a list of maps, else the config is
-// rejected.
-// execution_mode is "sequential" only when spelled exactly so; order drops
-// names other than "face" and "fingerprint".
-// nullopt for a config with any bad value or another schema_version: never
-// a mix of parsed values and defaults, and never defaults alone (they would
-// turn face back on for a user who turned it off).
+// nullopt for any bad value or another schema_version. Never a mix of parsed
+// values and defaults, and never defaults alone (they would turn face back on
+// for a user who turned it off).
 std::optional<BiopassConfig> parseConfig(const std::string& text);
-// The config.yaml of the user's store (core/user_store.h). nullopt when it
-// is missing, fails the store's ownership checks or is rejected by
-// parseConfig().
+// The config.yaml of the user's store. nullopt when it is missing, fails the
+// store's ownership checks or is rejected by parseConfig().
 class UserStore;
 std::optional<BiopassConfig> readConfig(const UserStore& store);
 
 // Whether a faces/ entry name is a face image: .jpg, .jpeg or .png (ASCII
-// case-insensitive) after a non-empty stem. The app's face.rs
-// has_image_extension must accept the same names; both are tested against
-// auth/test/face_image_name/cases.txt.
+// case-insensitive) after a non-empty stem. Must match has_image_extension in
+// the app's face.rs (both tested against auth/test/face_image_name/cases.txt).
 bool hasImageExtension(const std::string& name);
 
 }  // namespace biopass

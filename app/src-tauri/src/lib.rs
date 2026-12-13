@@ -27,9 +27,8 @@ pub fn run() {
         .setup(|_app| {
             #[cfg(target_os = "linux")]
             {
-                // The webview needs no browser permissions: the camera preview
-                // is captured natively and streamed as JPEG over IPC. Deny
-                // every request (camera, mic, geolocation, notifications, ...).
+                // Deny every webview permission request. The camera preview is
+                // captured natively and streamed over IPC.
                 use tauri::Manager;
                 use webkit2gtk::{PermissionRequestExt, WebViewExt};
                 if let Some(window) = _app.get_webview_window("main") {

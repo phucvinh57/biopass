@@ -60,21 +60,20 @@ std::string todayDateString() {
   return std::string(buf);
 }
 
-// Never write to stdout/stderr here: they are inherited from the PAM caller,
-// which may parse them as a line protocol (e.g. GNOME Shell's polkit agent
-// reads polkit-agent-helper-1's output). Any stray line breaks its state
-// machine and makes it retry auth in a tight loop (`pkexec id` hangs).
-// Logs go only to a per-day file under /var/log/biopass/<uid> (core/user_log.h),
-// and only in Debug Mode.
+// Never write to stdout/stderr here. They are inherited from the PAM caller,
+// which may parse them as a line protocol (GNOME Shell's polkit agent reads
+// polkit-agent-helper-1's output). A stray line makes it retry auth in a loop.
+// Logs go only to a per-day file under /var/log/biopass/<uid>
+// (core/user_log.h), and only in Debug Mode.
 void setupBiopassLogger(const std::string& username, bool debug) {
   std::vector<spdlog::sink_ptr> sinks;
 
   const std::optional<biopass::UserPaths> user =
       debug ? biopass::resolveUser(username) : std::nullopt;
   if (user) {
-    // Root-owned all the way down, so no path here is the user's to swap for
-    // a symlink. The sink opens the file through the checked directory fd and
-    // keeps its own fd, so the directory can be closed afterwards.
+    // Root-owned all the way down, so the user can't swap a path for a
+    // symlink. The sink opens the file through the checked directory fd and
+    // keeps its own fd.
     const biopass::LogRoot root;
     biopass::UniqueFd dir(biopass::openUserLogDir(root, user->uid));
     const std::string log_path =
@@ -106,18 +105,16 @@ struct UnsealJob {
 };
 
 // Unseals `blob` with the TPM (TPM 2.0, else TPM 1.2), giving up at
-// `deadline`. ESYS's synchronous calls ignore Esys_SetTimeout (they wait for
-// the TPM forever), so the TPM work runs on a thread that is abandoned when it
-// is late. Returns nullptr when abandoned: the thread is still blocked on the
-// TPM device, so the caller must end the process with _exit() rather than
-// return from main.
+// `deadline`. ESYS's synchronous calls ignore Esys_SetTimeout, so the work
+// runs on a thread that is abandoned when late. Returns nullptr when
+// abandoned. The thread is still blocked on the TPM device, so the caller
+// must end the process with _exit() rather than return from main.
 std::shared_ptr<UnsealJob> unsealWithDeadline(const biopass::SealedBlob& blob,
                                               std::chrono::steady_clock::time_point deadline) {
   auto job = std::make_shared<UnsealJob>();
   std::thread worker([job, blob]() {
     biopass::TpmStatus status = biopass::TpmStatus::NoTpm;
-    // An exception escaping this thread would abort the helper and turn the
-    // match into PAM_AUTH_ERR.
+    // An escaping exception would abort the helper and fail a match.
     try {
       std::unique_ptr<biopass::TpmSeal> tpm = biopass::TpmSeal::openDevice();
       if (tpm) {
@@ -146,18 +143,17 @@ std::shared_ptr<UnsealJob> unsealWithDeadline(const biopass::SealedBlob& blob,
 // Past this, unlock the keyring as usual.
 constexpr std::chrono::milliseconds kSessionQueryTimeout{500};
 
-// After a biometric match on a login screen: unseals the password the user
-// saved in the app and writes it to `fd`, from where pam.cc sets PAM_AUTHTOK
-// so pam_gnome_keyring / pam_kwallet unlock the keyring (docs/Keyring.md).
-// Never changes the authentication result: on any problem the keyring just
-// stays locked. `kill_deadline` is when pam.cc gives up on the helper.
-// Returns false when a stalled TPM had to be abandoned; the caller must then
-// leave with _exit() (see unsealWithDeadline).
+// After a match on a login screen: unseals the saved password and writes it
+// to `fd`, from where pam.cc sets PAM_AUTHTOK (docs/Keyring.md). Never
+// changes the authentication result. On any problem the keyring stays locked.
+// `kill_deadline` is when pam.cc gives up on the helper. Returns false when a
+// stalled TPM was abandoned. The caller must then _exit() (see
+// unsealWithDeadline).
 bool releaseKeyringPassword(const std::string& username, const std::string& service, int fd,
                             std::chrono::steady_clock::time_point kill_deadline) {
-  // The sealed files are root-only, so a screen locker that runs PAM as the
-  // user can't read them. Lock screens that authenticate through a login
-  // service as root (GNOME's, via gdm-password) do get the password.
+  // The sealed files are root-only, so a locker that runs PAM as the user
+  // can't read them. Lockers that authenticate as root (GNOME via
+  // gdm-password) do.
   if (fd < 0 || geteuid() != 0 || !biopass::isKeyringService(service)) {
     return true;
   }
@@ -191,7 +187,7 @@ bool releaseKeyringPassword(const std::string& username, const std::string& serv
     return true;
   }
 
-  // The password is about to be in memory: no core dump, no ptrace.
+  // The password is about to be in memory. No core dump, no ptrace.
   prctl(PR_SET_DUMPABLE, 0);
   const struct rlimit no_core = {0, 0};
   setrlimit(RLIMIT_CORE, &no_core);
@@ -209,14 +205,13 @@ bool releaseKeyringPassword(const std::string& username, const std::string& serv
       break;
     case biopass::TpmStatus::NoTpm:
       if (blob->backend == biopass::TpmBackend::Tpm12) {
-        // TPM 1.2 is reached through tcsd, and only a build with
-        // -DBIOPASS_TPM12=ON has it: the daemon or the build is the cause.
+        // TPM 1.2 goes through tcsd and needs a -DBIOPASS_TPM12=ON build.
         spdlog::warn(
             "Biopass: no usable TPM 1.2 (needs tcsd and a build with "
             "-DBIOPASS_TPM12=ON) to unlock the keyring");
       } else if (access("/dev/tpmrm0", F_OK) == 0) {
-        // Present but not openable: on Fedora, SELinux denies xdm_t access
-        // unless the biopass policy module is installed.
+        // Present but not openable. On Fedora, SELinux denies xdm_t access
+        // without the biopass policy module.
         spdlog::warn("Biopass: cannot open /dev/tpmrm0 to unlock the keyring (SELinux?)");
       } else {
         spdlog::warn("Biopass: no TPM to unlock the keyring");
@@ -266,17 +261,16 @@ bool releaseKeyringPassword(const std::string& username, const std::string& serv
 //                     OK <byte_count>\n<bytes> | NO_FACE\n | ERR <msg>\n
 //   QUIT           -> exit
 // The camera stays open across commands so preview and capture share one
-// handle (cameras are usually single-consumer). The app runs this as the
-// user. A captured face goes back over stdout, never into a file: the app
-// keeps it in memory until biopass-store saves it, so nothing the user's
-// other processes can write sits between the capture and the store.
+// handle. The app runs this as the user. A captured face goes back over
+// stdout, never into a file, so nothing the user's other processes can write
+// sits between the capture and biopass-store.
 int previewSession(const std::string& cameraPath, const std::string& modelSha256, int jpegQuality) {
   std::optional<std::string> deviceOpt;
   if (!cameraPath.empty()) {
     deviceOpt = cameraPath;
   }
 
-  // stdout is the protocol channel; one stray log line desyncs it.
+  // stdout is the protocol channel. A stray log line desyncs it.
   spdlog::set_default_logger(std::make_shared<spdlog::logger>(
       "biopass", std::make_shared<spdlog::sinks::stderr_sink_mt>()));
 
@@ -379,9 +373,9 @@ biopass::HelperExit authenticate(const std::string& username, const std::string&
   // Counted from here so config and model loading come out of the budget too.
   const auto deadline = std::chrono::steady_clock::now() + biopass::kAuthBudget;
 
-  // Config, model ids and faces all come from the root-owned store, opened
-  // once. No store (or one that fails its checks) means Biopass is not set
-  // up for this user: step aside and let the password prompt run.
+  // Config, model ids and faces all come from the root-owned store. No store
+  // (or one failing its checks) means Biopass is not set up for this user, so
+  // step aside.
   const biopass::UserData data = biopass::UserData::load(username);
   if (!data.store) {
     return HelperExit::Ignore;
@@ -432,7 +426,6 @@ biopass::HelperExit authenticate(const std::string& username, const std::string&
   }
 
   const biopass::AuthOutcome outcome = manager.authenticate(pUsername);
-  // Windows Hello-style closing line; Ignore (nothing ran) stays silent.
   // Greet only at login. On the lock screen it would delay the unlock.
   if (outcome == biopass::AuthOutcome::Success) {
     const std::optional<biopass::UserPaths> user = biopass::resolveUser(username);
@@ -483,9 +476,8 @@ int main(int argc, char** argv) {
     app.parse(argc, argv);
   } catch (const CLI::ParseError& e) {
     // CLI11 exits 0 for --help/--version, which the PAM module would read as
-    // a successful authentication, so every parse stop is an error here.
-    // Text goes to stderr, never stdout (the PAM caller's channel), and the
-    // auth path prints nothing at all.
+    // success, so every parse stop is an error here. Text goes to stderr,
+    // never stdout, and the auth path prints nothing.
     const bool authMode = argc > 1 && std::string(argv[1]) == "auth";
     if (!authMode) {
       app.exit(e, std::cerr, std::cerr);
@@ -499,12 +491,11 @@ int main(int argc, char** argv) {
 
   if (app.got_subcommand(auth_cmd)) {
     // spdlog's default logger writes to stdout, which belongs to the PAM
-    // caller (see setupBiopassLogger). Silence it before anything can log;
-    // setupBiopassLogger replaces it once the config is known.
+    // caller. Silence it before anything logs. setupBiopassLogger replaces it
+    // once the config is known.
     spdlog::set_default_logger(std::make_shared<spdlog::logger>("biopass"));
     spdlog::set_level(spdlog::level::off);
-    // Same for libraries: tpm2-tss logs warnings to stderr by default, and
-    // anything else that prints lands in /dev/null, not the PAM caller.
+    // Same for libraries (tpm2-tss logs to stderr). Output goes to /dev/null.
     setenv("TSS2_LOG", "all+NONE", 1);
     const int devnull = open("/dev/null", O_RDWR | O_CLOEXEC);
     if (devnull >= 0) {
@@ -523,16 +514,14 @@ int main(int argc, char** argv) {
       spdlog::info("{}", app.help());
       return biopass::exitCode(biopass::HelperExit::Ignore);
     }
-    // ScopedFsUser switches only the filesystem uid/gid; root's supplementary
-    // groups would still grant group access. Drop them before any thread
-    // starts. Root keeps its capabilities, so nothing else changes.
+    // ScopedFsUser switches only the fsuid/fsgid. Root's supplementary groups
+    // would still grant group access, so drop them before any thread starts.
     if (geteuid() == 0 && setgroups(0, nullptr) != 0) {
       return biopass::exitCode(biopass::HelperExit::AuthErr);  // fail closed
     }
     // Only methods that start scanning report, so skipped runs stay silent.
     biopass::setStatusFd(statusFd);
-    // An unexpected exception (config, model loading, thread start) would
-    // otherwise abort with a core dump. Fail closed with AuthErr instead.
+    // An unexpected exception would abort with a core dump. Fail closed.
     try {
       const biopass::HelperExit result = authenticate(username, pamService);
       if (result == biopass::HelperExit::Ok) {

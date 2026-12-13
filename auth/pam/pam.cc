@@ -19,9 +19,9 @@
 
 namespace {
 
-// Shows one message through the application's conversation function. Does
-// nothing when there is none (non-interactive callers) or when it fails:
-// status text is a courtesy and must never change the authentication result.
+// Shows one message through the application's conversation function. A
+// missing conversation or a failure is ignored. Status text must never change
+// the authentication result.
 void sendMessage(pam_handle_t* pamh, int style, const std::string& text) {
   const void* item = nullptr;
   if (pam_get_item(pamh, PAM_CONV, &item) != PAM_SUCCESS || item == nullptr) {
@@ -43,7 +43,7 @@ void sendMessage(pam_handle_t* pamh, int style, const std::string& text) {
   }
 }
 
-// Relays one "<KIND> <text>" line from biopass-helper (protocol described in
+// Relays one "<KIND> <text>" line from biopass-helper (see
 // core/status_reporter.h). Unknown kinds are dropped.
 void relayStatusLine(pam_handle_t* pamh, const std::string& line) {
   static constexpr char kInfo[] = "INFO ";
@@ -55,9 +55,9 @@ void relayStatusLine(pam_handle_t* pamh, const std::string& line) {
   }
 }
 
-// Sets PAM_AUTHTOK from what the helper wrote to `fd` (the saved keyring
-// password, see docs/Keyring.md), unless another module set it first. Only
-// called after a match; nothing here can change the result.
+// Sets PAM_AUTHTOK from what the helper wrote to `fd` (see docs/Keyring.md),
+// unless another module set it first. Only called after a match. Cannot
+// change the result.
 void takeAuthtok(pam_handle_t* pamh, int fd) {
   char buf[biopass::kMaxAuthtokLen + 2];
   if (biopass::readAuthtok(fd, buf, sizeof(buf)) > 0) {
@@ -71,19 +71,17 @@ void takeAuthtok(pam_handle_t* pamh, int fd) {
 
 // Forks and execs biopass-helper for `username`, relays its status lines
 // unless `quiet`, and returns the PAM result. Any failure, or a helper still
-// running after kHelperTimeout, is PAM_AUTH_ERR. With `want_authtok`, a
-// match also sets PAM_AUTHTOK when the helper hands over a saved password.
+// running after kHelperTimeout, is PAM_AUTH_ERR.
 int runHelperWithDeadline(pam_handle_t* pamh, const char* username, const char* service, bool quiet,
                           bool want_authtok) {
-  // Pipe carrying status lines from the helper. Both ends are close-on-exec;
-  // the child clears the flag on its write end only. If the pipe can't be
-  // created, authenticate without status messages.
+  // Status pipe. Both ends are close-on-exec and the child clears the flag on
+  // its write end only. Without the pipe, authenticate with no status.
   int status_pipe[2] = {-1, -1};
   if (!quiet && pipe2(status_pipe, O_CLOEXEC) != 0) {
     status_pipe[0] = -1;
     status_pipe[1] = -1;
   }
-  // Same for the authtok pipe; without it, auth goes on with no keyring.
+  // Same for the authtok pipe. Without it, auth goes on with no keyring.
   int authtok_pipe[2] = {-1, -1};
   if (want_authtok && pipe2(authtok_pipe, O_CLOEXEC) != 0) {
     authtok_pipe[0] = -1;
@@ -97,10 +95,9 @@ int runHelperWithDeadline(pam_handle_t* pamh, const char* username, const char* 
     }
   };
 
-  // Built before fork(): allocation isn't async-signal-safe, and the PAM
-  // caller may be multithreaded. No exception may cross into the C caller.
-  // The relay callback too, so nothing between fork() and the wait can throw
-  // and leave the helper running unwatched.
+  // Built before fork(): allocation isn't async-signal-safe and the PAM
+  // caller may be multithreaded. The relay callback too, so nothing between
+  // fork() and the wait can throw and leave the helper unwatched.
   std::vector<std::string> arg_strings;
   std::vector<char*> args;
   biopass::StatusLineFn on_line;
@@ -130,17 +127,15 @@ int runHelperWithDeadline(pam_handle_t* pamh, const char* username, const char* 
       fcntl(authtok_pipe[1], F_SETFD, 0);
     }
 
-    // The helper runs with the PAM caller's privileges (often root), so it
-    // gets a fixed environment instead of the caller's: LD_*, LIBCAMERA_IPA_*,
-    // HOME and XDG_CONFIG_HOME would otherwise let the invoking user pick code
-    // or config (e.g. libcamera IPA modules and proxy workers) it loads.
+    // The helper runs with the caller's privileges (often root), so it gets a
+    // fixed environment. LD_*, LIBCAMERA_IPA_*, HOME and XDG_CONFIG_HOME would
+    // let the invoking user pick code or config it loads.
     char* const helper_env[] = {const_cast<char*>("PATH=/usr/sbin:/usr/bin:/sbin:/bin"), nullptr};
 
     execve("/usr/bin/biopass-helper", args.data(), helper_env);
 
-    // execve failed. No perror(): stdio is inherited from the PAM caller,
-    // which may parse it as a strict line protocol (GNOME Shell's polkit
-    // agent); a stray line derails its auth state machine.
+    // execve failed. No perror(): the caller may parse inherited stdio as a
+    // strict line protocol (GNOME Shell's polkit agent).
     _exit(biopass::exitCode(biopass::HelperExit::AuthErr));
   }
 
@@ -153,7 +148,7 @@ int runHelperWithDeadline(pam_handle_t* pamh, const char* username, const char* 
   // noexcept: kills the helper and fails closed if relaying throws.
   const int result = biopass::waitForHelper(pid, status_pipe[0], biopass::kHelperTimeout, on_line);
   if (authtok_pipe[0] >= 0) {
-    // The helper is reaped, so whatever it wrote is in the pipe already.
+    // The helper is reaped, so everything it wrote is in the pipe.
     if (result == PAM_SUCCESS) {
       takeAuthtok(pamh, authtok_pipe[0]);
     }
@@ -162,23 +157,21 @@ int runHelperWithDeadline(pam_handle_t* pamh, const char* username, const char* 
   return result;
 }
 
-// biopass-keyring seals with the TPM, which takes a few seconds at most. Past
-// this it is killed and the password change goes on without it.
+// biopass-keyring seals with the TPM. Past this it is killed and the password
+// change goes on without it.
 constexpr std::chrono::seconds kKeyringUpdateTimeout{30};
 
-// Hands `password`, just set for `username` by the rule above, to
-// `biopass-keyring update`, which replaces the password saved for keyring
-// unlock if the user has one (docs/Keyring.md). True when it did, or when
-// there was nothing to replace.
+// Hands the new `password` for `username` to `biopass-keyring update`, which
+// replaces the saved keyring password if there is one (docs/Keyring.md). True
+// when it did, or when there was nothing to replace.
 bool updateSavedPassword(const char* username, const char* password) {
   const size_t len = strlen(password);
   if (!biopass::isValidAuthtok(password, len)) {
     return false;
   }
 
-  // The password goes into the pipe before fork(): it fits in the pipe
-  // buffer, and no write can raise SIGPIPE in the caller (passwd, ...) if the
-  // child exits early.
+  // Written before fork(). It fits in the pipe buffer, and no write can raise
+  // SIGPIPE in the caller if the child exits early.
   int stdin_pipe[2] = {-1, -1};
   if (pipe2(stdin_pipe, O_CLOEXEC) != 0) {
     return false;
@@ -195,9 +188,9 @@ bool updateSavedPassword(const char* username, const char* password) {
                         const_cast<char*>(username), nullptr};
   const pid_t pid = fork();
   if (pid == 0) {
-    // stdout/stderr go nowhere: the caller's terminal may be parsed (GNOME
-    // Settings drives passwd through a pty). Full root, like pkexec gives it:
-    // passwd is setuid, so only the effective ids are 0 here.
+    // stdout/stderr go nowhere because the caller's terminal may be parsed
+    // (GNOME Settings drives passwd through a pty). Full root, as pkexec
+    // gives it: passwd is setuid, so only the effective ids are 0 here.
     if (dup2(stdin_pipe[0], STDIN_FILENO) < 0 || dup2(devnull, STDOUT_FILENO) < 0 ||
         dup2(devnull, STDERR_FILENO) < 0 || setgroups(0, nullptr) != 0 || setresgid(0, 0, 0) != 0 ||
         setresuid(0, 0, 0) != 0) {
@@ -219,13 +212,11 @@ bool updateSavedPassword(const char* username, const char* password) {
 }  // namespace
 
 PAM_EXTERN int pam_sm_authenticate(pam_handle_t* pamh, int flags, int argc, const char** argv) {
-  // Status messages ("Looking for you...", "Couldn't recognize you", ...)
-  // are suppressed by PAM_SILENT or the "quiet" module option.
+  // PAM_SILENT or the "quiet" option suppresses status messages.
   bool quiet = (flags & PAM_SILENT) != 0;
-  // "authtok": after a match, hand the password saved in the app to the
-  // modules below (pam_gnome_keyring, pam_kwallet). Opt-in, because a stack
-  // that runs pam_unix with try_first_pass after this module would then take
-  // it as a typed password. Only root can read the saved passwords.
+  // "authtok": after a match, hand the saved password to the modules below
+  // (pam_gnome_keyring, pam_kwallet). Opt-in, because pam_unix with
+  // try_first_pass after this module would take it as a typed password.
   bool want_authtok = false;
   for (int i = 0; i < argc; ++i) {
     if (argv[i] == nullptr) {
@@ -282,13 +273,12 @@ PAM_EXTERN int pam_sm_close_session(pam_handle_t* pamh, int flags, int argc, con
   return PAM_IGNORE;
 }
 
-// Keeps the password saved for keyring unlock in sync with the login
-// password. Must run after the rule that changes the password, and only when
-// it succeeded (the Debian/Ubuntu profile's "Additional" block). Never
-// affects the password change itself: always PAM_IGNORE.
+// Keeps the saved keyring password in sync with the login password. Must run
+// after the rule that changes the password and only when it succeeded (the
+// Debian/Ubuntu "Additional" block). Always PAM_IGNORE.
 PAM_EXTERN int pam_sm_chauthtok(pam_handle_t* pamh, int flags, int argc, const char** argv) {
-  // The first pass (PAM_PRELIM_CHECK) runs before anything changed. Only root
-  // can replace a saved password.
+  // PAM_PRELIM_CHECK runs before anything changed. Only root can replace a
+  // saved password.
   if ((flags & PAM_UPDATE_AUTHTOK) == 0 || geteuid() != 0) {
     return PAM_IGNORE;
   }

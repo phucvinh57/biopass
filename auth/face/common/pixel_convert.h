@@ -7,13 +7,13 @@
 
 namespace biopass {
 
-// Raw converters: `stride` is bytes per row (may exceed the packed width);
-// they return false if `size` is too small for width/height/stride.
+// Raw converters: `stride` is bytes per row (may exceed the packed width).
+// They return false if `size` is too small for width/height/stride.
 bool yuyvToRgb(const uint8_t* src, size_t size, int width, int height, int stride, ImageRGB& out);
 
 bool greyToRgb(const uint8_t* src, size_t size, int width, int height, int stride, ImageRGB& out);
 
-// 4:2:0 converters. Each plane has its own size and stride; chroma is
+// 4:2:0 converters. Each plane has its own size and stride. Chroma is
 // subsampled 2x2, so a chroma plane has (width+1)/2 x (height+1)/2 samples.
 // NV12: a Y plane, then one plane of interleaved U,V pairs (NV21: V,U, set
 // swap_uv).
@@ -38,7 +38,7 @@ enum class PackedRgbLayout { kBgr24, kRgb24, kBgrx32, kRgbx32 };
 bool packedRgbToRgb(const uint8_t* src, size_t size, int width, int height, int stride,
                     PackedRgbLayout layout, ImageRGB& out);
 
-// libjpeg-turbo; decodes at the JPEG header's size, which may differ from
+// libjpeg-turbo. Decodes at the JPEG header's size, which may differ from
 // the configured frame size (some firmware pads, e.g. 1920x1088 for 1080p).
 // False (and an empty `out`) on decode failure, a non-JPEG buffer, or a
 // header over ImageRGB::kMaxDim.

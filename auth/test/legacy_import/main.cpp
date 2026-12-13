@@ -1,6 +1,6 @@
 // Checks readLegacyData() (store/legacy_import.h): what `biopass-store
 // import` takes from a Biopass 1.x home directory. Only a config the helper
-// would accept and faces that decode are kept; a custom model turns face
+// would accept and faces that decode are kept. A custom model turns face
 // login off instead of being replaced by another model.
 
 #include <sys/stat.h>

@@ -41,7 +41,7 @@ class Tpm2Seal final : public TpmSealStrategy {
 };
 
 // The public area of a sealed password. Unbound objects unseal with an empty
-// auth value; bound ones only through `policy` (PolicyPCR on PCR 7).
+// auth value. Bound ones unseal only through `policy` (PolicyPCR on PCR 7).
 TPM2B_PUBLIC sealedObjectTemplate(const TPM2B_DIGEST* policy);
 
 // True when `pub` is exactly what sealedObjectTemplate() makes, bound or not

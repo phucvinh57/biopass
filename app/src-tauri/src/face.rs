@@ -1,7 +1,6 @@
-//! The user's enrolled faces: the ones saved in the store
-//! (/var/lib/biopass/users/<uid>/faces) and the ones captured or removed
-//! since the last Save, which wait in memory (store::PendingState) and never
-//! touch the disk before biopass-store writes them.
+//! The user's enrolled faces: saved ones in the store
+//! (/var/lib/biopass/users/<uid>/faces) and unsaved captures or removals,
+//! which stay in memory (store::PendingState) until biopass-store writes them.
 
 use base64::{engine::general_purpose, Engine as _};
 use serde::Serialize;

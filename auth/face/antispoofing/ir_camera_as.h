@@ -17,9 +17,9 @@ class FaceDetection;
 // auto-exposure settle.
 // presence_timeout_ms: retry budget for capture + inference, since a blinking
 // emitter can yield all-white/all-dark frames. 0 = single attempt.
-// cancel: the run's cancel signal (may be null); once set, the warmup sleep
+// cancel: the run's cancel signal (may be null). Once set, the warmup sleep
 // and the retries stop and the check fails.
-// require_monochrome: the IR camera is also the main camera; a colour frame
+// require_monochrome: the IR camera is also the main camera. A colour frame
 // means it is not an IR sensor, and the check fails at once.
 bool checkAntispoofByIRCamera(const std::string& ir_camera_path, FaceDetection* detector,
                               const std::string& username, bool debug,

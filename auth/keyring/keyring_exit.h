@@ -4,7 +4,7 @@ namespace biopass {
 
 // Exit codes of biopass-keyring, read by the app (app/src-tauri/src/keyring.rs
 // keeps the same numbers). 126 and 127 are pkexec's own (not authorized,
-// dismissed); stay clear of them.
+// dismissed). Stay clear of them.
 enum class KeyringExit : int {
   Ok = 0,
   Usage = 2,

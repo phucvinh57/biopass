@@ -12,11 +12,11 @@ const UNAVAILABLE_DEVICE_OPTION = "__unavailable_device__";
 
 interface Props {
   id?: string;
-  /** Saved path; null = the "off" option, or unset without one. */
+  /** Saved path. null is the "off" option, or unset without one. */
   value: string | null | undefined;
   onChange: (value: string | null) => void;
   videoDevices: VideoDeviceInfo[];
-  /** Label of the option that saves null; omit to offer devices only. */
+  /** Label of the option that saves null. Omit to offer devices only. */
   offLabel?: string;
   unavailableLabel: string;
   placeholder?: string;

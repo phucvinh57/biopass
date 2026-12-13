@@ -18,13 +18,12 @@
 
 namespace biopass {
 
-// The helper's upper bound, kHelperTimeout, lives in core/auth_deadline.h
-// next to the helper's own, shorter budget. Past it the helper is killed and
-// PAM moves on to the next module (usually the password prompt).
+// The helper's upper bound, kHelperTimeout, is in core/auth_deadline.h. Past
+// it the helper is killed and PAM moves on to the next module.
 
 // How long a SIGKILLed helper gets to be reaped. A process stuck in an
-// uninterruptible syscall (e.g. a wedged V4L2 driver) can't die until the
-// syscall returns, and the login must not wait for that.
+// uninterruptible syscall (a wedged V4L2 driver) can't die until it returns,
+// and the login must not wait for that.
 inline constexpr std::chrono::milliseconds kHelperKillGrace{1000};
 
 // Receives one status line from the helper, without its trailing newline.
@@ -42,9 +41,9 @@ inline int msUntil(Clock::time_point deadline, int cap) {
 
 // Relays status lines and polls for the helper's exit until `deadline`.
 // Returns true once the helper's fate is known (`*result` set): it was reaped,
-// or waitpid() failed (ECHILD: the caller ignores SIGCHLD or reaped it first;
-// we never saw the status, so PAM_AUTH_ERR). Returns false when the deadline
-// passed with the helper still running. May throw (allocation, `on_line`).
+// or waitpid() failed (ECHILD, so the status is unknown and PAM_AUTH_ERR).
+// Returns false when the deadline passed with the helper still running. May
+// throw (allocation, `on_line`).
 inline bool relayUntilExit(pid_t pid, int status_fd, Clock::time_point deadline,
                            const StatusLineFn& on_line, int* result) {
   std::string pending;
@@ -100,9 +99,9 @@ inline bool relayUntilExit(pid_t pid, int status_fd, Clock::time_point deadline,
   }
 }
 
-// A pidfd pins the helper process itself, so signalling through it can never
-// hit an unrelated process that reused the pid (possible when the caller
-// ignores SIGCHLD and the kernel reaps the helper behind our back).
+// A pidfd pins the helper process, so signalling through it never hits an
+// unrelated process that reused the pid (possible when the caller ignores
+// SIGCHLD and the kernel reaps the helper).
 struct HelperRef {
   pid_t pid;
   int pidfd = -1;  // -1 when pidfd_open() failed
@@ -167,10 +166,9 @@ inline void killAndReap(const HelperRef& helper) noexcept {
 //
 // Fails closed: only a reaped helper that exited with HelperExit::Ok is
 // PAM_SUCCESS. On timeout, or if relaying throws, the helper is killed and
-// the result is PAM_AUTH_ERR: the helper may have been mid-scan, so this
-// counts as a failed attempt rather than "no method could run" (PAM_IGNORE).
-// Uses a monotonic clock, so wall-clock changes don't move the deadline.
-// Call it right after fork(): that's when the helper gets pinned by a pidfd.
+// the result is PAM_AUTH_ERR (not PAM_IGNORE), since it may have been
+// mid-scan. Uses a monotonic clock. Call it right after fork(), which is
+// when the helper gets pinned by a pidfd.
 inline int waitForHelper(pid_t pid, int status_fd, std::chrono::milliseconds timeout,
                          const StatusLineFn& on_line) noexcept {
   const detail::HelperRef helper(pid);

@@ -32,7 +32,7 @@ class TpmSealStrategy {
 
   // Seals `secret` (1..kMaxSecretLen bytes), bound to the current PCR 7 when
   // `pcr_bound`, and checks that it unseals again. The payload encoding is the
-  // backend's own; an empty payload means failure.
+  // backend's own. An empty payload means failure.
   virtual TpmStatus seal(const SecretBuffer& secret, bool pcr_bound,
                          std::vector<uint8_t>& payload) = 0;
 
@@ -65,10 +65,8 @@ class TpmSeal {
 
   TpmBackend backend() const;
 
-  // Seals `secret` for `uid` into `out`.
   TpmStatus seal(const SecretBuffer& secret, bool pcr7, uint32_t uid, SealedBlob& out);
 
-  // Unseals `blob` into `out`.
   TpmStatus unseal(const SealedBlob& blob, SecretBuffer& out);
 
   // See TpmSealStrategy::lastErrorDetail().
