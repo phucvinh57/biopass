@@ -123,10 +123,10 @@ If an agent wrote your PR, you are still its author: you answer review comments 
 
 ### Releases
 
-Pushing a stable tag (`X.Y.Z`) runs `.github/workflows/release.yaml`: it builds the `.deb`/`.rpm` packages on Ubuntu 26.04 runners, creates the GitHub release and publishes the apt/rpm repositories. Then:
+Pushing a stable tag (`X.Y.Z`) runs `.github/workflows/release.yaml`: it builds the `.deb`/`.rpm` packages on Ubuntu 26.04 runners, creates the GitHub release and publishes the apt/rpm repositories. Then, from a tag or `main` and only for the latest stable release:
 
-- `update-aur` renders `aur/` with the new version and `.deb` hashes and pushes it to `aur.archlinux.org/biopass-bin.git`. It needs the `aur` environment with the `AUR_SSH_PRIVATE_KEY` secret (a key registered on the AUR account that maintains `biopass-bin`). The AUR host keys are pinned in `.github/aur_known_hosts`.
-- `update-nix` opens a `chore(nix): bump package to X.Y.Z` pull request for `nix/package.nix`. It needs "Allow GitHub Actions to create and approve pull requests" in the repository settings. Pull requests opened with `GITHUB_TOKEN` do not start CI: run `nix build .#biopass` and `nix flake check` before merging.
+- `update-aur` renders `aur/` with the new version and `.deb` hashes and pushes it to `aur.archlinux.org/biopass-bin.git`. It needs the `aur` environment with the `AUR_SSH_PRIVATE_KEY` secret (a key registered on the AUR account that maintains `biopass-bin`); restrict that environment's deployment branches to tags and `main`. The AUR host keys are pinned in `.github/aur_known_hosts`.
+- `update-nix` opens a `chore(nix): bump package to X.Y.Z` pull request for `nix/package.nix`. It is skipped for a `v`-prefixed tag, because `package.nix` uses the version as the tag; bump it by hand then. It needs "Allow GitHub Actions to create and approve pull requests" in the repository settings. Pull requests opened with `GITHUB_TOKEN` do not start CI: run `nix build .#biopass` and `nix flake check` before merging.
 
 Edit packaging in `aur/` and `nix/`, not in the AUR repository: the next release overwrites it.
 

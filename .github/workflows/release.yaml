@@ -263,7 +263,8 @@ jobs:
     needs: [prepare, publish-packages]
     if: >-
       github.repository == 'phucvinh57/biopass' &&
-      needs.prepare.outputs.stable == 'true' && !inputs.replace_packages
+      needs.prepare.outputs.stable == 'true' && !inputs.replace_packages &&
+      (github.ref_type == 'tag' || github.ref == 'refs/heads/main')
     runs-on: ubuntu-26.04
     environment: aur
     permissions:
@@ -280,6 +281,13 @@ jobs:
           RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ "$latest" != "$RELEASE_TAG" ]]; then
+            echo "Skipping $RELEASE_TAG because the latest stable release is $latest."
+            echo "latest=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "latest=true" >> "$GITHUB_OUTPUT"
           dir="$RUNNER_TEMP/debs"
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir "$dir" \
             --pattern "biopass_${VERSION}_amd64.deb" --pattern "biopass_${VERSION}_arm64.deb"
@@ -289,6 +297,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Set up SSH for the AUR
+        if: steps.hashes.outputs.latest == 'true'
         env:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
         run: |
@@ -304,6 +313,7 @@ jobs:
           EOF
 
       - name: Update and push biopass-bin
+        if: steps.hashes.outputs.latest == 'true'
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
           SHA_AMD64: ${{ steps.hashes.outputs.amd64 }}
@@ -323,11 +333,14 @@ jobs:
             commit -m "Update biopass-bin to $VERSION"
           git push origin HEAD:master
 
+  # package.nix downloads from releases/download/${version}/: skip v-prefixed tags.
   update-nix:
     needs: [prepare, release]
     if: >-
       github.repository == 'phucvinh57/biopass' &&
-      needs.prepare.outputs.stable == 'true' && !inputs.replace_packages
+      needs.prepare.outputs.stable == 'true' && !inputs.replace_packages &&
+      (github.ref_type == 'tag' || github.ref == 'refs/heads/main') &&
+      needs.prepare.outputs.release_tag == needs.prepare.outputs.version
     runs-on: ubuntu-26.04
     permissions:
       contents: write
@@ -344,6 +357,11 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
           BASE: ${{ github.event.repository.default_branch }}
         run: |
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [[ "$latest" != "$RELEASE_TAG" ]]; then
+            echo "Skipping $RELEASE_TAG because the latest stable release is $latest."
+            exit 0
+          fi
           deb="$RUNNER_TEMP/biopass_${VERSION}_amd64.deb"
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP" \
             --pattern "biopass_${VERSION}_amd64.deb"
