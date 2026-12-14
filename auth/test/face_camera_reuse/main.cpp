@@ -43,6 +43,7 @@ struct CameraLog {
   int closes = 0;
   int captures = 0;
   bool return_frame = false;
+  bool return_colour_ir_frame = false;
   int live = 0;
   int max_live_at_open = 0;
   std::deque<Open> results;
@@ -62,7 +63,18 @@ class FakeSession : public biopass::ICameraCaptureSession {
   bool isOpen() const override { return open_; }
   ImageRGB capture() override {
     ++log_.captures;
-    return log_.return_frame ? ImageRGB(8, 8) : ImageRGB{};
+    if (!log_.return_frame) {
+      return {};
+    }
+    ImageRGB frame(8, 8);
+    if (log_.return_colour_ir_frame && log_.captures >= 2) {
+      for (size_t i = 0; i < frame.data.size(); i += 3) {
+        frame.data[i] = 200;
+        frame.data[i + 1] = 150;
+        frame.data[i + 2] = 120;
+      }
+    }
+    return frame;
   }
 
  private:
@@ -307,6 +319,52 @@ void checkSharedIrOpenFailureAbortsAuthentication() {
   std::filesystem::remove_all(dir);
 }
 
+void checkSharedIrColourFrameAbortsAuthentication() {
+  char dir_template[] = "/tmp/biopass-ir-colour-XXXXXX";
+  const char* dir = mkdtemp(dir_template);
+  expect(dir != nullptr, "shared IR colour: create isolated user home");
+  if (!dir) {
+    return;
+  }
+  g_test_home = dir;
+  const biopass::StoreRoot root{g_test_home, "store", geteuid()};
+  const std::string model(kFaceModel, sizeof(kFaceModel) - 1);
+  const std::string sha256 = biopass::sha256Hex(model);
+  biopass::StoreChange change;
+  change.config = "schema_version: 2\n";
+  change.models =
+      "schema_version: 1\nmodels:\n  fixture:\n    name: Fixture\n"
+      "    task: detection\n    sha256: " +
+      sha256 + "\n";
+  change.add_faces = {{"enrolled.jpg", "not read before the IR check"}};
+  const bool ready =
+      biopass::installStoreModel(root, sha256, model) == biopass::StoreWrite::Ok &&
+      biopass::applyStoreChange(root, biopass::StoreUser{geteuid(), getegid(), kUser}, change) ==
+          biopass::ApplyResult::Ok;
+  expect(ready, "shared IR colour: create the model and user stores");
+  if (ready) {
+    CameraLog log;
+    log.results = {Open::Ok, Open::Ok};
+    log.return_frame = true;
+    log.return_colour_ir_frame = true;
+    auto config = withCameras("/dev/fake-rgb", "/dev/fake-ir");
+    config.detection.model_id = config.recognition.model_id = "fixture";
+    config.anti_spoofing.enable = false;
+    config.anti_spoofing.ir_warmup_delay_ms = 0;
+    config.anti_spoofing.ir_presence_timeout_ms = 5000;
+    biopass::UserData data = biopass::UserData::load(kUser, root);
+    biopass::FaceAuth face(config, kUser, std::move(data), fakeOpener(log),
+                           [](const auto&, const auto&) { return true; });
+    expect(face.authenticate(kUser, biopass::AuthConfig{}) == biopass::AuthResult::Failure,
+           "shared IR colour: colour frame from shared IR node fails closed");
+    expect(log.captures == 2 && log.opens == 2,
+           "shared IR colour: fails on the first colour IR frame without retrying");
+    expect(log.live == 0, "shared IR colour: IR session is torn down on failure");
+  }
+  g_test_home.clear();
+  std::filesystem::remove_all(dir);
+}
+
 void checkIrIsMainCameraBySymlink() {
   char dir_template[] = "/tmp/biopass-camera-reuse-XXXXXX";
   const char* dir = mkdtemp(dir_template);
@@ -358,6 +416,7 @@ int main() {
   checkSharedCameraClosesRgbBeforeIr(Open::Ok);
   checkSharedCameraClosesRgbBeforeIr(Open::Fail);
   checkSharedIrOpenFailureAbortsAuthentication();
+  checkSharedIrColourFrameAbortsAuthentication();
   checkIrIsMainCameraBySymlink();
 
   std::printf("%s\n", g_failures == 0 ? "All checks passed" : "Some checks FAILED");
