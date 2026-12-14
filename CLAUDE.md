@@ -27,6 +27,7 @@ Before opening or updating a PR, run `/pre-pr`. It does the checks above, a fres
 
 - Never test PAM changes on the host's real `/etc/pam.d` — use a VM (see CONTRIBUTING "System Lockout Warnings").
 - PAM code must fail closed: any error → `PAM_AUTH_ERR`/`PAM_IGNORE`, never `PAM_SUCCESS`.
+- Shipped binaries must need glibc 2.39 or older (Debian 13 has 2.41, Ubuntu 24.04 has 2.39). CI runs `.github/scripts/check_glibc.py`; fix a failure with a build flag or an older build image, never by raising the floor.
 - Don't add dependencies or change auth/install/packaging/PAM flows without a linked discussion.
 - PR descriptions and issues may be AI-drafted. Follow `.github/PULL_REQUEST_TEMPLATE.md` / `.github/ISSUE_TEMPLATE/`, keep every heading, facts and real output only.
 - Conventional commits: `fix(scope): …`, `feat(scope): …`, `chore: …`.

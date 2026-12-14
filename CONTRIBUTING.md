@@ -123,7 +123,9 @@ If an agent wrote your PR, you are still its author: you answer review comments 
 
 ### Releases
 
-Pushing a stable tag (`X.Y.Z`) runs `.github/workflows/release.yaml`. It builds the `.deb`/`.rpm` packages on Ubuntu 26.04 runners, creates the GitHub release and publishes the apt/rpm repositories. Then, from a tag or `main` and only for the latest stable release:
+Pushing a stable tag (`X.Y.Z`) runs `.github/workflows/release.yaml`. It builds the `.deb`/`.rpm` packages on Ubuntu 26.04 runners, creates the GitHub release and publishes the apt/rpm repositories. The built binaries must keep glibc 2.39 as their floor (Ubuntu 24.04; Debian 13 has 2.41): the runners have 2.43, and a newer symbol version makes the package install but fail to start with ``version `GLIBC_2.43' not found``. `.github/scripts/check_glibc.py` fails the build job and the `native` CI job when a shipped binary goes over the floor. The floor moves with the build environment, not with the source: glibc 2.43 moved `sqrtf` and other float math to new symbols, which is why `auth/` builds with `-fno-math-errno`. Lower the requirement instead of raising the floor.
+
+Then, from a tag or `main` and only for the latest stable release:
 
 - `update-aur` (`.github/workflows/aur.yaml`) renders `aur/` with the new version and `.deb` hashes and pushes it to `aur.archlinux.org/biopass-bin.git`. It needs the `aur` environment with the `AUR_SSH_PRIVATE_KEY` secret (a key registered on the AUR account that maintains `biopass-bin`). Restrict that environment's deployment branches to tags and `main`. The AUR host keys are pinned in `.github/aur_known_hosts`.
 - `update-nix` (`.github/workflows/nix.yaml`) opens a `chore(nix): bump package to X.Y.Z` pull request for `nix/package.nix`. It is skipped for a `v`-prefixed tag, because `package.nix` uses the version as the tag. Bump it by hand then. It needs "Allow GitHub Actions to create and approve pull requests" in the repository settings. Pull requests opened with `GITHUB_TOKEN` do not start CI, so run `nix build .#biopass` and `nix flake check` before merging.

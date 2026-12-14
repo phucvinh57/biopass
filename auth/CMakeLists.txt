@@ -25,6 +25,18 @@ set(CMAKE_SKIP_BUILD_RPATH FALSE)
 # RUNPATH entry is the current directory. Install then relinks.
 set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)
 set(CMAKE_NO_BUILTIN_CHRPATH ON)
+
+# The packages must start on Debian 13 (glibc 2.41) and Ubuntu 24.04 (2.39),
+# but they are built on the Ubuntu 26.04 runner (glibc 2.43). glibc 2.43 moved
+# the SVID errno handling of sqrtf and the other float math functions to new
+# symbols, so a plain call built there needs GLIBC_2.43 and the package stops
+# starting on older systems. -fno-math-errno lets GCC inline sqrtss instead of
+# calling sqrtf, which keeps glibc 2.39 as the floor. Results are the same; only
+# errno after a negative sqrt differs. .github/scripts/check_glibc.py guards it.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    add_compile_options(-fno-math-errno)
+endif()
+
 include(Dependencies.cmake)
 
 set(FaceDetection_INCLUDE_DIRS ${CMAKE_CURRENT_SOURCE_DIR}/face/detection)
