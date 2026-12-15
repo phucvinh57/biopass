@@ -110,7 +110,7 @@ jobs:
       arches: '["amd64","arm64"]'
       artifact-prefix: release-assets
       bundle-repositories: ${{ needs.export-key.result == 'success' }}
-      extras: ${{ inputs.replace_packages && 'sha256sums' || 'models' }}
+      extras: ${{ inputs.replace_packages && 'sha256sums' || 'none' }}
 
   # Install, PAM, TPM 1.2 and uninstall checks of the amd64 packages on every
   # supported distro (test/README.md). A failure blocks the release and so

@@ -63,12 +63,14 @@ jobs:
       VOLUME: biopass-verify-build-${{ matrix.distro }}
       CONTAINER_ENGINE: podman
     steps:
-      # LFS models: the C++ face tests.
       - uses: actions/checkout@v6
         with:
           ref: ${{ inputs.ref }}
-          lfs: true
           persist-credentials: false
+
+      # For the C++ face tests.
+      - name: Fetch the models
+        run: auth/face/fetch-models.sh
 
       # It ends up as a make variable, which make would expand.
       - name: Check the inputs

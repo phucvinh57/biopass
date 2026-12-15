@@ -2,6 +2,8 @@ build
 dist
 .vscode
 /result
+# Downloaded by auth/face/fetch-models.sh
+/auth/face/models/
 **/__pycache__/*
 # Local state of the container/VM checks: SSH key, cloud images (test/README.md)
 /test/vms/

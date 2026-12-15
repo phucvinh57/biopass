@@ -161,10 +161,11 @@ jobs:
       CFLAGS: -march=x86-64 -mtune=generic
       CXXFLAGS: -march=x86-64 -mtune=generic
     steps:
-      # LFS models: C++ face tests, and the Rust test pinning their hashes.
       - uses: actions/checkout@v6
-        with:
-          lfs: true
+
+      # For the C++ face tests, and the Rust test pinning their hashes.
+      - name: Fetch the models
+        run: auth/face/fetch-models.sh
 
       - name: clang-format
         if: needs.changes.outputs.cpp == 'true'

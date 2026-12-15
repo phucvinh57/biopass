@@ -4,7 +4,7 @@
 
 namespace biopass {
 
-// `sha256` is the Git LFS oid. Must match KNOWN_MODELS in
+// `sha256` also names the file in the models bucket. Must match KNOWN_MODELS in
 // app/src-tauri/src/models.rs (checked by test/builtin_models).
 struct BuiltinModel {
   std::string_view id;

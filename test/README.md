@@ -132,7 +132,9 @@ make verify-build               # debian-13, fedora-45 and arch
 
 Builds the `build` stage of `container/<family>.Containerfile`, then runs
 `make test-auth BUILD_TYPE=Release CMAKE_ARGS=-DBIOPASS_TPM12=ON` in it as an
-unprivileged user (as CI does) and `fs_user_test` as root.
+unprivileged user (as CI does) and `fs_user_test` as root. Run
+`auth/face/fetch-models.sh` first: the face tests read the models from the
+source tree.
 
 - The source is mounted read-only at `/src`; `test/vms/` is hidden behind an
   empty tmpfs, so the SSH key never reaches the container.

@@ -31,7 +31,7 @@ on:
         type: boolean
         default: false
       extras:
-        description: "Added to the artifact: none, models (ONNX models, amd64 only) or sha256sums"
+        description: "Added to the artifact: none or sha256sums"
         required: false
         type: string
         default: none
@@ -76,14 +76,12 @@ jobs:
             *) echo "bad arch: '$ARCH'" >&2; exit 1 ;;
           esac
           case "$EXTRAS" in
-            none | models | sha256sums) ;;
+            none | sha256sums) ;;
             *) echo "bad extras: '$EXTRAS'" >&2; exit 1 ;;
           esac
 
-      # LFS models: released next to the packages (extras: models).
       - uses: actions/checkout@v6
         with:
-          lfs: true
           persist-credentials: false
 
       - name: Install system dependencies
@@ -177,8 +175,6 @@ jobs:
           cp app/src-tauri/target/release/bundle/deb/*.deb app/src-tauri/target/release/bundle/rpm/*.rpm "$out/"
           if [[ "$EXTRAS" == sha256sums ]]; then
             (cd "$out" && sha256sum -- *.deb *.rpm > SHA256SUMS)
-          elif [[ "$EXTRAS" == models && "$ARCH" == amd64 ]]; then
-            cp auth/face/models/*.onnx "$out/"
           fi
           ls -l "$out"
 
