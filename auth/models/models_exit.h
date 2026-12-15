@@ -2,7 +2,7 @@
 
 namespace biopass {
 
-// Read by the app (app/src-tauri/src/models.rs keeps the same numbers).
+// Read by the app (app/src-tauri/src/models/fetch.rs keeps the same numbers).
 // Avoid 126 and 127, which pkexec uses.
 enum class ModelsExit : int {
   Ok = 0,
