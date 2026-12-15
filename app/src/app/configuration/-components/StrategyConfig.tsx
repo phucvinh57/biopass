@@ -32,6 +32,7 @@ import { Switch } from "@/components/ui/switch";
 import type { BiopassConfig, ExecutionMode } from "@/types/config";
 import { FIELD_UPDATE } from "./fieldUpdate";
 import { areServicesEqual, parseIgnoredServicesInput } from "./ignoredServices";
+import { SectionTitle } from "./SectionTitle";
 
 const PAM_MANUAL_SETUP_GUIDE_URL =
   "https://github.com/phucvinh57/biopass/blob/main/docs/PAM.md";
@@ -42,12 +43,12 @@ export function StrategyConfig() {
 
   return (
     <div className="rounded-xl border border-border/50 bg-card/50 backdrop-blur-sm p-6 shadow-lg">
-      <h2 className="text-xl font-semibold mb-4 flex items-center gap-2">
-        <span className="w-8 h-8 rounded-lg bg-linear-to-br from-blue-500 to-cyan-500 flex items-center justify-center">
-          <Zap className="w-4 h-4 text-white" />
-        </span>
+      <SectionTitle
+        icon={<Zap className="w-4 h-4 text-white" />}
+        gradient="from-blue-500 to-cyan-500"
+      >
         Strategy Settings
-      </h2>
+      </SectionTitle>
 
       <div className="grid gap-6">
         <div className="p-4 rounded-lg border border-emerald-500/30 bg-emerald-500/5">

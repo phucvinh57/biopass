@@ -12,6 +12,7 @@ import {
 import type { Model } from "@/types/config";
 import { AddModelDialog } from "./-components/AddModelDialog";
 import { ModelStatus, type ModelStatusType } from "./-components/ModelStatus";
+import { PageHeader, PageSpinner } from "./-components/Page";
 import { RenameModelDialog } from "./-components/RenameModelDialog";
 import { useModelStatuses } from "./-components/useModelStatuses";
 
@@ -132,26 +133,17 @@ function ModelsRouteComponent() {
   }
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center p-8">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-      </div>
-    );
+    return <PageSpinner />;
   }
 
   return (
     <div className="flex flex-col gap-6 w-full max-width-4xl mx-auto p-6">
-      <div className="flex justify-between items-center">
-        <div>
-          <h1 className="text-3xl font-bold bg-linear-to-r from-primary to-purple-500 bg-clip-text text-transparent">
-            AI Model Management
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1">
-            View, add, rename, and remove AI models used for authentication.
-          </p>
-        </div>
+      <PageHeader
+        title="AI Model Management"
+        subtitle="View, add, rename, and remove AI models used for authentication."
+      >
         <AddModelDialog onAdded={handleModelAdded} />
-      </div>
+      </PageHeader>
 
       <div className="flex flex-col gap-4">
         {models.length === 0 ? (

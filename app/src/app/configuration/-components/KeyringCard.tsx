@@ -15,6 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { SectionTitle } from "./SectionTitle";
 
 const KEYRING_GUIDE_URL =
   "https://github.com/phucvinh57/biopass/blob/main/docs/Keyring.md";
@@ -73,12 +74,12 @@ export function KeyringCard() {
 
   return (
     <div className="rounded-xl border border-border/50 bg-card/50 backdrop-blur-sm p-6 shadow-lg">
-      <h2 className="text-xl font-semibold mb-4 flex items-center gap-2">
-        <span className="w-8 h-8 rounded-lg bg-linear-to-br from-amber-500 to-orange-500 flex items-center justify-center">
-          <KeyRound className="w-4 h-4 text-white" />
-        </span>
+      <SectionTitle
+        icon={<KeyRound className="w-4 h-4 text-white" />}
+        gradient="from-amber-500 to-orange-500"
+      >
         Keyring Unlock
-      </h2>
+      </SectionTitle>
 
       <div className="grid gap-4">
         <p className="text-xs text-muted-foreground">

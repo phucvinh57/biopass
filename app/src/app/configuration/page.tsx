@@ -8,6 +8,7 @@ import { SAVE_CANCELLED, SAVE_CONFLICT } from "@/bindings";
 import { cmd } from "@/commands";
 import { Button } from "@/components/ui/button";
 import type { BiopassConfig, StoreView } from "@/types/config";
+import { PageHeader, PageSpinner } from "../-components/Page";
 import {
   migrateCameraProfiles,
   withStablePaths,
@@ -15,6 +16,7 @@ import {
 import { KeyringCard } from "./-components/KeyringCard";
 import { MethodConfig } from "./-components/MethodConfig";
 import { StrategyConfig } from "./-components/StrategyConfig";
+import { useSaveShortcut } from "./-components/useSaveShortcut";
 import { biopassConfigSchema, validateConfig } from "./-components/validation";
 
 function ConfigurationRouteComponent() {
@@ -61,11 +63,7 @@ function ConfigurationRouteComponent() {
   }
 
   if (!view) {
-    return (
-      <div className="flex items-center justify-center p-8">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-      </div>
-    );
+    return <PageSpinner />;
   }
 
   return (
@@ -136,25 +134,7 @@ function ConfigurationForm({
     toast.error("Please fix validation errors before saving");
   });
 
-  useEffect(() => {
-    function handleSaveShortcut(event: KeyboardEvent) {
-      if (
-        !(event.ctrlKey || event.metaKey) ||
-        event.key.toLowerCase() !== "s"
-      ) {
-        return;
-      }
-
-      event.preventDefault();
-      void submit();
-    }
-
-    window.addEventListener("keydown", handleSaveShortcut);
-
-    return () => {
-      window.removeEventListener("keydown", handleSaveShortcut);
-    };
-  }, [submit]);
+  useSaveShortcut(submit);
 
   async function handleReset() {
     try {
@@ -172,15 +152,10 @@ function ConfigurationForm({
         onSubmit={submit}
         className="flex flex-col gap-6 w-full max-w-4xl mx-auto p-6"
       >
-        <div className="flex justify-between items-center">
-          <div>
-            <h1 className="text-3xl font-bold bg-linear-to-r from-primary to-purple-500 bg-clip-text text-transparent">
-              Biopass Configuration
-            </h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              Manage your authentication methods and execution strategies
-            </p>
-          </div>
+        <PageHeader
+          title="Biopass Configuration"
+          subtitle="Manage your authentication methods and execution strategies"
+        >
           <div className="flex gap-2">
             <Button
               type="button"
@@ -201,7 +176,7 @@ function ConfigurationForm({
               {isSubmitting ? "Saving..." : "Save"}
             </Button>
           </div>
-        </div>
+        </PageHeader>
 
         <div className="grid gap-6">
           <StrategyConfig />
