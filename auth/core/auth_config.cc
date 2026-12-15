@@ -1,11 +1,9 @@
 #include "auth_config.h"
 
 #include <spdlog/spdlog.h>
-#include <unistd.h>
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
-#include <cstring>
 #include <utility>
 
 #include "user_store.h"

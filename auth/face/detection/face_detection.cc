@@ -39,7 +39,7 @@ std::vector<Detection> FaceDetection::inference(const ImageRGB& image) {
 
     Box xyxy_box(box->x1, box->y1, box->x2, box->y2);
     ImageRGB crop_face = image.crop(box->x1, box->y1, box->x2, box->y2);
-    Detection det(d.cls, std::string("face"), d.conf, xyxy_box, crop_face);
+    Detection det(d.conf, xyxy_box, crop_face);
     results.push_back(det);
   }
 

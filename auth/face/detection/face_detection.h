@@ -15,20 +15,15 @@ struct Box {
 };
 
 struct Detection {
-  int class_id{-1};
   Box box;
   ImageRGB image;
   float conf{0.0};
-  std::string class_name;
 
-  Detection(int class_id, std::string class_name, float conf, Box box, const ImageRGB& image)
-      : class_id(class_id), class_name(class_name), conf(conf), box(box), image(image) {}
+  Detection(float conf, Box box, const ImageRGB& image) : box(box), image(image), conf(conf) {}
 
   int area() const { return (box.x2 - box.x1) * (box.y2 - box.y1); }
 
   bool operator>(const Detection& obj) const { return area() > obj.area(); }
-
-  bool operator<(const Detection& obj) const { return area() < obj.area(); }
 };
 
 class FaceDetection {

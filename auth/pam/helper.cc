@@ -354,7 +354,6 @@ int previewSession(const std::string& cameraPath, const std::string& modelSha256
 
 biopass::HelperExit authenticate(const std::string& username, const std::string& service) {
   using biopass::HelperExit;
-  const char* pUsername = username.c_str();
   const auto deadline = std::chrono::steady_clock::now() + biopass::kAuthBudget;
 
   // No store (or one failing its checks) means Biopass is not set up for this
@@ -375,7 +374,7 @@ biopass::HelperExit authenticate(const std::string& username, const std::string&
     return HelperExit::Ignore;
   }
 
-  setupBiopassLogger(pUsername, config.strategy.debug);
+  setupBiopassLogger(username, config.strategy.debug);
 
   biopass::AuthConfig runtime_config;
   runtime_config.debug = config.strategy.debug;
@@ -408,7 +407,7 @@ biopass::HelperExit authenticate(const std::string& username, const std::string&
     return HelperExit::Ignore;
   }
 
-  const biopass::AuthOutcome outcome = manager.authenticate(pUsername);
+  const biopass::AuthOutcome outcome = manager.authenticate(username);
   if (outcome == biopass::AuthOutcome::Success) {
     const std::optional<biopass::UserPaths> user = biopass::resolveUser(username);
     if (!user || !biopass::hasGraphicalSession(user->uid, kSessionQueryTimeout)) {
@@ -492,7 +491,6 @@ int main(int argc, char** argv) {
       authtokFd = -1;
     }
     if (username.empty()) {
-      spdlog::info("{}", app.help());
       return biopass::exitCode(biopass::HelperExit::Ignore);
     }
     // ScopedFsUser switches only the fsuid/fsgid. Root's supplementary groups

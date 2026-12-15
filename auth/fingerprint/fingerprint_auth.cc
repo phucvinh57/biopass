@@ -37,8 +37,6 @@ struct AuthContext {
   GMainLoop* loop = nullptr;
   AuthResult result = AuthResult::Failure;
   bool finished = false;
-  std::string error_msg;
-  bool debug = false;
   std::atomic<bool>* cancel_signal = nullptr;
   int verify_timeout_ms = 0;
   bool verify_timeout_fired = false;
@@ -103,9 +101,6 @@ void on_verify_status(GDBusConnection* connection, const gchar* sender_name,
   if (!result) {
     return;
   }
-  if (*result == AuthResult::Unavailable) {
-    ctx->error_msg = status;
-  }
   finish(ctx, *result);
 }
 
@@ -128,7 +123,6 @@ void on_fprintd_owner_changed(GDBusConnection* connection, const gchar* sender_n
   }
 
   spdlog::error("FingerprintAuth: fprintd left the bus during verification");
-  ctx->error_msg = "fprintd vanished";
   finish(ctx, AuthResult::Unavailable);
 }
 
@@ -145,11 +139,7 @@ gboolean on_verify_timeout(gpointer user_data) {
   AuthContext* ctx = static_cast<AuthContext*>(user_data);
   ctx->verify_timeout_fired = true;
 
-  if (ctx->verify_timeout_ms > 0) {
-    spdlog::debug("FingerprintAuth: Verification timed out after {} ms", ctx->verify_timeout_ms);
-  } else {
-    spdlog::debug("FingerprintAuth: Verification timed out");
-  }
+  spdlog::debug("FingerprintAuth: Verification timed out after {} ms", ctx->verify_timeout_ms);
 
   finish(ctx, AuthResult::Retry);
   return G_SOURCE_REMOVE;
@@ -367,7 +357,6 @@ AuthResult FingerprintAuth::authenticate(const std::string& username, const Auth
   device_claimed = true;
 
   ctx.loop = g_main_loop_new(nullptr, FALSE);
-  ctx.debug = config.debug;
   ctx.cancel_signal = cancel_signal;
   ctx.verify_timeout_ms = config_.timeout;
 

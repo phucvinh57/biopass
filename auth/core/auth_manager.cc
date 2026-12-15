@@ -5,7 +5,6 @@
 #include <atomic>
 #include <condition_variable>
 #include <exception>
-#include <iostream>
 #include <mutex>
 
 #include "auth_deadline.h"
@@ -227,11 +226,6 @@ AuthOutcome AuthManager::runSequential(const std::string& username, std::atomic<
 }
 
 AuthOutcome AuthManager::runParallel(const std::string& username, std::atomic<bool>& cancel) {
-  if (this->methods_.empty()) {
-    spdlog::debug("AuthManager: No methods were able to run for this user, skipping module");
-    return AuthOutcome::Ignore;
-  }
-
   std::vector<std::future<AuthResult>> futures;
 
   for (auto& method : this->methods_) {
