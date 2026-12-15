@@ -21,7 +21,7 @@ pub fn current_uid() -> Result<u32, String> {
         .map_err(|e| format!("Could not determine the current user: {e}"))
 }
 
-pub fn run(
+fn run(
     tool: &str,
     args: &[&str],
     feed: impl FnOnce(&mut ChildStdin) -> io::Result<()>,
@@ -45,4 +45,44 @@ pub fn run(
         .wait()
         .map_err(|e| format!("Failed to wait for pkexec: {e}"))?;
     Ok(status.code())
+}
+
+/// A root tool and what its exit codes mean to the user. The codes are the
+/// tool's own (see its *_exit.h); pkexec's two are handled here.
+pub struct Tool {
+    pub path: &'static str,
+    pub not_authorized: &'static str,
+    pub codes: &'static [(i32, &'static str)],
+}
+
+impl Tool {
+    fn name(&self) -> &'static str {
+        self.path.rsplit('/').next().unwrap_or(self.path)
+    }
+
+    /// None for success, else the message to show.
+    pub fn exit_message(&self, code: Option<i32>) -> Option<String> {
+        let Some(code) = code else {
+            return Some(format!("{} was killed.", self.name()));
+        };
+        let known = match code {
+            0 => return None,
+            EXIT_CANCELLED => Some(CANCELLED),
+            EXIT_NOT_AUTHORIZED => Some(self.not_authorized),
+            _ => self.codes.iter().find(|(c, _)| *c == code).map(|(_, m)| *m),
+        };
+        Some(match known {
+            Some(message) => message.to_string(),
+            None => format!("{} failed (exit code {code}).", self.name()),
+        })
+    }
+
+    pub fn run(
+        &self,
+        args: &[&str],
+        feed: impl FnOnce(&mut ChildStdin) -> io::Result<()>,
+    ) -> Result<(), String> {
+        let code = run(self.path, args, feed)?;
+        self.exit_message(code).map_or(Ok(()), Err)
+    }
 }

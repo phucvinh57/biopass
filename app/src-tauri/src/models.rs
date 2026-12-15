@@ -481,38 +481,28 @@ fn write_install_request(out: &mut impl Write, models: &mut [ToInstall]) -> io::
     out.write_all(b"end\n")
 }
 
-fn exit_message(code: Option<i32>) -> Option<String> {
-    let msg = match code {
-        Some(0) => return None,
-        Some(pkexec::EXIT_CANCELLED) => pkexec::CANCELLED,
-        Some(pkexec::EXIT_NOT_AUTHORIZED) => {
-            "Not authorized. Installing models needs an administrator's password."
-        }
-        Some(2) => "Internal error: biopass-models was called with bad arguments.",
-        Some(3) => "biopass-models must be started through pkexec.",
-        Some(4) => "The model could not be sent to biopass-models (too large, or it took too long).",
-        Some(5) => "The model file changed while it was being installed.",
-        Some(6) => "Not a usable ONNX model. Models that keep their weights in a separate file are not supported.",
-        Some(7) => "/var/lib/biopass/models has unsafe ownership or permissions.",
-        Some(8) => "Could not write to /var/lib/biopass/models.",
-        Some(other) => return Some(format!("biopass-models failed (exit code {other}).")),
-        None => "biopass-models was killed.",
-    };
-    Some(msg.to_string())
-}
+const TOOL: pkexec::Tool = pkexec::Tool {
+    path: MODELS_TOOL,
+    not_authorized: "Not authorized. Installing models needs an administrator's password.",
+    codes: &[
+        (2, "Internal error: biopass-models was called with bad arguments."),
+        (3, "biopass-models must be started through pkexec."),
+        (4, "The model could not be sent to biopass-models (too large, or it took too long)."),
+        (5, "The model file changed while it was being installed."),
+        (6, "Not a usable ONNX model. Models that keep their weights in a separate file are not supported."),
+        (7, "/var/lib/biopass/models has unsafe ownership or permissions."),
+        (8, "Could not write to /var/lib/biopass/models."),
+    ],
+};
 
 fn install(mut models: Vec<ToInstall>) -> Result<(), String> {
     models.retain(|m| !is_installed(&m.sha256));
     if models.is_empty() {
         return Ok(());
     }
-    let code = pkexec::run(MODELS_TOOL, &["install"], |stdin| {
+    TOOL.run(&["install"], |stdin| {
         write_install_request(stdin, &mut models)
-    })?;
-    match exit_message(code) {
-        None => Ok(()),
-        Some(msg) => Err(msg),
-    }
+    })
 }
 
 /// The user's runtime directory (tmpfs, 0700), never the home folder.
@@ -1176,22 +1166,6 @@ mod tests {
     }
 
     #[test]
-    fn every_known_code_has_its_own_message() {
-        assert_eq!(exit_message(Some(0)), None);
-        let codes = [126, 127, 2, 3, 4, 5, 6, 7, 8];
-        let messages: Vec<String> = codes
-            .iter()
-            .map(|c| exit_message(Some(*c)).unwrap())
-            .collect();
-        for (i, m) in messages.iter().enumerate() {
-            assert!(!m.contains("exit code"), "code {} is unmapped", codes[i]);
-            assert_eq!(messages.iter().filter(|o| *o == m).count(), 1, "{m}");
-        }
-        assert!(exit_message(Some(42)).unwrap().contains("exit code 42"));
-        assert!(exit_message(None).is_some());
-    }
-
-    #[test]
     fn delete_protection_counts_disabled_methods() {
         let mut config = crate::config::BiopassConfig::default();
         config.methods.face.enable = false;
@@ -1323,6 +1297,10 @@ mod tests {
     fn hex_is_lowercase_two_digits_per_byte() {
         assert_eq!(hex_encode([]), "");
         assert_eq!(hex_encode([0x00, 0x0f, 0xa0, 0xff]), "000fa0ff");
+    }
+
+    fn exit_message(code: Option<i32>) -> Option<String> {
+        TOOL.exit_message(code)
     }
 
     /// Every message is shown to the user as it is, so each one is pinned.

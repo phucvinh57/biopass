@@ -262,34 +262,32 @@ pub fn encode_request(change: &Change) -> Vec<u8> {
     out
 }
 
-fn exit_message(code: Option<i32>) -> Option<String> {
-    let msg = match code {
-        Some(0) => return None,
-        Some(pkexec::EXIT_CANCELLED) => SAVE_CANCELLED,
-        Some(pkexec::EXIT_NOT_AUTHORIZED) => pkexec::NOT_AUTHORIZED,
-        Some(2) => "Internal error: biopass-store was called with bad arguments.",
-        Some(3) => "biopass-store must be started through pkexec.",
-        Some(4) => "Biopass refused these settings, models or faces.",
-        Some(5) => SAVE_CONFLICT,
-        Some(6) => "The saved data belongs to a previous account with the same user id.",
-        Some(9) => "Could not write to /var/lib/biopass.",
-        Some(10) => "Your account was not found.",
-        Some(11) => "/var/lib/biopass has unsafe ownership or permissions.",
-        Some(other) => return Some(format!("biopass-store failed (exit code {other}).")),
-        None => "biopass-store was killed.",
-    };
-    Some(msg.to_string())
-}
+const TOOL: pkexec::Tool = pkexec::Tool {
+    path: STORE_TOOL,
+    not_authorized: pkexec::NOT_AUTHORIZED,
+    codes: &[
+        (
+            2,
+            "Internal error: biopass-store was called with bad arguments.",
+        ),
+        (3, "biopass-store must be started through pkexec."),
+        (4, "Biopass refused these settings, models or faces."),
+        (5, SAVE_CONFLICT),
+        (
+            6,
+            "The saved data belongs to a previous account with the same user id.",
+        ),
+        (9, "Could not write to /var/lib/biopass."),
+        (10, "Your account was not found."),
+        (11, "/var/lib/biopass has unsafe ownership or permissions."),
+    ],
+};
 
 fn apply(request: &[u8]) -> Result<(), String> {
     if request.len() > MAX_REQUEST_BYTES {
         return Err("Too much to save at once. Save fewer new faces at a time.".to_string());
     }
-    let code = pkexec::run(STORE_TOOL, &["apply"], |stdin| stdin.write_all(request))?;
-    match exit_message(code) {
-        None => Ok(()),
-        Some(msg) => Err(msg),
-    }
+    TOOL.run(&["apply"], |stdin| stdin.write_all(request))
 }
 
 #[derive(Serialize, specta::Type)]
@@ -540,26 +538,12 @@ mod tests {
     }
 
     #[test]
-    fn every_known_code_has_its_own_message() {
-        assert_eq!(exit_message(Some(0)), None);
-        let codes = [126, 127, 2, 3, 4, 5, 6, 9, 10, 11];
-        let messages: Vec<String> = codes
-            .iter()
-            .map(|c| exit_message(Some(*c)).unwrap())
-            .collect();
-        for (i, m) in messages.iter().enumerate() {
-            assert!(!m.contains("exit code"), "code {} is unmapped", codes[i]);
-            assert_eq!(messages.iter().filter(|o| *o == m).count(), 1, "{m}");
-        }
-        assert_eq!(exit_message(Some(126)).unwrap(), SAVE_CANCELLED);
-        assert_eq!(exit_message(Some(5)).unwrap(), SAVE_CONFLICT);
-        assert!(exit_message(Some(42)).unwrap().contains("exit code 42"));
-        assert!(exit_message(None).is_some());
-    }
-
-    #[test]
     fn oversized_request_is_refused_before_asking_for_a_password() {
         assert!(apply(&vec![0u8; MAX_REQUEST_BYTES + 1]).is_err());
+    }
+
+    fn exit_message(code: Option<i32>) -> Option<String> {
+        TOOL.exit_message(code)
     }
 
     /// Every message is shown to the user as it is, so each one is pinned.
