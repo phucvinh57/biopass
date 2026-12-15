@@ -19,8 +19,7 @@ check_files_removed() {
   local left="" path
   while IFS= read -r path; do
     [ -e "$path" ] && left="$left $path"
-  done <"$CHECK_DIR/expected-files"
-  [ -e /usr/bin/biopass ] && left="$left /usr/bin/biopass"
+  done < <(packaged_paths)
   if [ -z "$left" ]; then
     ok "every packaged file is removed"
   else
@@ -50,7 +49,7 @@ case "$GUEST_FAMILY" in
     check "dnf remove succeeds" dnf -y remove biopass
     check_files_removed
     check "remove keeps user data" test -e /var/lib/biopass/.verify-marker
-    if command -v selinuxenabled >/dev/null 2>&1 && selinuxenabled; then
+    if selinux_on; then
       check_not "SELinux module is unloaded" sh -c 'semodule -l | grep -qx biopass'
     else
       skip "SELinux module is unloaded" "SELinux is off in this guest"

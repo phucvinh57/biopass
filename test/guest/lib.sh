@@ -129,11 +129,22 @@ pam_auth() {
   printf '%s\n' "$2" | pamtester "$1" "$BP_USER" authenticate
 }
 
-# The password must keep working, and only the password: the two assertions
-# behind "no lockout" and "fails closed".
+# check_password_login <label> [service]: the password must keep working, and
+# only the password: the two assertions behind "no lockout" and "fails closed".
 check_password_login() {
-  check "$1: correct password is accepted (sudo)" pam_auth sudo "$BP_PW"
-  check_not "$1: wrong password is rejected (sudo)" pam_auth sudo "not-$BP_PW"
+  local svc=${2:-sudo}
+  check "$1: correct password is accepted ($svc)" pam_auth "$svc" "$BP_PW"
+  check_not "$1: wrong password is rejected ($svc)" pam_auth "$svc" "not-$BP_PW"
+}
+
+selinux_on() {
+  command -v selinuxenabled >/dev/null 2>&1 && selinuxenabled
+}
+
+# packaged_paths: every path the package must put on the system.
+packaged_paths() {
+  cat "$CHECK_DIR/expected-files"
+  echo /usr/bin/biopass
 }
 
 # check_exit <want> <description> <cmd...>: passes when the command exits
