@@ -209,8 +209,20 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # Install, PAM, TPM 1.2 and uninstall checks of the amd64 packages on every
+  # supported distro (test/README.md). A failure blocks the release and so
+  # publish-packages, update-aur and update-nix.
+  verify:
+    needs: build
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/verify-install.yaml
+    with:
+      artifact: release-assets-amd64
+
   release:
-    needs: [prepare, build]
+    needs: [prepare, build, verify]
     runs-on: ubuntu-26.04
     permissions:
       contents: write
