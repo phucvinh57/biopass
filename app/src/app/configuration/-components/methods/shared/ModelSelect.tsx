@@ -10,6 +10,20 @@ import {
 import { cn } from "@/lib/utils";
 import type { Model } from "@/types/config";
 
+/** A model's name with its install badge, for a select item. */
+export function ModelOptionLabel({ model }: { model: Model }) {
+  return (
+    <div className="flex items-center gap-3 pr-6">
+      <span className="truncate">{model.name}</span>
+      <ModelStatus
+        status={model.installed ? "available" : "missing"}
+        size="sm"
+        className="h-4"
+      />
+    </div>
+  );
+}
+
 interface Props {
   label: string;
   value: string;
@@ -48,14 +62,7 @@ export function ModelSelect({
           {models.length > 0 ? (
             models.map((model) => (
               <SelectItem key={model.id} value={model.id}>
-                <div className="flex items-center gap-3 pr-6">
-                  <span className="truncate">{model.name}</span>
-                  <ModelStatus
-                    status={model.installed}
-                    size="sm"
-                    className="h-4"
-                  />
-                </div>
+                <ModelOptionLabel model={model} />
               </SelectItem>
             ))
           ) : (

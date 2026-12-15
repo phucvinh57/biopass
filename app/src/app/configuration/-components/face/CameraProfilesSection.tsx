@@ -12,13 +12,12 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import type { BiopassConfig, VideoDeviceInfo } from "@/types/config";
+import { FIELD_UPDATE } from "../fieldUpdate";
 import { VideoDeviceSelect } from "./VideoDeviceSelect";
 
 interface Props {
   videoDevices: VideoDeviceInfo[];
 }
-
-const OPTIONS = { shouldDirty: true, shouldValidate: true } as const;
 
 /** Auth uses the first profile whose camera is connected (see pickCameraProfile in auth/core/camera_profile.h). */
 export function CameraProfilesSection({ videoDevices }: Props) {
@@ -72,7 +71,7 @@ export function CameraProfilesSection({ videoDevices }: Props) {
                       setValue(
                         `methods.face.camera_profiles.${index}.camera`,
                         value,
-                        OPTIONS,
+                        FIELD_UPDATE,
                       )
                     }
                     videoDevices={videoDevices}
@@ -101,12 +100,12 @@ export function CameraProfilesSection({ videoDevices }: Props) {
                       setValue(
                         `methods.face.camera_profiles.${index}.ir_camera`,
                         value,
-                        OPTIONS,
+                        FIELD_UPDATE,
                       );
                       setValue(
                         `methods.face.camera_profiles.${index}.allow_without_ir`,
                         false,
-                        OPTIONS,
+                        FIELD_UPDATE,
                       );
                     }}
                     videoDevices={videoDevices}
@@ -190,8 +189,8 @@ export function CameraProfilesSection({ videoDevices }: Props) {
                 if (confirmNoIr !== null) {
                   const base =
                     `methods.face.camera_profiles.${confirmNoIr}` as const;
-                  setValue(`${base}.ir_camera`, null, OPTIONS);
-                  setValue(`${base}.allow_without_ir`, true, OPTIONS);
+                  setValue(`${base}.ir_camera`, null, FIELD_UPDATE);
+                  setValue(`${base}.allow_without_ir`, true, FIELD_UPDATE);
                 }
                 setConfirmNoIr(null);
               }}

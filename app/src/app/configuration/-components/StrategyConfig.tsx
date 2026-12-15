@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import type { BiopassConfig, ExecutionMode } from "@/types/config";
+import { FIELD_UPDATE } from "./fieldUpdate";
 import { areServicesEqual, parseIgnoredServicesInput } from "./ignoredServices";
 
 const PAM_MANUAL_SETUP_GUIDE_URL =
@@ -83,10 +84,7 @@ export function StrategyConfig() {
             id="debug-enabled"
             checked={strategy.debug}
             onCheckedChange={(checked) =>
-              setValue("strategy.debug", checked, {
-                shouldDirty: true,
-                shouldValidate: true,
-              })
+              setValue("strategy.debug", checked, FIELD_UPDATE)
             }
           />
         </div>
@@ -98,10 +96,11 @@ export function StrategyConfig() {
           <Select
             value={strategy.execution_mode}
             onValueChange={(value) =>
-              setValue("strategy.execution_mode", value as ExecutionMode, {
-                shouldDirty: true,
-                shouldValidate: true,
-              })
+              setValue(
+                "strategy.execution_mode",
+                value as ExecutionMode,
+                FIELD_UPDATE,
+              )
             }
           >
             <SelectTrigger className="w-full h-10 transition-all">
@@ -157,10 +156,7 @@ function MethodOrder({ order }: { order: string[] }) {
       const oldIndex = order.indexOf(active.id as string);
       const newIndex = order.indexOf(over.id as string);
       const newOrder = arrayMove(order, oldIndex, newIndex);
-      setValue("strategy.order", newOrder, {
-        shouldDirty: true,
-        shouldValidate: true,
-      });
+      setValue("strategy.order", newOrder, FIELD_UPDATE);
     }
   }
 
@@ -213,10 +209,7 @@ function IgnoredServicesField({
             return;
           }
 
-          setValue("strategy.ignore_services", parsed, {
-            shouldDirty: true,
-            shouldValidate: true,
-          });
+          setValue("strategy.ignore_services", parsed, FIELD_UPDATE);
         }}
       />
       <p className="text-xs text-muted-foreground">

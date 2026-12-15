@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ModelOptionLabel } from "@/app/configuration/-components/methods/shared/ModelSelect";
 import { ModelStatus, type ModelStatusType } from "./ModelStatus";
 
 const text = (html: string) => html.replace(/<[^>]*>/g, "");
@@ -33,5 +34,27 @@ describe("ModelStatus", () => {
     );
     expect(html).toContain(" h-4");
     expect(html).not.toContain(" h-5");
+  });
+});
+
+describe("ModelOptionLabel", () => {
+  const model = {
+    id: "m",
+    name: "My model",
+    task: "detection" as const,
+    architecture: null,
+    sha256: "",
+    source: "user" as const,
+  };
+
+  test("shows the name with Ready or Missing", () => {
+    const label = (installed: boolean) =>
+      text(
+        renderToStaticMarkup(
+          <ModelOptionLabel model={{ ...model, installed }} />,
+        ),
+      );
+    expect(label(true)).toBe("My modelReady");
+    expect(label(false)).toBe("My modelMissing");
   });
 });
