@@ -624,6 +624,48 @@ fn require_https(url: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Changes the unsaved custom-model list, keeping the result only on success.
+fn edit_custom<T>(
+    pending: &mut Pending,
+    snap: &Snapshot,
+    change: impl FnOnce(&mut CustomModels) -> Result<T, String>,
+) -> Result<T, String> {
+    let mut models = current_custom(pending, snap)?;
+    let out = change(&mut models)?;
+    set_custom(pending, snap, models);
+    Ok(out)
+}
+
+fn add_custom_in(
+    pending: &mut Pending,
+    snap: &Snapshot,
+    name: String,
+    task: ModelTask,
+    architecture: Option<String>,
+    sha256: String,
+) -> Result<Model, String> {
+    edit_custom(pending, snap, |models| {
+        if models.len() >= MAX_CUSTOM_MODELS {
+            return Err(format!(
+                "You can have at most {MAX_CUSTOM_MODELS} custom models. Delete one first."
+            ));
+        }
+        let id = unique_id(&name, |id| {
+            known_model(id).is_some() || models.contains_key(id)
+        });
+        let model = CustomModel {
+            name,
+            task,
+            architecture,
+            sha256,
+        };
+        check_custom_model(&id, &model)?;
+        let entry = custom_entry(&id, &model, is_installed(&model.sha256));
+        models.insert(id, model);
+        Ok(entry)
+    })
+}
+
 fn add_custom(
     pending: &PendingState,
     name: String,
@@ -632,27 +674,7 @@ fn add_custom(
     sha256: String,
 ) -> Result<Model, String> {
     let snap = store::snapshot()?;
-    let mut pending = pending.lock();
-    let mut models = current_custom(&pending, &snap)?;
-    if models.len() >= MAX_CUSTOM_MODELS {
-        return Err(format!(
-            "You can have at most {MAX_CUSTOM_MODELS} custom models. Delete one first."
-        ));
-    }
-    let id = unique_id(&name, |id| {
-        known_model(id).is_some() || models.contains_key(id)
-    });
-    let model = CustomModel {
-        name,
-        task,
-        architecture,
-        sha256,
-    };
-    check_custom_model(&id, &model)?;
-    let entry = custom_entry(&id, &model, is_installed(&model.sha256));
-    models.insert(id, model);
-    set_custom(&mut pending, &snap, models);
-    Ok(entry)
+    add_custom_in(&mut pending.lock(), &snap, name, task, architecture, sha256)
 }
 
 /// Installs the model for the computer (administrator prompt) and adds it to
@@ -804,16 +826,19 @@ pub fn delete_model(pending: State<'_, PendingState>, id: String) -> Result<(), 
         return Err("Default models cannot be deleted".to_string());
     }
     let snap = store::snapshot()?;
-    let mut pending = pending.lock();
-    let mut models = current_custom(&pending, &snap)?;
-    if models.remove(&id).is_none() {
-        return Err(format!("Model '{}' not found", id));
-    }
-    if is_model_referenced(&snap.config()?, &id) {
-        return Err("Model is currently in use and cannot be deleted".to_string());
-    }
-    set_custom(&mut pending, &snap, models);
-    Ok(())
+    delete_custom_in(&mut pending.lock(), &snap, &id)
+}
+
+fn delete_custom_in(pending: &mut Pending, snap: &Snapshot, id: &str) -> Result<(), String> {
+    edit_custom(pending, snap, |models| {
+        if models.remove(id).is_none() {
+            return Err(format!("Model '{}' not found", id));
+        }
+        if is_model_referenced(&snap.config()?, id) {
+            return Err("Model is currently in use and cannot be deleted".to_string());
+        }
+        Ok(())
+    })
 }
 
 #[tauri::command]
@@ -827,15 +852,22 @@ pub fn rename_model(
         return Err("Default models cannot be renamed".to_string());
     }
     let snap = store::snapshot()?;
-    let mut pending = pending.lock();
-    let mut models = current_custom(&pending, &snap)?;
-    let model = models
-        .get_mut(&id)
-        .ok_or_else(|| format!("Model '{}' not found", id))?;
-    model.name = name;
-    let entry = custom_entry(&id, model, is_installed(&model.sha256));
-    set_custom(&mut pending, &snap, models);
-    Ok(entry)
+    rename_custom_in(&mut pending.lock(), &snap, &id, name)
+}
+
+fn rename_custom_in(
+    pending: &mut Pending,
+    snap: &Snapshot,
+    id: &str,
+    name: String,
+) -> Result<Model, String> {
+    edit_custom(pending, snap, |models| {
+        let model = models
+            .get_mut(id)
+            .ok_or_else(|| format!("Model '{}' not found", id))?;
+        model.name = name;
+        Ok(custom_entry(id, model, is_installed(&model.sha256)))
+    })
 }
 
 #[cfg(test)]
@@ -1132,6 +1164,78 @@ mod tests {
 
         set_custom(&mut pending, &snap, CustomModels::new());
         assert!(pending.models.is_none());
+    }
+
+    #[test]
+    fn custom_list_edits_keep_only_what_succeeds() {
+        let root = tempfile::tempdir().unwrap();
+        let snap = store::read_store(root.path(), 1000, "alice");
+        let mut pending = Pending::default();
+        let add = |pending: &mut Pending, name: &str| {
+            add_custom_in(
+                pending,
+                &snap,
+                name.to_string(),
+                ModelTask::Detection,
+                None,
+                ABC_SHA256.to_string(),
+            )
+        };
+
+        let first = add(&mut pending, "My Model").unwrap();
+        assert_eq!(
+            (first.id.as_str(), first.name.as_str()),
+            ("my-model", "My Model")
+        );
+        let second = add(&mut pending, "My Model").unwrap();
+        assert_ne!(second.id, first.id);
+
+        let renamed = rename_custom_in(&mut pending, &snap, &first.id, "New".to_string()).unwrap();
+        assert_eq!(
+            (renamed.id.as_str(), renamed.name.as_str()),
+            ("my-model", "New")
+        );
+        assert_eq!(
+            rename_custom_in(&mut pending, &snap, "nope", "X".to_string()).err(),
+            Some("Model 'nope' not found".to_string())
+        );
+        assert_eq!(
+            delete_custom_in(&mut pending, &snap, "nope").err(),
+            Some("Model 'nope' not found".to_string())
+        );
+        // A failed edit leaves the list as it was.
+        assert_eq!(pending.models.as_ref().unwrap().len(), 2);
+        assert_eq!(pending.models.as_ref().unwrap()[&first.id].name, "New");
+
+        delete_custom_in(&mut pending, &snap, &second.id).unwrap();
+        delete_custom_in(&mut pending, &snap, &first.id).unwrap();
+        assert!(pending.models.is_none());
+    }
+
+    #[test]
+    fn custom_list_is_capped() {
+        let root = tempfile::tempdir().unwrap();
+        let snap = store::read_store(root.path(), 1000, "alice");
+        let mut pending = Pending::default();
+        let add = |pending: &mut Pending| {
+            add_custom_in(
+                pending,
+                &snap,
+                "M".to_string(),
+                ModelTask::Detection,
+                None,
+                ABC_SHA256.to_string(),
+            )
+        };
+        for _ in 0..MAX_CUSTOM_MODELS {
+            add(&mut pending).unwrap();
+        }
+        assert_eq!(
+            add(&mut pending).err(),
+            Some(format!(
+                "You can have at most {MAX_CUSTOM_MODELS} custom models. Delete one first."
+            ))
+        );
     }
 
     fn temp_model(bytes: &[u8]) -> File {
