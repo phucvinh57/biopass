@@ -12,6 +12,13 @@ namespace biopass {
 
 namespace {
 
+// Why openDirAt just failed.
+StoreResult dirOpenError() {
+  return errno == ENOENT  ? StoreResult::NotFound
+         : errno == EPERM ? StoreResult::Unsafe
+                          : StoreResult::Error;
+}
+
 int openStore(const SealedStore& store, bool create, StoreResult& result) {
   const size_t slash = store.dir.find_last_of('/');
   if (slash == std::string::npos || slash == 0 || slash + 1 == store.dir.size()) {
@@ -20,16 +27,12 @@ int openStore(const SealedStore& store, bool create, StoreResult& result) {
   }
   UniqueFd parent(openDirAt(AT_FDCWD, store.dir.substr(0, slash), create, 0755, store.owner));
   if (parent.get() < 0) {
-    result = errno == ENOENT  ? StoreResult::NotFound
-             : errno == EPERM ? StoreResult::Unsafe
-                              : StoreResult::Error;
+    result = dirOpenError();
     return -1;
   }
   const int dir = openDirAt(parent.get(), store.dir.substr(slash + 1), create, 0711, store.owner);
   if (dir < 0) {
-    result = errno == ENOENT  ? StoreResult::NotFound
-             : errno == EPERM ? StoreResult::Unsafe
-                              : StoreResult::Error;
+    result = dirOpenError();
   }
   return dir;
 }
