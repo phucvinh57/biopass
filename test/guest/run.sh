@@ -12,7 +12,7 @@ CHECK_DIR=$(cd "$(dirname "$0")" && pwd)
 . "$CHECK_DIR/lib.sh"
 
 # Fixed order, whatever order the caller lists them in.
-ORDER="install pam tpm uninstall"
+ORDER="install pam tpm upgrade desktop uninstall"
 requested=" ${1:-install,pam,tpm,uninstall} "
 requested=${requested//,/ }
 for name in $requested; do
@@ -34,6 +34,8 @@ for name in $ORDER; do
     install) file=10-install.sh ;;
     pam) file=20-pam.sh ;;
     tpm) file=30-tpm.sh ;;
+    upgrade) file=40-upgrade.sh ;;
+    desktop) file=50-desktop.sh ;;
     uninstall) file=90-uninstall.sh ;;
   esac
   # shellcheck source=/dev/null

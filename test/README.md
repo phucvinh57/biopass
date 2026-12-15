@@ -3,7 +3,7 @@
 Checks that a built Biopass package installs, never lets anyone in when
 something is wrong, keeps password login working, seals the keyring password
 with a TPM 1.2 and uninstalls cleanly on each supported distro. They run in throwaway podman
-containers, never on your machine.
+containers and KVM VMs, never on your machine.
 
 ## Run
 
@@ -19,10 +19,11 @@ make verify-pkg DISTRO=fedora-45 SLOW=1     # also wait out the helper timeout
 | Variable | Meaning |
 | --- | --- |
 | `DISTRO` | A name from [distros/](distros/), `nix`, or `all` (default, includes `nix`) |
-| `CHECKS` | Comma list of `install`, `pam`, `tpm`, `uninstall` (default: all four, always run in that order) |
+| `CHECKS` | Comma list of `install`, `pam`, `tpm`, `upgrade`, `desktop`, `uninstall` (default: `install,pam,tpm,uninstall`; always run in that order) |
 | `SLOW=1` | Also check that a hanging helper is killed at its 60 s timeout |
 | `PKG` | Package file to test instead of the newest one from `make package` |
 | `PKG_DIR` | Folder to take the newest package from |
+| `PREV_PKG` | A previous release's package, for the `upgrade` check |
 | `KEEP=1` | Leave the container running afterwards, to look around |
 | `CONTAINER_ENGINE` | `podman` (default when installed) or `docker` |
 
@@ -104,13 +105,23 @@ AUR (`trousers`) are built from the AUR first, as an AUR helper would.
     usage 2, not root or not through pkexec 3, wrong password 4, empty input
     6, no TPM 7 with no `.sealed` file left behind.
   - T2 TPM 2.0 seal, `--pcr7`, re-seal after a password change and forget.
-    Needs `/dev/tpmrm0`, so it only runs in a VM and is skipped here.
+    Needs `/dev/tpmrm0`, so it only runs in a VM (libvirt swtpm) and is
+    skipped in containers.
   - T3 TPM 1.2: installs swtpm, trousers and tpm-tools in the guest (not in
     the image, so `install` still sees only the declared dependencies),
     starts swtpm in TPM 1.2 mode with `tcsd -e` talking to it over TCP, takes
     ownership with the well-known secrets, then seals and forgets. Skipped
     when the package was built without `-DBIOPASS_TPM12=ON`, or where
     tpm-tools is not packaged (Arch).
+- **upgrade** ([guest/40-upgrade.sh](guest/40-upgrade.sh), only with
+  `PREV_PKG=`): installs the previous release, enables Biopass (Debian
+  profile; Fedora the `biopass-chain` fixture), upgrades to the package under
+  test: the profile stays enabled and the password still works, and only the
+  password. Not on Arch (an AUR upgrade is a new `makepkg` build).
+- **desktop** ([guest/50-desktop.sh](guest/50-desktop.sh), VMs made with
+  `PROFILE=desktop` only): with Biopass enabled for the display manager's PAM
+  service, the password still works there, and the display manager restarts,
+  shows its login screen and stays up.
 - **uninstall** ([guest/90-uninstall.sh](guest/90-uninstall.sh)): removal
   takes Biopass out of PAM and deletes its files, user data in
   `/var/lib/biopass` survives a remove and goes on a Debian purge. On Arch
@@ -121,7 +132,121 @@ At each step the test user's correct password must be accepted and a wrong one
 rejected: Biopass must never lock anyone out or let anyone in.
 
 SELinux is off in containers, so the SELinux assertions are reported as
-skipped there.
+skipped there; the Fedora VM runs them (`semodule -l` lists `biopass` after
+install and not after removal).
+
+## KVM VMs
+
+What needs a real boot runs in VMs: TPM 2.0 (T2), SELinux on Fedora, the
+display manager, a webcam. [kvm/vm.sh](kvm/vm.sh) makes them from the
+distros' official cloud images in the system libvirt (`qemu:///system`) and
+resets each one to a `clean` snapshot before every run.
+
+```sh
+make verify-setup MODE=vm                   # once: KVM, libvirt, SSH key, cloud images
+make vm-verify DISTRO=fedora-45             # provisions on first use, then runs the checks
+make vm-verify DISTRO=fedora-45 CHECKS=install,tpm,uninstall
+make vm-verify DISTRO=ubuntu-24.04 PREV_PKG=~/biopass_2.0.0_amd64.deb
+make vm-provision DISTRO=arch               # only create the VM
+make vm-status                              # domains, state, address, snapshots
+make vm-verify DISTRO=fedora-45 KEEP=1      # leave it running afterwards, then:
+make vm-ssh DISTRO=fedora-45                # shell as the control account
+make vm-destroy DISTRO=fedora-45            # delete the VM, its disk and base image
+make vm-verify DISTRO=nixos                 # the NixOS VM test (below), no libvirt
+```
+
+VM distros: `ubuntu-24.04`, `fedora-45`, `arch` (those with a `CLOUD_URL`
+in [distros/](distros/)); `DISTRO=all` runs each, the worst exit code wins.
+`vm-verify` takes the same `PKG`, `PKG_DIR`, `PREV_PKG`, `SLOW` and `KEEP` as
+`verify-pkg`; its default `CHECKS` also has `upgrade` and `desktop`, which
+report themselves skipped when they do not apply.
+
+Host needs: `virsh`, `virt-install`, `qemu-system-x86_64`, `xorriso`,
+`swtpm`, `ssh-keygen`, `curl`, a usable `/dev/kvm`, membership of the
+`libvirt` and `kvm` groups (`make verify-setup MODE=vm` prints the
+`usermod` command; log in again after it), and the libvirt `default` network
+and storage pool (started if they are down).
+
+**Provisioning** (`vm-provision`, or the first `vm-verify`):
+
+1. Download the pinned cloud image to `test/vms/images/` and check its
+   sha256.
+2. Upload it into the libvirt `default` pool as
+   `biopass-verify-base-<distro>-<sha>.qcow2`: the system libvirt runs as
+   another user and cannot read files in a home folder.
+3. Create the domain `biopass-verify-<distro>` (`-desktop` with
+   `PROFILE=desktop`) with `virt-install --import` on a 20 GB (desktop 40 GB)
+   overlay of that base, a TPM 2.0 (`tpm-crb`, swtpm) and BIOS boot (UEFI
+   pflash and internal snapshots do not mix well; `seal --pcr7` then works
+   but proves nothing about Secure Boot).
+4. cloud-init, from [kvm/user-data.in](kvm/user-data.in): the control
+   account `tester` (SSH key `test/vms/id_ed25519` only, passwordless sudo,
+   no password, so a broken PAM stack cannot lock the harness out), the
+   profile's packages (`HEADLESS_PKGS`, plus `DESKTOP_PKGS` and the display
+   manager `DM_SERVICE` for `PROFILE=desktop`), and last
+   `/var/lib/biopass-provisioned`, without which the checks refuse to run.
+   virt-install writes the seed ISO with `xorriso` and uploads it to
+   libvirt's `boot-scratch` pool itself; it is attached for the first boot
+   only.
+5. Wait for SSH and `cloud-init status --wait`, shut down, take the internal
+   snapshot `clean`.
+
+A run (`vm-verify`) reverts to `clean`, boots, copies the checks and the
+package to `/opt/biopass-check`, runs them as root with `BIOPASS_GUEST=vm`
+(the PAM checks target the throwaway `bpuser`), saves `summary.tap`, the
+boot's journal (`journal.txt`), `/etc/pam.d` (`pam.d.tar.gz`) and
+`/var/log/biopass` to `build/verify/<time>-vm-<distro>/`, and shuts the VM
+down unless `KEEP=1`. The SSH host key is learnt when the VM is provisioned
+and checked on every run (`test/vms/known_hosts`).
+
+`vm.sh` only creates, changes or deletes libvirt domains and volumes named
+`biopass-verify-*`; other VMs are never touched. `PROFILE`, `VM_MEMORY`
+(MiB), `VM_CPUS`, `BIOPASS_VM_DIR` (instead of `test/vms/`) and
+`BIOPASS_LIBVIRT_URI` change the defaults. `vm.sh snapshot <distro> [name]`
+lists or takes snapshots.
+
+On Arch, `pamtester` is only in the AUR: provisioning builds it from the
+commit [container/arch.Containerfile](container/arch.Containerfile) pins.
+
+### Desktop, GUI and webcam (manual)
+
+```sh
+make vm-provision DISTRO=fedora-45 PROFILE=desktop    # GNOME; ubuntu: GNOME, arch: Plasma
+make vm-verify DISTRO=fedora-45 PROFILE=desktop KEEP=1
+virt-manager --connect qemu:///system                 # open biopass-verify-fedora-45-desktop
+```
+
+The checks leave the package installed only with `CHECKS` without
+`uninstall`. For a face or fingerprint login by hand:
+
+1. `make vm-verify DISTRO=<d> PROFILE=desktop CHECKS=install KEEP=1`.
+2. Webcam: copy [kvm/webcam.xml.example](kvm/webcam.xml.example) to
+   `test/vms/webcam.xml`, put in the IDs `lsusb` shows for your camera, then
+   `virsh -c qemu:///system attach-device biopass-verify-<d>-desktop test/vms/webcam.xml --live`.
+   One VM at a time; the host loses the camera while it is attached.
+3. Log in on the VM's screen as `bpuser` (password `biopass-throwaway-1`,
+   from [guest/lib.sh](guest/lib.sh)), open Biopass, enrol, enable it, lock
+   the screen and unlock with the face. Keep `make vm-ssh` open as a way in.
+4. `detach-device` the webcam the same way. The next `vm-verify` starts
+   from `clean` again.
+
+### Updating the image pins
+
+Each VM distro's [distros/](distros/) file pins `CLOUD_URL` and
+`CLOUD_SHA256`. To move to a newer image, take both from the distro's own
+checksum file, never from the downloaded image:
+
+- Ubuntu: `https://cloud-images.ubuntu.com/releases/noble/release-<date>/`,
+  `SHA256SUMS`, line `ubuntu-24.04-server-cloudimg-amd64.img`.
+- Fedora: `https://dl.fedoraproject.org/pub/fedora/linux/releases/<n>/Cloud/x86_64/images/`,
+  `Fedora-Cloud-<n>-<build>-x86_64-CHECKSUM`, the `Generic` qcow2.
+- Arch: a dated build from `https://geo.mirror.pkgbuild.com/images/`
+  (`v<date>.<build>/`, not `latest`), its `.qcow2.SHA256`.
+
+Then `make vm-destroy DISTRO=<d> && make vm-provision DISTRO=<d>`. A wrong
+checksum stops the download and deletes the file. `OSINFO` is the
+`virt-install --osinfo` name (`virt-install --osinfo list`); use the newest
+the host knows if the release is not listed yet.
 
 ## Nix and NixOS
 
@@ -160,14 +285,18 @@ image, the volume and the build parallelism.
 
 - Scripts in [guest/](guest/) install packages, edit `/etc/pam.d` and replace
   `biopass-helper` with stubs (put back by a trap). They
-  refuse to run unless they are inside a test container
-  ([guest/guard.sh](guest/guard.sh)). Do not work around the guard.
-- The host side only builds images, starts a container, copies files into it
-  and runs commands in it. It does not touch the host's PAM configuration.
-- `test/vms/` holds local state and is ignored by git. The setup refuses to
-  run if it is not.
+  refuse to run unless they are inside a test container or a provisioned
+  test VM ([guest/guard.sh](guest/guard.sh)). Do not work around the guard.
+- The host side only builds images, starts a container or VM, copies files
+  into it and runs commands in it. It does not touch the host's PAM
+  configuration.
+- `test/vms/` holds local state (the VMs' SSH key, `known_hosts`, cloud
+  images, rendered cloud-init seeds) and is ignored by git. The setup
+  refuses to run if it is not; the key is mode 0600.
 
 ## Adding a distro
 
 Add `distros/<name>.env` with `FAMILY` (which `container/<family>.Containerfile`
-to use), `BASE_IMAGE` and `PKG_FMT` (`deb`, `rpm` or `aur`).
+to use), `BASE_IMAGE` and `PKG_FMT` (`deb`, `rpm` or `aur`). For a VM also
+`CLOUD_URL`, `CLOUD_SHA256`, `OSINFO`, `HEADLESS_PKGS`, `DESKTOP_PKGS`,
+`DM_SERVICE` (the display manager's unit) and `DM_PAM` (its PAM service).

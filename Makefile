@@ -2,7 +2,8 @@
 
 .PHONY: all build build-auth build-app test-auth \
         package package-app \
-        verify-setup verify-images verify-pkg verify-build vm-verify \
+        verify-setup verify-images verify-pkg verify-build \
+        vm-provision vm-verify vm-ssh vm-status vm-destroy \
         clean clean-auth clean-app help
 
 BUILD_TYPE   ?= Release
@@ -84,7 +85,7 @@ CHECKS ?= install,pam,tpm,uninstall
 JOBS   ?= 8
 
 verify-setup:
-	@test/setup.sh
+	@MODE="$(MODE)" YES="$(YES)" DISTRO="$(DISTRO)" test/setup.sh
 
 verify-images:
 	@test/setup.sh --images
@@ -96,13 +97,28 @@ verify-pkg:
 verify-build:
 	@JOBS=$(JOBS) test/container/build.sh $(DISTRO)
 
-# KVM checks. Only DISTRO=nixos (a NixOS test, test/nix/) so far; the other
-# distros go to test/kvm/vm.sh once it exists: replace the `*)` branch.
+# KVM checks in libvirt VMs made from cloud images: test/README.md.
+# DISTRO=nixos runs the NixOS VM test (test/nix/) instead.
+PROFILE  ?= headless
+VM_CHECKS = $(if $(filter command line environment,$(origin CHECKS)),$(CHECKS),install,pam,tpm,upgrade,desktop,uninstall)
+
+vm-provision:
+	@PROFILE=$(PROFILE) test/kvm/vm.sh provision $(DISTRO)
+
 vm-verify:
-	@case "$(DISTRO)" in \
-	  nixos) test/nix/build.sh pam-test ;; \
-	  *) echo "vm-verify: DISTRO=$(DISTRO) is not implemented yet (only nixos)" >&2; exit 2 ;; \
-	esac
+	@PROFILE=$(PROFILE) SLOW="$(SLOW)" KEEP="$(KEEP)" test/kvm/vm.sh verify $(DISTRO) $(VM_CHECKS)
+
+vm-ssh:
+	@case "$(DISTRO)" in all|"") echo "vm-ssh: give DISTRO=<distro>" >&2; exit 2 ;; esac
+	@PROFILE=$(PROFILE) test/kvm/vm.sh ssh $(DISTRO)
+
+vm-status:
+	@test/kvm/vm.sh status
+
+# Never with the default DISTRO=all: name the distro, or all, yourself.
+vm-destroy:
+	@[ "$(origin DISTRO)" = "command line" ] || { echo "vm-destroy: give DISTRO=<distro> or DISTRO=all" >&2; exit 2; }
+	@PROFILE=$(PROFILE) test/kvm/vm.sh destroy $(DISTRO)
 
 help:
 	@echo ""
@@ -119,7 +135,11 @@ help:
 	@echo "    verify-images  (Re)build the container guest images only"
 	@echo "    verify-pkg     Install, check and remove the built packages in containers"
 	@echo "    verify-build   Build auth and run its unit tests in distro containers"
-	@echo "    vm-verify      KVM checks (only DISTRO=nixos so far: NixOS PAM test)"
+	@echo "    vm-provision   Create the test VM of DISTRO from its cloud image (snapshot clean)"
+	@echo "    vm-verify      Run the checks in the VM of DISTRO, reset to clean (nixos: NixOS VM test)"
+	@echo "    vm-ssh         SSH into the running VM of DISTRO as the control account"
+	@echo "    vm-status      List the biopass-verify-* VMs, their state and snapshots"
+	@echo "    vm-destroy     Delete the VM of DISTRO (or all) and its disks"
 	@echo "    clean          Remove all build output"
 	@echo "    clean-auth     Remove auth/build/"
 	@echo "    clean-app      Remove app build artifacts"
@@ -128,9 +148,13 @@ help:
 	@echo "    BUILD_TYPE     CMake build type (default: Release)"
 	@echo "    VERSION        Package version (default: git tag or 0.1.0)"
 	@echo "    CMAKE_ARGS     Extra CMake flags, e.g. -DBIOPASS_TPM12=ON"
-	@echo "    DISTRO         verify-pkg/verify-build: a name from test/distros/, nix (verify-pkg), or all (default)"
-	@echo "    CHECKS         verify-pkg: comma list (default: install,pam,tpm,uninstall)"
-	@echo "    SLOW           verify-pkg: SLOW=1 adds the 60 s hanging-helper check"
-	@echo "    PKG, PKG_DIR   verify-pkg: package file or folder to test"
+	@echo "    DISTRO         verify-*/vm-*: a name from test/distros/, nix (verify-pkg), nixos (vm-verify), or all (default)"
+	@echo "    CHECKS         verify-pkg: comma list (default: install,pam,tpm,uninstall; vm-verify adds upgrade,desktop)"
+	@echo "    SLOW           verify-pkg/vm-verify: SLOW=1 adds the 60 s hanging-helper check"
+	@echo "    PKG, PKG_DIR   verify-pkg/vm-verify: package file or folder to test"
+	@echo "    PREV_PKG       verify-pkg/vm-verify: previous release for the upgrade check"
+	@echo "    PROFILE        vm-*: headless (default) or desktop (display manager, GUI)"
+	@echo "    KEEP           verify-pkg/vm-verify: KEEP=1 leaves the container or VM running"
+	@echo "    MODE, YES      verify-setup: MODE=vm sets up the VM checks; YES=1 installs without asking"
 	@echo "    JOBS           verify-build: parallel compile jobs (default: 8)"
 	@echo ""

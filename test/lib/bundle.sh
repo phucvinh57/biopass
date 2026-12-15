@@ -16,12 +16,18 @@ for path in sorted(conf["bundle"]["linux"][sys.argv[2]]["files"]):
 PY
 }
 
-# make_bundle <dir> <deb|rpm|aur> <package file>
+# make_bundle <dir> <deb|rpm|aur> <package file>. PREV_PKG, if set, goes to
+# pkg-prev/ for the upgrade check.
 make_bundle() {
   local dir=$1 fmt=$2 pkg=$3
   mkdir -p "$dir/pkg"
   cp -R "$TEST_DIR/guest/." "$dir/"
   cp "$pkg" "$dir/pkg/"
+  if [ -n "${PREV_PKG:-}" ]; then
+    [ -f "$PREV_PKG" ] || die "PREV_PKG=$PREV_PKG does not exist"
+    mkdir -p "$dir/pkg-prev"
+    cp "$PREV_PKG" "$dir/pkg-prev/"
+  fi
   # The settings a new store gets (20-pam) and the PAM guide whose Arch edit
   # 20-pam and 90-uninstall apply word for word.
   cp "$REPO_ROOT/auth/test/config/defaults.yaml" "$dir/fixtures/config.yaml"

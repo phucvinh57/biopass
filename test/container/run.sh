@@ -1,6 +1,6 @@
 #!/bin/bash
 # Host side of `make verify-pkg`: runs the guest checks in a fresh container.
-#   run.sh <distro|all> [checks]     env: PKG, PKG_DIR, KEEP=1, SLOW=1
+#   run.sh <distro|all> [checks]     env: PKG, PKG_DIR, PREV_PKG, KEEP=1, SLOW=1
 # `nix` is not a container distro: it runs test/nix/build.sh (package build
 # and module evaluation; checks do not apply), and `all` includes it.
 # Exit: 0 pass, 1 a check failed, 2 usage or missing tool, 77 nothing ran.

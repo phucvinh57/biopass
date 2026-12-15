@@ -40,7 +40,16 @@ all_distros() {
   done
 }
 
-# load_distro <id>: sets FAMILY, BASE_IMAGE, PKG_FMT.
+# vm_distros: the distros with a pinned cloud image (test/kvm/vm.sh).
+vm_distros() {
+  local f
+  for f in "$TEST_DIR"/distros/*.env; do
+    grep -q '^CLOUD_URL=' "$f" && basename "$f" .env
+  done
+}
+
+# load_distro <id>: sets FAMILY, BASE_IMAGE, PKG_FMT, and for VM distros
+# CLOUD_URL, CLOUD_SHA256, OSINFO, HEADLESS_PKGS, DESKTOP_PKGS, DM_SERVICE, DM_PAM.
 load_distro() {
   local file=$TEST_DIR/distros/$1.env
   [ -f "$file" ] || die "unknown distro '$1' (have: $(all_distros | tr '\n' ' '))"
