@@ -2,7 +2,7 @@
 
 .PHONY: all build build-auth build-app test-auth \
         package package-app \
-        verify-setup verify-images verify-pkg \
+        verify-setup verify-images verify-pkg verify-build \
         clean clean-auth clean-app help
 
 BUILD_TYPE   ?= Release
@@ -81,6 +81,7 @@ clean: clean-auth clean-app
 # Container checks of the built packages: test/README.md.
 DISTRO ?= all
 CHECKS ?= install,pam,tpm,uninstall
+JOBS   ?= 8
 
 verify-setup:
 	@test/setup.sh
@@ -90,6 +91,10 @@ verify-images:
 
 verify-pkg:
 	@SLOW="$(SLOW)" test/container/run.sh $(DISTRO) $(CHECKS)
+
+# all = debian-13, fedora-45, arch. JOBS caps the compile jobs (default 8).
+verify-build:
+	@JOBS=$(JOBS) test/container/build.sh $(DISTRO)
 
 help:
 	@echo ""
@@ -105,6 +110,7 @@ help:
 	@echo "    verify-setup   First-run setup of the container checks (test/README.md)"
 	@echo "    verify-images  (Re)build the container guest images only"
 	@echo "    verify-pkg     Install, check and remove the built packages in containers"
+	@echo "    verify-build   Build auth and run its unit tests in distro containers"
 	@echo "    clean          Remove all build output"
 	@echo "    clean-auth     Remove auth/build/"
 	@echo "    clean-app      Remove app build artifacts"
@@ -113,8 +119,9 @@ help:
 	@echo "    BUILD_TYPE     CMake build type (default: Release)"
 	@echo "    VERSION        Package version (default: git tag or 0.1.0)"
 	@echo "    CMAKE_ARGS     Extra CMake flags, e.g. -DBIOPASS_TPM12=ON"
-	@echo "    DISTRO         verify-pkg: a name from test/distros/, or all (default)"
+	@echo "    DISTRO         verify-pkg/verify-build: a name from test/distros/, or all (default)"
 	@echo "    CHECKS         verify-pkg: comma list (default: install,pam,tpm,uninstall)"
 	@echo "    SLOW           verify-pkg: SLOW=1 adds the 60 s hanging-helper check"
 	@echo "    PKG, PKG_DIR   verify-pkg: package file or folder to test"
+	@echo "    JOBS           verify-build: parallel compile jobs (default: 8)"
 	@echo ""

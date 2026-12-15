@@ -35,6 +35,31 @@ Exit code: `0` all passed, `1` a check failed, `2` missing tool or bad usage,
 codes of `test/container/run.sh`, printed on its last line (`exit 1, log: …`);
 `make` itself exits `2` for any of them but `0`.
 
+## Build and unit tests per distro
+
+```sh
+make verify-build DISTRO=arch   # one distro
+make verify-build               # debian-13, fedora-45 and arch
+```
+
+Builds the `build` stage of `container/<family>.Containerfile`, then runs
+`make test-auth BUILD_TYPE=Release CMAKE_ARGS=-DBIOPASS_TPM12=ON` in it as an
+unprivileged user (as CI does) and `fs_user_test` as root.
+
+- The source is mounted read-only at `/src`; `test/vms/` is hidden behind an
+  empty tmpfs, so the SSH key never reaches the container.
+- The build dir is the podman volume `biopass-verify-build-<distro>`. It keeps
+  libcamera, ONNX Runtime and the FetchContent sources: the first run takes
+  15–25 minutes, later ones a few. `podman volume rm biopass-verify-build-<distro>`
+  starts cold again.
+- `JOBS=<n>` caps the compile jobs (default 8).
+- On Arch `trousers` (TPM 1.2) is only in the AUR. The image tries to build it;
+  if that fails, the run builds without `-DBIOPASS_TPM12=ON`, prints
+  `TPM 1.2: OFF` and the end of the trousers build log.
+
+Log: `build/verify/<time>-build-<distro>/build.log` (and `image.log`). Exit
+code: `0` passed, `1` build or test failed, `2` missing tool or bad usage.
+
 ## Distros
 
 | Name | Package tested | Why |
