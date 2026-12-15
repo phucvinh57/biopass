@@ -19,8 +19,8 @@
 #include <string>
 #include <utility>
 
+#include "capture_loop.h"
 #include "capture_policy.h"
-#include "frame_sampling.h"
 #include "pixel_convert.h"
 
 namespace biopass {
@@ -456,54 +456,31 @@ ImageRGB V4l2CaptureSession::capture() {
     return {};
   }
 
+  struct Source {
+    using Frame = Dequeued;
+    V4l2CaptureSession& session;
+    std::chrono::steady_clock::time_point deadline;
+    bool has_timeout;
+
+    bool next(Frame& frame) { return session.waitForBuffer(deadline, has_timeout, frame); }
+    bool requeue(const Frame& frame) { return session.requeue(frame.index); }
+    bool read(const Frame& frame, ImageRGB& out) {
+      return session.frameUsable(frame) && session.extractFrame(frame, out);
+    }
+    bool isOpen() const { return session.isOpen(); }
+  };
+  Source source{*this, deadline, has_timeout};
+
+  // Colour warms up once. Grey/IR warms up on every capture so the emitter and
+  // auto-exposure settle.
   const int discard_count = (is_grey_ || !warmed_up_) ? warmup_frames_ : 0;
   warmed_up_ = true;
-  for (int i = 0; i < discard_count; ++i) {
-    Dequeued frame;
-    if (!waitForBuffer(deadline, has_timeout, frame)) {
-      return {};
-    }
-    if (!requeue(frame.index)) {
-      close();
-      return {};
-    }
+  CaptureOutcome outcome =
+      captureBestFrame(source, discard_count, is_grey_ ? kIrCaptureSampleFrames : 1, device_path_);
+  if (outcome.broken) {
+    close();
   }
-
-  const int samples = is_grey_ ? kIrCaptureSampleFrames : 1;
-  FrameSampling sampling(samples, kMaxDroppedFrames);
-  ImageRGB best;
-  double best_mean = 0.0;
-  while (sampling.wantsMore()) {
-    Dequeued frame;
-    if (!waitForBuffer(deadline, has_timeout, frame)) {
-      break;
-    }
-    ImageRGB image;
-    const bool ok = frameUsable(frame) && extractFrame(frame, image);
-    if (!requeue(frame.index)) {
-      close();
-      return {};
-    }
-    if (!ok) {
-      sampling.recordDropped();
-      continue;
-    }
-    sampling.recordGood();
-    const double mean = samples > 1 ? meanLuma(image) : 0.0;
-    if (best.empty() || irFrameScore(mean) > irFrameScore(best_mean)) {
-      best_mean = mean;
-      best = std::move(image);
-    }
-  }
-  if (!sampling.gotAny() && isOpen()) {
-    spdlog::error("FaceAuth: No usable frame from '{}' after {} dropped frames", device_path_,
-                  kMaxDroppedFrames);
-  }
-  if (samples > 1 && !best.empty()) {
-    spdlog::debug("FaceAuth: Kept brightest of {} frames from '{}' (mean={:.1f})", samples,
-                  device_path_, best_mean);
-  }
-  return best;
+  return std::move(outcome.image);
 }
 
 bool V4l2CaptureSession::waitForBuffer(std::chrono::steady_clock::time_point deadline,
