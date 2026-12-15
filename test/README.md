@@ -18,7 +18,7 @@ make verify-pkg DISTRO=fedora-45 SLOW=1     # also wait out the helper timeout
 
 | Variable | Meaning |
 | --- | --- |
-| `DISTRO` | A name from [distros/](distros/), or `all` (default) |
+| `DISTRO` | A name from [distros/](distros/), `nix`, or `all` (default, includes `nix`) |
 | `CHECKS` | Comma list of `install`, `pam`, `tpm`, `uninstall` (default: all four, always run in that order) |
 | `SLOW=1` | Also check that a hanging helper is killed at its 60 s timeout |
 | `PKG` | Package file to test instead of the newest one from `make package` |
@@ -122,6 +122,39 @@ rejected: Biopass must never lock anyone out or let anyone in.
 
 SELinux is off in containers, so the SELinux assertions are reported as
 skipped there.
+
+## Nix and NixOS
+
+NixOS has no package manager install and wires PAM at system build time, so
+it gets two Nix-native checks instead of the install/uninstall ones. Both run
+Nix in a `docker.io/nixos/nix` container ([nix/build.sh](nix/build.sh)); Nix
+is not needed on the host. `/nix` is kept in the podman volume
+`biopass-verify-nix`, so only the first run downloads the closure (a few GB).
+
+```sh
+make verify-pkg DISTRO=nix     # package build + module evaluation
+make vm-verify DISTRO=nixos    # NixOS VM test, needs /dev/kvm (local only)
+```
+
+- **`verify-pkg DISTRO=nix`** ([nix/checks.nix](nix/checks.nix)): builds
+  [nix/package.nix](../nix/package.nix) from the local deb (`autoPatchelfHook`
+  fails on any missing library), resolves every symbol of every shipped ELF
+  with `ldd -r`, evaluates a NixOS system with `programs.biopass.enable`, and
+  checks that the generated `sudo` and `login` stacks have Biopass as a
+  `sufficient` rule before `pam_unix` and that every path the module links
+  into `/usr` exists in the package.
+- **`vm-verify DISTRO=nixos`** ([nix/pam-test.nix](nix/pam-test.nix)): a NixOS
+  test that boots one VM with a TPM 2.0 (swtpm) and one without, then runs the
+  PAM checks (module alone, helper missing, helper stubs with a positive
+  control, a store without camera or models, real `sudo -S`) and the keyring
+  exit codes and TPM seal/update/forget. Not covered: the hanging-helper
+  timeout, `chauthtok` (the module adds no `password` rule on NixOS) and
+  TPM 1.2.
+
+Logs go to `build/verify/<time>-nix-<package|pam-test>/build.log`. Same `PKG`
+/ `PKG_DIR` and exit codes as above; without `/dev/kvm` the NixOS test exits
+`77`. `NIX_IMAGE`, `NIX_VOLUME`, `NIX_MAX_JOBS` and `NIX_CORES` override the
+image, the volume and the build parallelism.
 
 ## Safety
 

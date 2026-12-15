@@ -2,7 +2,7 @@
 
 .PHONY: all build build-auth build-app test-auth \
         package package-app \
-        verify-setup verify-images verify-pkg verify-build \
+        verify-setup verify-images verify-pkg verify-build vm-verify \
         clean clean-auth clean-app help
 
 BUILD_TYPE   ?= Release
@@ -96,6 +96,14 @@ verify-pkg:
 verify-build:
 	@JOBS=$(JOBS) test/container/build.sh $(DISTRO)
 
+# KVM checks. Only DISTRO=nixos (a NixOS test, test/nix/) so far; the other
+# distros go to test/kvm/vm.sh once it exists: replace the `*)` branch.
+vm-verify:
+	@case "$(DISTRO)" in \
+	  nixos) test/nix/build.sh pam-test ;; \
+	  *) echo "vm-verify: DISTRO=$(DISTRO) is not implemented yet (only nixos)" >&2; exit 2 ;; \
+	esac
+
 help:
 	@echo ""
 	@echo "  Usage: make [target] [VAR=value …]"
@@ -111,6 +119,7 @@ help:
 	@echo "    verify-images  (Re)build the container guest images only"
 	@echo "    verify-pkg     Install, check and remove the built packages in containers"
 	@echo "    verify-build   Build auth and run its unit tests in distro containers"
+	@echo "    vm-verify      KVM checks (only DISTRO=nixos so far: NixOS PAM test)"
 	@echo "    clean          Remove all build output"
 	@echo "    clean-auth     Remove auth/build/"
 	@echo "    clean-app      Remove app build artifacts"
@@ -119,7 +128,7 @@ help:
 	@echo "    BUILD_TYPE     CMake build type (default: Release)"
 	@echo "    VERSION        Package version (default: git tag or 0.1.0)"
 	@echo "    CMAKE_ARGS     Extra CMake flags, e.g. -DBIOPASS_TPM12=ON"
-	@echo "    DISTRO         verify-pkg/verify-build: a name from test/distros/, or all (default)"
+	@echo "    DISTRO         verify-pkg/verify-build: a name from test/distros/, nix (verify-pkg), or all (default)"
 	@echo "    CHECKS         verify-pkg: comma list (default: install,pam,tpm,uninstall)"
 	@echo "    SLOW           verify-pkg: SLOW=1 adds the 60 s hanging-helper check"
 	@echo "    PKG, PKG_DIR   verify-pkg: package file or folder to test"

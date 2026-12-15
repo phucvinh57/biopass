@@ -1,6 +1,8 @@
 #!/bin/bash
 # Host side of `make verify-pkg`: runs the guest checks in a fresh container.
 #   run.sh <distro|all> [checks]     env: PKG, PKG_DIR, KEEP=1, SLOW=1
+# `nix` is not a container distro: it runs test/nix/build.sh (package build
+# and module evaluation; checks do not apply), and `all` includes it.
 # Exit: 0 pass, 1 a check failed, 2 usage or missing tool, 77 nothing ran.
 
 set -u
@@ -19,7 +21,7 @@ checks=${2:-install,pam,tpm,uninstall}
 if [ "$distro" = all ]; then
   worst=$EX_SKIP
   summary=""
-  for d in $(all_distros); do
+  for d in $(all_distros) nix; do
     "$0" "$d" "$checks"
     rc=$?
     summary="$summary"$'\n'"  $d: exit $rc"
@@ -38,6 +40,10 @@ if [ "$distro" = all ]; then
   done
   log "summary:$summary"
   exit "$worst"
+fi
+
+if [ "$distro" = nix ]; then
+  exec "$TEST_DIR/nix/build.sh" package
 fi
 
 "$TEST_DIR/setup.sh" --check || exit "$EX_USAGE"
