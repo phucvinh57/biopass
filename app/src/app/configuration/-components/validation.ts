@@ -2,8 +2,8 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { CONFIG_LIMITS } from "@/bindings";
 import { cmd } from "@/commands";
-import { referencedModelIds } from "@/lib/models";
 import type { BiopassConfig } from "@/types/config";
+import { configProblem } from "./configProblem";
 import { hasIrChoice } from "./face/selectValue";
 
 // Ranges mirror CONFIG_LIMITS in app/src-tauri/src/config.rs. The helper clamps values above the maxima
@@ -119,57 +119,15 @@ export const biopassConfigSchema = z.object({
 // Model checks need the live model list, so they run async outside the zod schema.
 export async function validateConfig(config: BiopassConfig): Promise<boolean> {
   const models = await cmd.models.list();
-  const modelsById = new Map(models.map((m) => [m.id, m]));
-
+  let faceCount: number | null = null;
   if (config.methods.face.enable) {
-    if (
-      !config.methods.face.detection.model_id ||
-      !modelsById.has(config.methods.face.detection.model_id)
-    ) {
-      toast.error("Valid Face Detection model is required");
-      return false;
-    }
-    if (
-      !config.methods.face.recognition.model_id ||
-      !modelsById.has(config.methods.face.recognition.model_id)
-    ) {
-      toast.error("Valid Face Recognition model is required");
-      return false;
-    }
-    if (
-      config.methods.face.anti_spoofing.enable &&
-      (!config.methods.face.anti_spoofing.model.model_id ||
-        !modelsById.has(config.methods.face.anti_spoofing.model.model_id))
-    ) {
-      toast.error("Valid Anti-Spoofing model is required when enabled");
-      return false;
-    }
-
     try {
-      const samples = await cmd.face.listImages();
-      if (samples.length === 0) {
-        toast.error(
-          "At least one face sample must be captured before enabling Face method",
-        );
-        return false;
-      }
+      faceCount = (await cmd.face.listImages()).length;
     } catch (err) {
       console.error("Failed to check face samples:", err);
     }
   }
-
-  // Only models auth would load: a missing model under a disabled method must not block saving.
-  for (const modelId of referencedModelIds(config, {
-    includeDisabled: false,
-  })) {
-    const model = modelsById.get(modelId);
-    if (model && !model.installed) {
-      toast.error(
-        `Model is not installed: ${model.name}. Install the AI models first.`,
-      );
-      return false;
-    }
-  }
-
-  return true;
+  const problem = configProblem(config, models, faceCount);
+  if (problem) toast.error(problem);
+  return problem === null;
 }
