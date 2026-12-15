@@ -53,6 +53,9 @@ ExternalProject_Add(libcamera_ext
         --libexecdir=${LIBCAMERA_LIBDIR} --datadir=${LIBCAMERA_DATADIR}
         --sysconfdir=${LIBCAMERA_SYSCONFDIR}
         -Dcpp_link_args=-Wl,-rpath,${LIBCAMERA_RPATH}
+        # Same glibc floor as auth/ (see auth/CMakeLists.txt): no sqrtf from
+        # the build machine's glibc, whose 2.43 forces GLIBC_2.43 users.
+        -Dcpp_args=-fno-math-errno -Dc_args=-fno-math-errno
         -Dpipelines=uvcvideo,simple -Dipas=softisp -Dgstreamer=disabled -Dv4l2=disabled
         -Dcam=disabled -Dqcam=disabled -Dlc-compliance=disabled
         -Dtracing=disabled -Ddocumentation=disabled -Dpycamera=disabled -Dtest=false -Dudev=enabled

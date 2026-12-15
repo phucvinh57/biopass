@@ -183,6 +183,11 @@ jobs:
         if: needs.changes.outputs.cpp != 'true'
         run: make build-auth BUILD_TYPE=Release CMAKE_ARGS=-DBIOPASS_TPM12=ON
 
+      # Users have Debian 13 (glibc 2.41) and Ubuntu 24.04 (2.39); this runner
+      # has 2.43, so a new symbol version here would ship and not start.
+      - name: Check the glibc floor
+        run: python3 .github/scripts/check_glibc.py 2.39
+
       # ctest skips this as non-root. It checks the helper's root file writes.
       - name: Root-only C++ tests
         if: needs.changes.outputs.cpp == 'true'
