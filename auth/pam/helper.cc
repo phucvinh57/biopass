@@ -18,6 +18,8 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <sstream>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -135,6 +137,59 @@ std::shared_ptr<UnsealJob> unsealWithDeadline(const biopass::SealedBlob& blob,
 
 constexpr std::chrono::milliseconds kSessionQueryTimeout{500};
 
+// The user's saved keyring password, still sealed. Nothing when there is none
+// or it cannot be used.
+std::optional<biopass::SealedBlob> loadSealedBlob(uid_t uid) {
+  std::vector<uint8_t> data;
+  const biopass::StoreResult read = biopass::readSealed(biopass::SealedStore{}, uid, data);
+  if (read != biopass::StoreResult::Ok) {
+    if (read != biopass::StoreResult::NotFound) {
+      spdlog::warn("Biopass: saved keyring password unreadable ({})", static_cast<int>(read));
+    }
+    return std::nullopt;
+  }
+  std::optional<biopass::SealedBlob> blob = biopass::parseSealed(data.data(), data.size());
+  if (!blob || blob->uid != uid) {
+    spdlog::warn("Biopass: saved keyring password is malformed");
+    return std::nullopt;
+  }
+  return blob;
+}
+
+// Says why the TPM did not give the password back: to the user when they can
+// fix it by saving the password again, to the log otherwise.
+void reportUnsealFailure(biopass::TpmStatus status, biopass::TpmBackend backend) {
+  switch (status) {
+    case biopass::TpmStatus::NoTpm:
+      if (backend == biopass::TpmBackend::Tpm12) {
+        // TPM 1.2 goes through tcsd, needs libtspi.so.1 (trousers) at run time
+        // and a -DBIOPASS_TPM12=ON build.
+        spdlog::warn(
+            "Biopass: no usable TPM 1.2 (needs the trousers package with tcsd "
+            "running, and a build with -DBIOPASS_TPM12=ON) to unlock the keyring");
+      } else if (access("/dev/tpmrm0", F_OK) == 0) {
+        // Present but not openable. On Fedora, SELinux denies xdm_t access
+        // without the biopass policy module.
+        spdlog::warn("Biopass: cannot open /dev/tpmrm0 to unlock the keyring (SELinux?)");
+      } else {
+        spdlog::warn("Biopass: no TPM to unlock the keyring");
+      }
+      return;
+    case biopass::TpmStatus::PolicyFailed:
+      biopass::reportInfo(
+          "Secure Boot settings changed, so your keyring stays locked. Save your password again "
+          "in Biopass.");
+      return;
+    case biopass::TpmStatus::LoadFailed:
+      biopass::reportInfo(
+          "The TPM was reset, so your keyring stays locked. Save your password again in Biopass.");
+      return;
+    default:
+      spdlog::warn("Biopass: TPM unseal failed");
+      return;
+  }
+}
+
 // Never changes the authentication result. On any problem the keyring stays
 // locked. Returns false when a stalled TPM was abandoned, and the caller must
 // then _exit() (see unsealWithDeadline).
@@ -150,17 +205,8 @@ bool releaseKeyringPassword(const std::string& username, const std::string& serv
   if (!user) {
     return true;
   }
-  std::vector<uint8_t> data;
-  const biopass::StoreResult read = biopass::readSealed(biopass::SealedStore{}, user->uid, data);
-  if (read != biopass::StoreResult::Ok) {
-    if (read != biopass::StoreResult::NotFound) {
-      spdlog::warn("Biopass: saved keyring password unreadable ({})", static_cast<int>(read));
-    }
-    return true;
-  }
-  const std::optional<biopass::SealedBlob> blob = biopass::parseSealed(data.data(), data.size());
-  if (!blob || blob->uid != user->uid) {
-    spdlog::warn("Biopass: saved keyring password is malformed");
+  const std::optional<biopass::SealedBlob> blob = loadSealedBlob(user->uid);
+  if (!blob) {
     return true;
   }
   if (biopass::hasGraphicalSession(user->uid, kSessionQueryTimeout)) {
@@ -186,38 +232,11 @@ bool releaseKeyringPassword(const std::string& username, const std::string& serv
     spdlog::warn("Biopass: TPM too slow, keyring not unlocked");
     return false;
   }
-  const biopass::SecretBuffer& password = job->password;
-  switch (job->status) {
-    case biopass::TpmStatus::Ok:
-      break;
-    case biopass::TpmStatus::NoTpm:
-      if (blob->backend == biopass::TpmBackend::Tpm12) {
-        // TPM 1.2 goes through tcsd, needs libtspi.so.1 (trousers) at run time
-        // and a -DBIOPASS_TPM12=ON build.
-        spdlog::warn(
-            "Biopass: no usable TPM 1.2 (needs the trousers package with tcsd "
-            "running, and a build with -DBIOPASS_TPM12=ON) to unlock the keyring");
-      } else if (access("/dev/tpmrm0", F_OK) == 0) {
-        // Present but not openable. On Fedora, SELinux denies xdm_t access
-        // without the biopass policy module.
-        spdlog::warn("Biopass: cannot open /dev/tpmrm0 to unlock the keyring (SELinux?)");
-      } else {
-        spdlog::warn("Biopass: no TPM to unlock the keyring");
-      }
-      return true;
-    case biopass::TpmStatus::PolicyFailed:
-      biopass::reportInfo(
-          "Secure Boot settings changed, so your keyring stays locked. Save your password again "
-          "in Biopass.");
-      return true;
-    case biopass::TpmStatus::LoadFailed:
-      biopass::reportInfo(
-          "The TPM was reset, so your keyring stays locked. Save your password again in Biopass.");
-      return true;
-    default:
-      spdlog::warn("Biopass: TPM unseal failed");
-      return true;
+  if (job->status != biopass::TpmStatus::Ok) {
+    reportUnsealFailure(job->status, blob->backend);
+    return true;
   }
+  const biopass::SecretBuffer& password = job->password;
 
   // Catches a changed password, and a uid that now belongs to someone else.
   const biopass::PasswordCheck check = biopass::verifyLocalPassword(username, password.c_str());
@@ -238,6 +257,66 @@ bool releaseKeyringPassword(const std::string& username, const std::string& serv
     spdlog::warn("Biopass: could not hand the keyring password to PAM");
   }
   return true;
+}
+
+// One reply line of the preview protocol.
+void replyLine(const std::string& line) { std::cout << line << "\n" << std::flush; }
+
+// A header line, then the JPEG bytes it announces.
+void replyJpeg(const std::string& header, const std::vector<uint8_t>& jpeg) {
+  std::cout << header << "\n";
+  std::cout.write(reinterpret_cast<const char*>(jpeg.data()),
+                  static_cast<std::streamsize>(jpeg.size()));
+  std::cout.flush();
+}
+
+// FRAME: the whole picture. Face boxes ride on the header, largest first (the
+// one CAPTURE takes); none without a detector.
+void replyFrame(biopass::ICameraCaptureSession& session, FaceDetection* detector, int quality,
+                std::vector<uint8_t>& jpeg) {
+  ImageRGB img = session.capture();
+  if (img.empty()) {
+    replyLine("ERR capture failed");
+    return;
+  }
+  if (!encodeJpeg(img, quality, jpeg)) {
+    replyLine("ERR jpeg encode failed");
+    return;
+  }
+  std::vector<Detection> faces;
+  if (detector != nullptr) {
+    faces = detector->inference(img);
+  }
+  std::ostringstream header;
+  header << "OK " << jpeg.size() << " " << img.width << " " << img.height << " " << faces.size();
+  for (const auto& face : faces) {
+    header << " " << face.box.x1 << " " << face.box.y1 << " " << face.box.x2 << " " << face.box.y2;
+  }
+  replyJpeg(header.str(), jpeg);
+}
+
+// CAPTURE: the largest face, cropped.
+void replyCapture(biopass::ICameraCaptureSession& session, FaceDetection* detector,
+                  std::vector<uint8_t>& jpeg) {
+  if (detector == nullptr) {
+    replyLine("ERR detection model not loaded");
+    return;
+  }
+  ImageRGB img = session.capture();
+  if (img.empty()) {
+    replyLine("ERR capture failed");
+    return;
+  }
+  auto faces = detector->inference(img);
+  if (faces.empty()) {
+    replyLine("NO_FACE");
+    return;
+  }
+  if (!encodeJpeg(faces[0].image, 95, jpeg)) {
+    replyLine("ERR jpeg encode failed");
+    return;
+  }
+  replyJpeg("OK " + std::to_string(jpeg.size()), jpeg);
 }
 
 }  // namespace
@@ -293,60 +372,12 @@ int previewSession(const std::string& cameraPath, const std::string& modelSha256
     }
 
     if (line == "FRAME") {
-      ImageRGB img = session->capture();
-      if (img.empty()) {
-        std::cout << "ERR capture failed\n" << std::flush;
-        continue;
-      }
-      if (!encodeJpeg(img, jpegQuality, jpegBuf)) {
-        std::cout << "ERR jpeg encode failed\n" << std::flush;
-        continue;
-      }
-      // Face boxes ride on the header, largest first (the one CAPTURE takes).
-      std::vector<Detection> faces;
-      if (faceDetector) {
-        faces = faceDetector->inference(img);
-      }
-      std::cout << "OK " << jpegBuf.size() << " " << img.width << " " << img.height << " "
-                << faces.size();
-      for (const auto& face : faces) {
-        std::cout << " " << face.box.x1 << " " << face.box.y1 << " " << face.box.x2 << " "
-                  << face.box.y2;
-      }
-      std::cout << "\n";
-      std::cout.write(reinterpret_cast<const char*>(jpegBuf.data()),
-                      static_cast<std::streamsize>(jpegBuf.size()));
-      std::cout.flush();
-      continue;
+      replyFrame(*session, faceDetector.get(), jpegQuality, jpegBuf);
+    } else if (line == "CAPTURE") {
+      replyCapture(*session, faceDetector.get(), jpegBuf);
+    } else {
+      replyLine("ERR unknown command");
     }
-
-    if (line == "CAPTURE") {
-      if (!faceDetector) {
-        std::cout << "ERR detection model not loaded\n" << std::flush;
-        continue;
-      }
-      ImageRGB img = session->capture();
-      if (img.empty()) {
-        std::cout << "ERR capture failed\n" << std::flush;
-        continue;
-      }
-      auto faces = faceDetector->inference(img);
-      if (faces.empty()) {
-        std::cout << "NO_FACE\n" << std::flush;
-        continue;
-      }
-      if (!encodeJpeg(faces[0].image, 95, jpegBuf)) {
-        std::cout << "ERR jpeg encode failed\n" << std::flush;
-        continue;
-      }
-      std::cout << "OK " << jpegBuf.size() << "\n";
-      std::cout.write(reinterpret_cast<const char*>(jpegBuf.data()),
-                      static_cast<std::streamsize>(jpegBuf.size()));
-      std::cout.flush();
-      continue;
-    }
-
-    std::cout << "ERR unknown command\n" << std::flush;
   }
 
   return 0;
