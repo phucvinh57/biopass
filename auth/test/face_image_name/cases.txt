@@ -1,6 +1,6 @@
 # Face image file names: "<name> <1|0>" (1 = a face image).
 # Shared by auth (auth/test/face_image_name, biopass::hasImageExtension) and
-# the app (app/src-tauri/src/face.rs, has_image_extension): both must agree.
+# the app (app/src-tauri/src/store.rs, has_image_extension): both must agree.
 # Set: .jpg/.jpeg/.png, ASCII case-insensitive, with a non-empty stem.
 face_1.jpg 1
 face.jpeg 1
