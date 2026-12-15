@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type AddModelForm,
   modelNameFromPath,
+  progressPercent,
   validateAddModelForm,
   validateModelName,
 } from "./addModelForm";
@@ -84,4 +85,13 @@ test("a model name must have something other than spaces", () => {
   expect(validateModelName("")).toBe("Please enter a model name");
   expect(validateModelName("   ")).toBe("Please enter a model name");
   expect(validateModelName(" a ")).toBeNull();
+});
+
+test("download progress is a whole percent, capped, or unknown", () => {
+  expect(progressPercent(0, 200)).toBe(0);
+  expect(progressPercent(99, 200)).toBe(50);
+  expect(progressPercent(200, 200)).toBe(100);
+  expect(progressPercent(300, 200)).toBe(100);
+  expect(progressPercent(5, null)).toBeNull();
+  expect(progressPercent(5, 0)).toBeNull();
 });

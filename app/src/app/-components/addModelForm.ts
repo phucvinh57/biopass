@@ -21,6 +21,15 @@ export function validateAddModelForm(form: AddModelForm): string | null {
   return null;
 }
 
+/** Whole percent downloaded, or null while the total size is unknown. */
+export function progressPercent(
+  downloaded: number,
+  total: number | null,
+): number | null {
+  if (!total || total <= 0) return null;
+  return Math.min(100, Math.round((downloaded / total) * 100));
+}
+
 export function modelNameFromPath(path: string): string {
   const base = path.split(/[/\\]/).pop() || path;
   return base.replace(/\.onnx$/i, "");
