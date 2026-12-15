@@ -1,5 +1,4 @@
-#ifndef FACE_DET_H
-#define FACE_DET_H
+#pragma once
 
 #include <string>
 #include <vector>
@@ -43,5 +42,3 @@ class FaceDetection {
 };
 
 }  // namespace biopass
-
-#endif  // FACE_DET_H

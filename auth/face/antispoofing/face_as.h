@@ -1,5 +1,4 @@
-#ifndef FACE_AS_H
-#define FACE_AS_H
+#pragma once
 
 #include <optional>
 #include <string>
@@ -41,5 +40,3 @@ class FaceAntiSpoofing {
 };
 
 }  // namespace biopass
-
-#endif  // FACE_AS_H
