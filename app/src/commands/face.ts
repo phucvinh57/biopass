@@ -1,3 +1,4 @@
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { commands } from "@/bindings";
 
 function listImages() {
@@ -29,6 +30,22 @@ function image(name: string) {
 function listVideoDevices() {
   return commands.listVideoDevices();
 }
+export interface PreviewFrame {
+  jpeg: string;
+  width: number;
+  height: number;
+  /** `[x1, y1, x2, y2]` in frame pixels, largest first. */
+  faces: [number, number, number, number][];
+}
+
+function onPreviewFrame(
+  cb: (frame: PreviewFrame) => void,
+): Promise<UnlistenFn> {
+  return listen<PreviewFrame>("face-preview-frame", (event) => {
+    cb(event.payload);
+  });
+}
+
 export const face = {
   listImages,
   startPreview,
@@ -37,4 +54,5 @@ export const face = {
   deleteImage,
   image,
   listVideoDevices,
+  onPreviewFrame,
 };
