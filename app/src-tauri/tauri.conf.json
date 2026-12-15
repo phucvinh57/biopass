@@ -36,6 +36,7 @@
           "fprintd",
           "libwebkit2gtk-4.1-0",
           "libturbojpeg0 | libturbojpeg",
+          "libyaml-0-2",
           "libegl1",
           "libgles2",
           "pkexec | policykit-1",
