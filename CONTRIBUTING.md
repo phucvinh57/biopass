@@ -88,7 +88,7 @@ Review is a stack of layers. Cheap ones run first so human time goes to what onl
 | 1 | Verification: run the checks, show the output | Your machine | Yes (no evidence, no review) |
 | 2 | AI code review against [REVIEW.md](REVIEW.md) with fresh context | Your machine (`/pre-pr`) | Yes (findings must be resolved) |
 | 3 | Security review for high-risk paths | Your machine (`/pre-pr` → `/security-review`) | Yes |
-| 4 | Mechanical checks: Biome, tsc, clang-format, rustfmt, clippy, tests, build | GitHub CI | Yes |
+| 4 | Mechanical checks: Biome, tsc, clang-format, rustfmt, clippy, shellcheck, tests (C++, Rust, `bun test`), build | GitHub CI | Yes |
 | 5 | Human approval, scaled by risk | GitHub, [CODEOWNERS](.github/CODEOWNERS) | Yes |
 | 6 | Revert and fix forward | After merge | No |
 
@@ -102,7 +102,7 @@ All AI review runs locally. GitHub CI only runs the mechanical checks.
 - **Keep review rounds bounded.** After the first round, re-review only new changes. After 3 rounds, rethink the approach.
 - **Keep changes small.** Easier to review, debug, and revert.
 
-The [Claude Code hook](.claude/settings.json) and [lefthook](lefthook.yml) run formatters automatically, so formatting never needs review comments.
+The [Claude Code hook](.claude/settings.json) formats the files it edits. [lefthook](lefthook.yml) formats staged C++ and stops the commit when Biome or rustfmt finds a problem. So formatting never needs review comments.
 
 ### 2. On the pull request
 
@@ -112,7 +112,7 @@ Pick the risk tier from what the change touches:
 
 | Tier | Examples | Review needed |
 | --- | --- | --- |
-| Low | README, `docs/IR camera.md`, images, `app/src` styling and frontend tests | Green CI (auto-merges for collaborators, fork PRs need one maintainer approval) |
+| Low | README, `docs/IR camera.md`, images, `assets/`, `app/src` CSS files and `*.test.ts` frontend tests | Green CI (auto-merges for collaborators, fork PRs need one maintainer approval) |
 | Medium | App logic, Tauri commands, face/fingerprint pipeline | Green CI, `/pre-pr` report, one maintainer approval |
 | High | `auth/pam`, `auth/core`, `auth/keyring`, install/remove scripts, PAM config, packaging, `.github/` | Green CI, `/pre-pr` with security review, code owner approval, tested in a VM |
 
@@ -207,6 +207,7 @@ biopass/
 ├── aur/                  # AUR biopass-bin template (PKGBUILD), pushed by release CI
 ├── nix/                  # Nix package and NixOS module (flake.nix at the root)
 ├── docs/                 # Data layout, PAM, Polkit, IR camera, keyring guides
+├── test/                 # Distro checks in containers and VMs (test/README.md)
 └── Makefile              # Root build (CMake + Tauri)
 ```
 

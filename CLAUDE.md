@@ -17,9 +17,9 @@ Show the output; don't just claim it passes. Run what the change touches:
 
 | Area | Command |
 | --- | --- |
-| Frontend | `cd app && bun run lint && bunx tsc --noEmit` |
+| Frontend | `cd app && bun run lint && bunx tsc --noEmit && bun test` |
 | Rust | `cd app/src-tauri && cargo fmt --all --check && cargo clippy --all-targets -- -D warnings && cargo test` (needs `make build-auth` and `app/dist` from `bun run build`) |
-| C++ | `make build-auth` and `clang-format --dry-run --Werror` on changed `auth/**/*.{cc,h}` |
+| C++ | `make test-auth` (build and unit tests) and `clang-format --dry-run --Werror` on changed `auth/**/*.{cc,h}` |
 | Packaging | `make package` |
 | Install, PAM, keyring on other distros (containers) | `make verify-pkg DISTRO=all` on release-built packages ([test/README.md](test/README.md)) |
 | Build and unit tests on other distros | `make verify-build DISTRO=arch` (or `all`) |
