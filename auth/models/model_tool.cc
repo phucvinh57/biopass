@@ -17,7 +17,6 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <grp.h>
-#include <pwd.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -34,6 +33,7 @@
 #include "model_store.h"
 #include "models_exit.h"
 #include "onnx_scan.h"
+#include "passwd_entry.h"
 #include "pkexec_uid.h"
 #include "secure_dir.h"
 #include "sha256.h"
@@ -136,10 +136,8 @@ int installBuiltin(const char* uid_text, const char* dir_path) {
   if (!uid || dir_path[0] != '/') {
     return fail(ModelsExit::Usage, "UID must be a regular user's uid and DIR an absolute path");
   }
-  std::vector<char> buf(16384);
-  struct passwd pw{};
-  struct passwd* found = nullptr;
-  if (getpwuid_r(*uid, &pw, buf.data(), buf.size(), &found) != 0 || found == nullptr) {
+  const std::optional<biopass::PasswdEntry> account = biopass::passwdByUid(*uid);
+  if (!account) {
     return fail(ModelsExit::BadInput, "unknown user");
   }
 
@@ -148,7 +146,7 @@ int installBuiltin(const char* uid_text, const char* dir_path) {
   // user (or anyone who wrote there) put in can reach the store.
   std::vector<std::pair<std::string, std::string>> found_models;
   {
-    biopass::ScopedFsUser as_user(pw.pw_uid, pw.pw_gid);
+    biopass::ScopedFsUser as_user(account->uid, account->gid);
     if (!as_user.ok()) {
       return fail(ModelsExit::StorageError, "could not switch to the user");
     }
