@@ -537,7 +537,14 @@ fn download_dir() -> Result<PathBuf, String> {
 /// downgraded to plain http by a redirect. No overall timeout (big models
 /// on slow links are fine), but a stalled connection fails.
 fn http_client() -> Result<reqwest::Client, String> {
+    // The models host's bot protection can refuse a request with no
+    // User-Agent, which is reqwest's default.
     reqwest::Client::builder()
+        .user_agent(concat!(
+            "biopass/",
+            env!("CARGO_PKG_VERSION"),
+            " (+https://github.com/phucvinh57/biopass)"
+        ))
         .https_only(true)
         .connect_timeout(CONNECT_TIMEOUT)
         .read_timeout(READ_TIMEOUT)

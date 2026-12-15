@@ -10,6 +10,9 @@
 set -eu
 
 BASE_URL="https://packages.phucvinh57.dev/biopass/models"
+# Cloudflare bot protection returns 403 to curl's default User-Agent from CI
+# runners, so send our own.
+UA="biopass-fetch-models (+https://github.com/phucvinh57/biopass)"
 dir="$(cd "$(dirname "$0")" && pwd)/models"
 mkdir -p "$dir"
 
@@ -25,7 +28,7 @@ fetch() {
         return
     fi
     tmp="$dir/.$name.part"
-    curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$tmp" "$BASE_URL/$sum.onnx"
+    curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -A "$UA" -o "$tmp" "$BASE_URL/$sum.onnx"
     if ! matches "$tmp" "$sum"; then
         rm -f "$tmp"
         echo "fetch-models: $name does not have sha256 $sum" >&2
