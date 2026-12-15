@@ -30,11 +30,6 @@ on:
         required: false
         type: boolean
         default: false
-      extras:
-        description: "Added to the artifact: none or sha256sums"
-        required: false
-        type: string
-        default: none
 
 permissions:
   contents: read
@@ -60,7 +55,6 @@ jobs:
       CXXFLAGS: ${{ matrix.arch == 'amd64' && '-march=x86-64 -mtune=generic' || '' }}
       VERSION: ${{ inputs.version }}
       ARCH: ${{ matrix.arch }}
-      EXTRAS: ${{ inputs.extras }}
       BUNDLE_REPOSITORIES: ${{ inputs.bundle-repositories }}
       SAVE_CACHE: ${{ github.ref == 'refs/heads/main' }}
     steps:
@@ -74,10 +68,6 @@ jobs:
           case "$ARCH" in
             amd64 | arm64) ;;
             *) echo "bad arch: '$ARCH'" >&2; exit 1 ;;
-          esac
-          case "$EXTRAS" in
-            none | sha256sums) ;;
-            *) echo "bad extras: '$EXTRAS'" >&2; exit 1 ;;
           esac
 
       - uses: actions/checkout@v6
@@ -173,9 +163,6 @@ jobs:
           out="$RUNNER_TEMP/packages"
           mkdir "$out"
           cp app/src-tauri/target/release/bundle/deb/*.deb app/src-tauri/target/release/bundle/rpm/*.rpm "$out/"
-          if [[ "$EXTRAS" == sha256sums ]]; then
-            (cd "$out" && sha256sum -- *.deb *.rpm > SHA256SUMS)
-          fi
           ls -l "$out"
 
       - uses: actions/upload-artifact@v7
