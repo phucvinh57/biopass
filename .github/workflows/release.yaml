@@ -102,8 +102,8 @@ jobs:
       (needs.export-key.result == 'success' || needs.export-key.result == 'skipped')
     permissions:
       contents: read
-    # The same build as CI's packages job. It restores the caches main saved
-    # and saves none: a tag's cache can't be restored by any other tag.
+    # The same build as CI's packages job. A tag run restores the caches main
+    # saved and saves none: a tag's cache can't be restored by any other tag.
     uses: ./.github/workflows/build-packages.yaml
     with:
       version: ${{ needs.prepare.outputs.version }}

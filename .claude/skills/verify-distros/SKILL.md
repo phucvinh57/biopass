@@ -22,7 +22,7 @@ How the checks work, their variables and exit codes: [test/README.md](../../../t
 2. VMs: `make vm-status`. A distro has a usable VM when `biopass-verify-<distro>` (or `-desktop`) is listed with the `clean` snapshot. The VMs accept only the SSH key they were provisioned with: `test/vms/id_ed25519` of the checkout that ran `vm-provision`. From another checkout or git worktree, pass `BIOPASS_VM_DIR=<that checkout>/test/vms` to every `vm-*` target; without it the run has no key the VMs accept.
 3. Packages, needed for `verify-pkg` and `vm-verify`. By default the newest `.deb`/`.rpm` under `app/src-tauri/target/release/bundle/`; `PKG=` or `PKG_DIR=` overrides. Check that they:
    - exist (`ls -l app/src-tauri/target/release/bundle/{deb,rpm}/`);
-   - are newer than the change: the package mtime is later than the newest commit or edit of the changed files (`git log -1 --format=%ci -- <paths>`, and any uncommitted edit). If not, build them (next point) or download the CI `packages` artifact (last point);
+   - are newer than the change: the package mtime is later than the newest commit or edit of the changed files (`git log -1 --format=%ci -- <paths>`, and any uncommitted edit). If not, build them (next point) or download the CI `packages-amd64` artifact (last point);
    - were built as the release builds them: `CFLAGS='-march=x86-64 -mtune=generic' CXXFLAGS='-march=x86-64 -mtune=generic' make package BUILD_TYPE=Release CMAKE_ARGS=-DBIOPASS_TPM12=ON`. Without `-DBIOPASS_TPM12=ON` the TPM 1.2 check is skipped.
    - need glibc 2.39 or older. `python3 .github/scripts/check_glibc.py 2.39` with no paths checks the build outputs under `auth/build` and `app/src-tauri/target`, not the packages in `PKG_DIR`. For a package, unpack it and pass its ELF files (not `biopass-migrate`, a shell script):
      ```sh
@@ -30,7 +30,7 @@ How the checks work, their variables and exit codes: [test/README.md](../../../t
        "$d/lib/security/*.so" "$d/usr/bin/biopass" "$d/usr/bin/biopass-helper" "$d/usr/libexec/biopass/*" \
        "$d/usr/lib/biopass/*.so*" "$d/usr/lib/biopass/libcamera/ipa/*.so" "$d/usr/lib/biopass/libcamera/softisp_ipa_proxy"
      ```
-     On a host with glibc newer than 2.39 (`ldd --version`) a local build can bind newer symbols, and the install check then fails on Ubuntu 24.04 and Debian 13 for a reason that is not in the change. Use packages built by CI instead: the `packages` artifact of the PR's CI run (`gh run download <run-id> -n packages -D <dir>`, then `PKG_DIR=<dir>`), and check that the run's commit is the one under test. CI builds that artifact only when the PR touches packaging paths.
+     On a host with glibc newer than 2.39 (`ldd --version`) a local build can bind newer symbols, and the install check then fails on Ubuntu 24.04 and Debian 13 for a reason that is not in the change. Use packages built by CI instead: the `packages-amd64` artifact of the PR's CI run (`gh run download <run-id> -n packages-amd64 -D <dir>`, then `PKG_DIR=<dir>`), and check that the run's commit is the one under test. CI builds that artifact only when the PR touches packaging paths.
 
 If there are no packages built from this change and you can neither build them nor download them, run only `verify-build` and list `verify-pkg` and `vm-verify` under **Not run** with "no packages built from this change".
 

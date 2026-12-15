@@ -46,7 +46,9 @@ jobs:
   build:
     name: ${{ matrix.arch }}
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
-    timeout-minutes: 45
+    # With no cache (main's are evicted after a week unused) it builds
+    # libcamera, ONNX Runtime and the Rust release profile from nothing.
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -131,6 +133,8 @@ jobs:
 
       # make stamps VERSION into Cargo.toml for the build and restores it
       # after. A plain X.Y.Z takes the stable path of `make package`.
+      # BUILD_TESTS=OFF: the restored auth/build may come from ci.yml's
+      # native job, whose CMake cache has the tests on.
       - name: Build & package
         run: |
           bundle=app/src-tauri/target/release/bundle
@@ -141,7 +145,7 @@ jobs:
             python3 .github/scripts/package-payload.py "$payload" "$key"
             export TAURI_BUNDLE_CONFIG="$payload/tauri-bundle.json"
           fi
-          make package BUILD_TYPE=Release VERSION="$VERSION" CMAKE_ARGS=-DBIOPASS_TPM12=ON
+          make package BUILD_TYPE=Release VERSION="$VERSION" CMAKE_ARGS="-DBIOPASS_TPM12=ON -DBUILD_TESTS=OFF"
           if [[ "$BUNDLE_REPOSITORIES" == true ]]; then
             python3 .github/scripts/package-payload.py "$payload" "$key" --bundle "$bundle" --version "$VERSION" --arch "$ARCH"
           fi
