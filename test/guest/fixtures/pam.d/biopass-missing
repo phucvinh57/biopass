@@ -1,0 +1,4 @@
+# Test-only service naming a module that does not exist: shows what a module
+# that fails to load looks like, so the real check can tell the difference.
+auth     required  libbiopass_pam_does_not_exist.so
+account  required  pam_permit.so

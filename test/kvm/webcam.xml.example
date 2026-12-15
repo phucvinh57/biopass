@@ -1,0 +1,11 @@
+<!-- Passes a USB webcam through to a biopass-verify-* VM. Not attached
+     automatically: copy this to test/vms/webcam.xml, put your camera's IDs
+     from `lsusb` (ID vvvv:pppp) in, then attach it to one running VM:
+       virsh -c qemu:///system attach-device biopass-verify-<distro> test/vms/webcam.xml --live
+     and detach it the same way with detach-device. See test/README.md. -->
+<hostdev mode='subsystem' type='usb' managed='yes'>
+  <source>
+    <vendor id='0xVVVV'/>
+    <product id='0xPPPP'/>
+  </source>
+</hostdev>

@@ -54,6 +54,17 @@ jobs:
           dir="$RUNNER_TEMP/debs"
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "$dir" \
             --pattern "biopass_${version}_amd64.deb" --pattern "biopass_${version}_arm64.deb"
+          # Releases before the dlopen change link libtspi, which the PKGBUILD
+          # no longer depends on: publishing one would leave the helper unable
+          # to start on Arch without trousers.
+          command -v readelf >/dev/null
+          dpkg-deb -x "$dir/biopass_${version}_amd64.deb" "$RUNNER_TEMP/deb-amd64"
+          if find "$RUNNER_TEMP/deb-amd64" -type f -exec readelf -d {} + 2>/dev/null | grep -q 'NEEDED.*libtspi'; then
+            if ! grep -q "^depends=.*'trousers'" aur/PKGBUILD; then
+              echo "$tag links libtspi but aur/PKGBUILD does not depend on trousers. Release a version built with the dlopen change first." >&2
+              exit 1
+            fi
+          fi
           {
             echo "version=$version"
             echo "amd64=$(sha256sum "$dir/biopass_${version}_amd64.deb" | cut -d' ' -f1)"

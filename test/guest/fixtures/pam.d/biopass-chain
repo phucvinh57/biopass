@@ -1,0 +1,9 @@
+# Test-only service for Fedora: Biopass in front of system-auth, where the
+# Debian profile puts it, without editing the files authselect owns.
+auth      [success=done default=ignore]  libbiopass_pam.so
+auth      include                        system-auth
+account   include                        system-auth
+# Never reached after a password change: pam_unix.so is "sufficient" in
+# Fedora's system-auth (docs/PAM.md). Kept to check it does no harm.
+password  include                        system-auth
+password  optional                       libbiopass_pam.so

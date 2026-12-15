@@ -30,6 +30,6 @@ Optional arguments:
 ```
 
 Notes:
-- Default models are loaded from `auth/face/models`.
+- Default models are loaded from `auth/face/models`. Download them with `auth/face/fetch-models.sh`.
 - The CLI uses the largest face in each image.
 - It prints the similarity score and match result.

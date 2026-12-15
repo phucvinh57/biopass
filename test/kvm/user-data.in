@@ -1,0 +1,79 @@
+#cloud-config
+# Template for the cloud-init seed of a biopass-verify-* VM. test/kvm/vm.sh
+# fills in the @...@ fields; the result lands in test/vms/ (git-ignored).
+#
+# - tester: the harness's control account. Key-only SSH and NOPASSWD sudo,
+#   so a broken PAM stack never locks the harness out. No password.
+# - The PAM checks target bpuser, which they create themselves.
+# - /var/lib/biopass-provisioned is written last: test/guest/guard.sh only
+#   lets the checks run where it exists.
+# The hostname is set by biopass-provision, once systemd is up: cloud-init's
+# set_hostname runs hostnamectl before D-Bus is up on Fedora and fails.
+preserve_hostname: true
+users:
+  - name: tester
+    shell: /bin/bash
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    lock_passwd: true
+    ssh_authorized_keys:
+      - @SSH_KEY@
+ssh_pwauth: false
+write_files:
+  - path: /usr/local/sbin/biopass-provision
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      # Installs the @PROFILE@ profile packages. Written by test/kvm/vm.sh.
+      set -euxo pipefail
+      family=@FAMILY@
+      profile=@PROFILE@
+      pkgs="@PKGS@"
+      dm=@DM_SERVICE@
+      # The domain name without "biopass-verify-", resolvable for sudo.
+      hostnamectl set-hostname @HOSTNAME@
+      getent hosts @HOSTNAME@ >/dev/null || echo "127.0.1.1 @HOSTNAME@" >>/etc/hosts
+      # Headless gets the bare packages; a desktop needs what they recommend.
+      deb_opts=--no-install-recommends rpm_opts=--setopt=install_weak_deps=False
+      if [ "$profile" = desktop ]; then deb_opts="" rpm_opts=""; fi
+      case "$family" in
+        deb)
+          export DEBIAN_FRONTEND=noninteractive
+          # Background apt runs would hold the dpkg lock during the checks.
+          systemctl disable --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service || true
+          systemctl mask apt-daily.service apt-daily-upgrade.service || true
+          apt-get update -q
+          # shellcheck disable=SC2086
+          apt-get install -y $deb_opts $pkgs
+          ;;
+        fedora)
+          systemctl disable --now dnf-makecache.timer || true
+          # shellcheck disable=SC2086
+          dnf -y install $rpm_opts $pkgs
+          ;;
+        arch)
+          pacman-key --init
+          pacman-key --populate archlinux
+          # shellcheck disable=SC2086
+          pacman -Syu --noconfirm --needed $pkgs
+          # makepkg refuses root; 10-install builds the AUR package as
+          # builder too, as in the container image.
+          id builder >/dev/null 2>&1 || useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: /usr/bin/pacman' >/etc/sudoers.d/builder
+          chmod 0440 /etc/sudoers.d/builder
+          rm -rf /tmp/pamtester
+          runuser -u builder -- git clone -q https://aur.archlinux.org/pamtester.git /tmp/pamtester
+          runuser -u builder -- git -C /tmp/pamtester checkout -q @PAMTESTER_COMMIT@
+          (cd /tmp/pamtester && runuser -u builder -- env HOME=/home/builder makepkg --noconfirm)
+          pacman -U --noconfirm /tmp/pamtester/pamtester-[0-9]*.pkg.tar.zst
+          rm -rf /tmp/pamtester
+          ;;
+      esac
+      if [ "$profile" = desktop ]; then
+        systemctl set-default graphical.target
+        systemctl enable "$dm"
+      fi
+      # Read by test/guest/50-desktop.sh.
+      printf 'PROFILE=%s\nDM_SERVICE=%s\nDM_PAM=%s\n' "$profile" "$dm" @DM_PAM@ \
+        >/var/lib/biopass-provisioned
+runcmd:
+  - [/usr/local/sbin/biopass-provision]

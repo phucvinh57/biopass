@@ -1,0 +1,172 @@
+name: Verify install
+
+# Installs the built packages in a container per distro and runs the checks
+# of test/README.md (`make verify-pkg`): install, PAM fail-closed, TPM 1.2,
+# uninstall. ci.yml calls it on packaging pull requests and release.yaml
+# before publishing; run it by hand to re-check one distro against packages
+# an earlier run built (run-id) or a release (release-tag), without a rebuild.
+on:
+  workflow_dispatch:
+    inputs:
+      distros:
+        description: 'JSON list of distros, e.g. ["arch"] (names from test/distros/, or nix)'
+        required: false
+        type: string
+        default: '["ubuntu-24.04","ubuntu-26.04","debian-13","fedora-45","arch","nix"]'
+      checks:
+        description: "Comma list of install, pam, tpm, uninstall"
+        required: false
+        type: string
+        default: install,pam,tpm,uninstall
+      artifact:
+        description: "Artifact holding the .deb/.rpm (of this run, or of run-id)"
+        required: false
+        type: string
+        default: packages-amd64
+      run-id:
+        description: "Take the artifact from this earlier workflow run"
+        required: false
+        type: string
+        default: ""
+      release-tag:
+        description: "Take the packages from this published release instead"
+        required: false
+        type: string
+        default: ""
+  workflow_call:
+    inputs:
+      distros:
+        required: false
+        type: string
+        default: '["ubuntu-24.04","ubuntu-26.04","debian-13","fedora-45","arch","nix"]'
+      checks:
+        required: false
+        type: string
+        default: install,pam,tpm,uninstall
+      artifact:
+        required: false
+        type: string
+        default: packages-amd64
+      run-id:
+        required: false
+        type: string
+        default: ""
+      release-tag:
+        required: false
+        type: string
+        default: ""
+
+# actions: read downloads an artifact of another run (run-id).
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  verify:
+    name: verify-pkg ${{ matrix.distro }}
+    runs-on: ubuntu-26.04
+    # Cold runs pull the base images, build the AUR deps on Arch and download
+    # the Nix closure (a few GB).
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: ${{ fromJSON(inputs.distros) }}
+    env:
+      DISTRO: ${{ matrix.distro }}
+      CHECKS: ${{ inputs.checks }}
+      ARTIFACT: ${{ inputs.artifact }}
+      RUN_ID: ${{ inputs.run-id }}
+      RELEASE_TAG: ${{ inputs.release-tag }}
+      CONTAINER_ENGINE: podman
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # These end up as make variables, which make would expand: allow plain
+      # names only.
+      - name: Check the inputs
+        run: |
+          [[ "$DISTRO" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || { echo "bad distro: '$DISTRO'" >&2; exit 1; }
+          [[ "$CHECKS" =~ ^[a-z]+(,[a-z]+)*$ ]] || { echo "bad checks: '$CHECKS'" >&2; exit 1; }
+          [[ -z "$RUN_ID" || "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "bad run-id: '$RUN_ID'" >&2; exit 1; }
+          case "$RELEASE_TAG" in -* | *[!A-Za-z0-9._+-]*) echo "bad release-tag: '$RELEASE_TAG'" >&2; exit 1 ;; esac
+          if [[ -n "$RUN_ID" && -n "$RELEASE_TAG" ]]; then
+            echo "give run-id or release-tag, not both" >&2
+            exit 1
+          fi
+          echo "PKG_DIR=$RUNNER_TEMP/pkgs" >> "$GITHUB_ENV"
+
+      - name: Download the packages (this run)
+        if: inputs.release-tag == '' && inputs.run-id == ''
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.artifact }}
+          path: ${{ env.PKG_DIR }}
+
+      - name: Download the packages (run ${{ inputs.run-id }})
+        if: inputs.release-tag == '' && inputs.run-id != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.artifact }}
+          path: ${{ env.PKG_DIR }}
+          run-id: ${{ inputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Download the packages (release ${{ inputs.release-tag }})
+        if: inputs.release-tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir "$PKG_DIR" \
+            --pattern '*_amd64.deb' --pattern '*.x86_64.rpm'
+
+      - name: Show the packages
+        run: ls -l "$PKG_DIR"
+
+      # The scripts take podman, else docker; pin podman so every distro runs
+      # the same way as locally.
+      - name: Container engine
+        run: |
+          if ! command -v podman >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y podman
+          fi
+          podman version
+
+      - name: Reproduce locally
+        if: always()
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          if [[ -n "$RELEASE_TAG" ]]; then
+            fetch="gh release download $RELEASE_TAG -R $GITHUB_REPOSITORY -p '*_amd64.deb' -p '*.x86_64.rpm' -D pkgs"
+          else
+            fetch="gh run download ${RUN_ID:-$GITHUB_RUN_ID} -R $GITHUB_REPOSITORY -n $ARTIFACT -D pkgs"
+          fi
+          checks=""
+          [[ "$CHECKS" == install,pam,tpm,uninstall ]] || checks=" CHECKS=$CHECKS"
+          {
+            echo "### Reproduce $DISTRO locally"
+            echo
+            echo "At commit \`$SHA\`:"
+            echo
+            echo '```sh'
+            echo "$fetch && make verify-pkg DISTRO=$DISTRO PKG_DIR=pkgs$checks"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # make exits 2 for any failing recipe; run.sh prints its own code
+      # (1 failed, 2 usage, 77 nothing ran) on its last line.
+      - name: make verify-pkg
+        run: make verify-pkg DISTRO="$DISTRO" CHECKS="$CHECKS" PKG_DIR="$PKG_DIR"
+
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: verify-install-${{ matrix.distro }}
+          path: build/verify/
+          if-no-files-found: warn
+          overwrite: true

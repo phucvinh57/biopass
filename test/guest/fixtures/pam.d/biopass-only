@@ -1,0 +1,3 @@
+# Test-only service: the Biopass module alone. Installed inside test guests.
+auth     required  libbiopass_pam.so
+account  required  pam_permit.so

@@ -1,0 +1,187 @@
+name: Build packages
+
+# Builds the .deb and .rpm the way a release ships them: same runners, CFLAGS,
+# CMAKE_ARGS and glibc check. ci.yml calls it for packaging pull requests
+# (amd64, tested by verify-install) and on main (both arches), release.yaml
+# for the release itself.
+#
+# Caches are saved by runs on main only. Pull requests and tags restore them
+# and never save: a PR cache can't be shared with other PRs and would push
+# main's caches out, and a tag cache can't be restored by any other tag.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Package version, e.g. 2.1.0 or 2.1.0-rc1"
+        required: true
+        type: string
+      arches:
+        description: 'JSON list of amd64, arm64'
+        required: false
+        type: string
+        default: '["amd64"]'
+      artifact-prefix:
+        description: "The packages are uploaded as <prefix>-<arch>"
+        required: false
+        type: string
+        default: packages
+      bundle-repositories:
+        description: "Bundle the apt/rpm repository setup; needs the package-public-key artifact of this run"
+        required: false
+        type: boolean
+        default: false
+      extras:
+        description: "Added to the artifact: none or sha256sums"
+        required: false
+        type: string
+        default: none
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: ${{ matrix.arch }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-26.04-arm' || 'ubuntu-26.04' }}
+    # With no cache (main's are evicted after a week unused) it builds
+    # libcamera, ONNX Runtime and the Rust release profile from nothing.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.arches) }}
+    # The amd64 image's GCC targets x86-64-v3 by default. Pin the baseline so
+    # the packages run on older x86-64 CPUs.
+    env:
+      CFLAGS: ${{ matrix.arch == 'amd64' && '-march=x86-64 -mtune=generic' || '' }}
+      CXXFLAGS: ${{ matrix.arch == 'amd64' && '-march=x86-64 -mtune=generic' || '' }}
+      VERSION: ${{ inputs.version }}
+      ARCH: ${{ matrix.arch }}
+      EXTRAS: ${{ inputs.extras }}
+      BUNDLE_REPOSITORIES: ${{ inputs.bundle-repositories }}
+      SAVE_CACHE: ${{ github.ref == 'refs/heads/main' }}
+    steps:
+      # VERSION ends up in make, sed and file names: allow version characters
+      # only.
+      - name: Check the inputs
+        run: |
+          case "$VERSION" in
+            "" | -* | *[!A-Za-z0-9._+-]*) echo "bad version: '$VERSION'" >&2; exit 1 ;;
+          esac
+          case "$ARCH" in
+            amd64 | arm64) ;;
+            *) echo "bad arch: '$ARCH'" >&2; exit 1 ;;
+          esac
+          case "$EXTRAS" in
+            none | sha256sums) ;;
+            *) echo "bad extras: '$EXTRAS'" >&2; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y librsvg2-dev libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev libpam0g-dev libcli11-dev rpm libarchive-tools pkg-config libturbojpeg0-dev libtss2-dev libtspi-dev libcrypt-dev meson ninja-build python3-jinja2 python3-yaml python3-ply libudev-dev libdrm-dev libegl-dev libgles-dev
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      # Caches below hold host-built objects: key them on the runner image.
+      - name: Runner image
+        id: image
+        run: echo "os=${ImageOS:?}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+          prefix-key: pkg-v1-${{ steps.image.outputs.os }}
+          shared-key: packages-${{ matrix.arch }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # The same key as ci.yml's native job.
+      - name: Restore the auth build
+        id: auth-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: auth/build
+          key: auth-v2-${{ steps.image.outputs.os }}-${{ runner.arch }}-${{ hashFiles('auth/BundleLibcamera.cmake', 'auth/PatchLibcameraNoCrypto.cmake', 'auth/Dependencies.cmake') }}
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Restore the Bun cache
+        id: bun-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('app/bun.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-bun-
+
+      - uses: actions/download-artifact@v8
+        if: inputs.bundle-repositories
+        with:
+          name: package-public-key
+          path: ${{ runner.temp }}/package-payload
+
+      # make stamps VERSION into Cargo.toml for the build and restores it
+      # after. A plain X.Y.Z takes the stable path of `make package`.
+      # BUILD_TESTS=OFF: the restored auth/build may come from ci.yml's
+      # native job, whose CMake cache has the tests on.
+      - name: Build & package
+        run: |
+          bundle=app/src-tauri/target/release/bundle
+          payload="$RUNNER_TEMP/package-payload"
+          key="$payload/RPM-GPG-KEY-biopass"
+          rm -rf "$bundle"
+          if [[ "$BUNDLE_REPOSITORIES" == true ]]; then
+            python3 .github/scripts/package-payload.py "$payload" "$key"
+            export TAURI_BUNDLE_CONFIG="$payload/tauri-bundle.json"
+          fi
+          make package BUILD_TYPE=Release VERSION="$VERSION" CMAKE_ARGS="-DBIOPASS_TPM12=ON -DBUILD_TESTS=OFF"
+          if [[ "$BUNDLE_REPOSITORIES" == true ]]; then
+            python3 .github/scripts/package-payload.py "$payload" "$key" --bundle "$bundle" --version "$VERSION" --arch "$ARCH"
+          fi
+          ls -R "$bundle"
+
+      # The runner's glibc is 2.43; the packages must still start on Debian 13
+      # (2.41) and Ubuntu 24.04 (2.39).
+      - name: Check the glibc floor
+        run: python3 .github/scripts/check_glibc.py 2.39 --require app/src-tauri/target/release/biopass
+
+      - name: Save the auth build
+        if: env.SAVE_CACHE == 'true' && steps.auth-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: auth/build
+          key: ${{ steps.auth-cache.outputs.cache-primary-key }}
+
+      - name: Save the Bun cache
+        if: env.SAVE_CACHE == 'true' && steps.bun-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ steps.bun-cache.outputs.cache-primary-key }}
+
+      - name: Stage the packages
+        run: |
+          out="$RUNNER_TEMP/packages"
+          mkdir "$out"
+          cp app/src-tauri/target/release/bundle/deb/*.deb app/src-tauri/target/release/bundle/rpm/*.rpm "$out/"
+          if [[ "$EXTRAS" == sha256sums ]]; then
+            (cd "$out" && sha256sum -- *.deb *.rpm > SHA256SUMS)
+          fi
+          ls -l "$out"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.artifact-prefix }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/packages/
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true

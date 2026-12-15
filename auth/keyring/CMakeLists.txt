@@ -12,17 +12,14 @@ add_library(biopass_keyring STATIC
 )
 
 # TPM 1.2 fallback (tpm12_seal.cc) reaches the TPM through tcsd with trousers.
-# Off by default so source builds don't need libtspi. Release and CI builds
-# turn it on; the deb/rpm/AUR/Nix packages depend on libtspi (trousers).
-option(BIOPASS_TPM12 "Build the TPM 1.2 keyring fallback (needs trousers)" OFF)
+# Off by default so source builds don't need the libtspi headers. Release and CI
+# builds turn it on. libtspi.so.1 is loaded with dlopen at run time, not
+# linked, so the packages don't depend on trousers.
+option(BIOPASS_TPM12 "Build the TPM 1.2 keyring fallback (needs trousers headers)" OFF)
 if(BIOPASS_TPM12)
     find_path(TSPI_INCLUDE_DIR
         NAMES tspi.h
         PATH_SUFFIXES tss
-        REQUIRED
-    )
-    find_library(TSPI_LIBRARY
-        NAMES tspi
         REQUIRED
     )
     target_compile_definitions(biopass_keyring PRIVATE BIOPASS_HAVE_TSPI=1)
@@ -30,9 +27,9 @@ if(BIOPASS_TPM12)
         ${TSPI_INCLUDE_DIR}
     )
     target_link_libraries(biopass_keyring PRIVATE
-        ${TSPI_LIBRARY}
+        ${CMAKE_DL_LIBS}
     )
-    message(STATUS "TPM 1.2 fallback: on (${TSPI_LIBRARY})")
+    message(STATUS "TPM 1.2 fallback: on (${TSPI_INCLUDE_DIR}/tspi.h, libtspi.so.1 loaded at run time)")
 else()
     message(STATUS "TPM 1.2 fallback: off (-DBIOPASS_TPM12=ON to enable)")
 endif()

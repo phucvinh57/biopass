@@ -22,11 +22,16 @@ jobs:
   changes:
     name: Detect changed areas
     runs-on: ubuntu-26.04
+    timeout-minutes: 5
     outputs:
       frontend: ${{ steps.filter.outputs.frontend }}
       shell: ${{ steps.filter.outputs.shell }}
       cpp: ${{ steps.filter.outputs.cpp }}
       rust: ${{ steps.filter.outputs.rust }}
+      packaging: ${{ steps.filter.outputs.packaging }}
+      build: ${{ steps.filter.outputs.build }}
+      arches: ${{ steps.filter.outputs.arches }}
+      distro: ${{ steps.filter.outputs.distro }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -39,6 +44,7 @@ jobs:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
           HEAD_SHA: ${{ github.sha }}
+          EVENT: ${{ github.event_name }}
         run: |
           base="${PR_BASE:-$PUSH_BEFORE}"
           all=false
@@ -65,6 +71,21 @@ jobs:
           match shell '^app/src-tauri/scripts/(deb|rpm)/|\.sh$'
           match cpp '^auth/|^Makefile$'
           match rust '^app/src-tauri/|^auth/|^Makefile$'
+          # Container checks (test/README.md): pull requests only, never on
+          # push to main.
+          if [ "$EVENT" = pull_request ]; then
+            match packaging '^app/src-tauri/scripts/|^app/src-tauri/tauri\.conf\.json$|^auth/(pam|core|keyring|store|models)/|^aur/|^nix/|^test/|^Makefile$|^\.github/workflows/(verify-(install|build)|build-packages)\.yaml$'
+            match distro '^auth/|^test/(container|distros|lib)/|^test/setup\.sh$|^Makefile$|^\.github/workflows/verify-build\.yaml$'
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo 'arches=["amd64"]' >> "$GITHUB_OUTPUT"
+          else
+            echo "packaging=false" >> "$GITHUB_OUTPUT"
+            echo "distro=false" >> "$GITHUB_OUTPUT"
+            # On main: fill the caches that pull requests and releases
+            # restore, and check that both arches still package.
+            match build '^app/src-tauri/|^auth/|^Makefile$|^\.github/workflows/build-packages\.yaml$'
+            echo 'arches=["amd64","arm64"]' >> "$GITHUB_OUTPUT"
+          fi
           cat "$GITHUB_OUTPUT"
 
   frontend:
@@ -72,21 +93,32 @@ jobs:
     needs: changes
     if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
 
       - uses: oven-sh/setup-bun@v2
 
-      - name: Cache Bun
-        uses: actions/cache@v5
+      # Caches are saved from main only: a pull request's own copy can't be
+      # shared with other pull requests and pushes main's caches out.
+      - name: Restore the Bun cache
+        id: bun-cache
+        uses: actions/cache/restore@v5
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('app/bun.lock') }}
-          restore-keys: ${{ runner.os }}-bun-
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('app/bun.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-bun-
 
       - name: Install dependencies
         working-directory: app
         run: bun install --frozen-lockfile
+
+      - name: Save the Bun cache
+        if: github.ref == 'refs/heads/main' && steps.bun-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ steps.bun-cache.outputs.cache-primary-key }}
 
       - name: Biome
         working-directory: app
@@ -105,6 +137,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.shell == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v6
 
@@ -121,16 +154,18 @@ jobs:
     # rust covers auth/ too: the Rust crate links the auth fingerprint lib.
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 45
     # The image's GCC targets x86-64-v3 (amd64v3 variant). Build what the
     # release ships: baseline x86-64, which the golden image hashes assume.
     env:
       CFLAGS: -march=x86-64 -mtune=generic
       CXXFLAGS: -march=x86-64 -mtune=generic
     steps:
-      # LFS models: C++ face tests, and the Rust test pinning their hashes.
       - uses: actions/checkout@v6
-        with:
-          lfs: true
+
+      # For the onnx_scan ctest and the Rust test pinning their hashes.
+      - name: Fetch the models
+        run: auth/face/fetch-models.sh
 
       - name: clang-format
         if: needs.changes.outputs.cpp == 'true'
@@ -169,11 +204,13 @@ jobs:
           prefix-key: ci-v1-${{ steps.image.outputs.os }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      - name: Cache auth build
-        uses: actions/cache@v5
+      # The same key as build-packages.yaml. Saved from main only, as above.
+      - name: Restore the auth build
+        id: auth-cache
+        uses: actions/cache/restore@v5
         with:
           path: auth/build
-          key: ci-${{ runner.os }}-${{ steps.image.outputs.os }}-auth-${{ hashFiles('auth/BundleLibcamera.cmake', 'auth/PatchLibcameraNoCrypto.cmake', 'auth/Dependencies.cmake') }}
+          key: auth-v2-${{ steps.image.outputs.os }}-${{ runner.arch }}-${{ hashFiles('auth/BundleLibcamera.cmake', 'auth/PatchLibcameraNoCrypto.cmake', 'auth/Dependencies.cmake') }}
 
       - name: Build auth and run C++ unit tests
         if: needs.changes.outputs.cpp == 'true'
@@ -193,14 +230,22 @@ jobs:
         if: needs.changes.outputs.cpp == 'true'
         run: sudo auth/build/test/fs_user/fs_user_test
 
+      - name: Save the auth build
+        if: github.ref == 'refs/heads/main' && steps.auth-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v5
+        with:
+          path: auth/build
+          key: ${{ steps.auth-cache.outputs.cache-primary-key }}
+
       - uses: oven-sh/setup-bun@v2
 
-      - name: Cache Bun
-        uses: actions/cache@v5
+      # Saved by the frontend and packages jobs on main.
+      - name: Restore the Bun cache
+        uses: actions/cache/restore@v5
         with:
           path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('app/bun.lock') }}
-          restore-keys: ${{ runner.os }}-bun-
+          key: ${{ runner.os }}-${{ runner.arch }}-bun-${{ hashFiles('app/bun.lock') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-bun-
 
       # Tauri's generate_context! needs app/dist to exist at compile time.
       - name: Build frontend
@@ -215,11 +260,48 @@ jobs:
         working-directory: app/src-tauri
         run: cargo test
 
+  # The deb/rpm as release.yaml builds them (the same workflow), so
+  # verify-install tests what would ship. On main it runs for both arches and
+  # saves the caches that pull requests and releases restore.
+  packages:
+    name: Packages
+    needs: changes
+    if: needs.changes.outputs.packaging == 'true' || needs.changes.outputs.build == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-packages.yaml
+    with:
+      version: 0.0.0
+      arches: ${{ needs.changes.outputs.arches }}
+      artifact-prefix: packages
+
+  # Install, PAM, TPM 1.2 and uninstall checks of those packages per distro.
+  verify-install:
+    name: Verify install
+    needs: [changes, packages]
+    if: needs.changes.outputs.packaging == 'true'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/verify-install.yaml
+    with:
+      artifact: packages-amd64
+
+  # Build and unit-test auth on Debian 13, Fedora 45 and Arch.
+  verify-build:
+    name: Verify build
+    needs: changes
+    if: needs.changes.outputs.distro == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/verify-build.yaml
+
   ci-ok:
     name: CI OK
-    needs: [changes, frontend, shell, native]
+    needs: [changes, frontend, shell, native, packages, verify-install, verify-build]
     if: always()
     runs-on: ubuntu-26.04
+    timeout-minutes: 5
     steps:
       - name: Check job results
         env:

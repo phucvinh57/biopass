@@ -26,7 +26,9 @@ const TASK: &str = "Models";
 const ANTI_SPOOFING_ARCHITECTURES: [&str; 2] = ["mobilenetv3", "minifasv2"];
 const PROGRESS_EVENT: &str = "model-download-progress";
 const DEFAULT_MODELS_EVENT: &str = "default-models-updated";
-const RELEASES_URL: &str = "https://github.com/phucvinh57/biopass/releases";
+/// Each built-in model is stored once, under its hash, next to the package
+/// repositories. auth/face/fetch-models.sh downloads from the same place.
+const MODELS_URL: &str = "https://packages.phucvinh57.dev/biopass/models";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 const PROGRESS_THROTTLE_MS: u128 = 150;
@@ -90,9 +92,9 @@ pub struct KnownModel {
     pub display_name: &'static str,
     pub task: ModelTask,
     pub architecture: Option<&'static str>,
-    /// Hex SHA-256 and byte size of the release asset: the Git LFS `oid`
-    /// and `size` of auth/face/models/<filename>. Update them together, and
-    /// with kBuiltinModels in auth/core/builtin_models.h.
+    /// Hex SHA-256 and byte size of the file in the models bucket
+    /// (MODELS_URL). Update them together, and with kBuiltinModels in
+    /// auth/core/builtin_models.h and auth/face/fetch-models.sh.
     pub sha256: &'static str,
     pub size: u64,
 }
@@ -535,7 +537,14 @@ fn download_dir() -> Result<PathBuf, String> {
 /// downgraded to plain http by a redirect. No overall timeout (big models
 /// on slow links are fine), but a stalled connection fails.
 fn http_client() -> Result<reqwest::Client, String> {
+    // The models host's bot protection can refuse a request with no
+    // User-Agent, which is reqwest's default.
     reqwest::Client::builder()
+        .user_agent(concat!(
+            "biopass/",
+            env!("CARGO_PKG_VERSION"),
+            " (+https://github.com/phucvinh57/biopass)"
+        ))
         .https_only(true)
         .connect_timeout(CONNECT_TIMEOUT)
         .read_timeout(READ_TIMEOUT)
@@ -625,14 +634,10 @@ async fn download(
     })
 }
 
-/// Built-ins come from this app version's own release first, so the pins
-/// always match. Dev builds (e.g. 1.4.1-116-g74b2960) have no such release
-/// (404) and fall back to the latest one.
-fn default_model_urls(version: &str, filename: &str) -> [String; 2] {
-    [
-        format!("{RELEASES_URL}/download/{version}/{filename}"),
-        format!("{RELEASES_URL}/latest/download/{filename}"),
-    ]
+/// The URL names the file by its pinned hash, so every app version gets the
+/// bytes its pins expect, whatever was released since.
+fn builtin_model_url(sha256: &str) -> String {
+    format!("{MODELS_URL}/{sha256}.onnx")
 }
 
 /// Plain http lets anyone on the path swap the model the PAM module will run.
@@ -753,17 +758,12 @@ async fn download_builtin(
     known: &'static KnownModel,
 ) -> Result<ToInstall, String> {
     let fail = |e: String| format!("Failed to download {}: {}", known.display_name, e);
-    for url in default_model_urls(env!("CARGO_PKG_VERSION"), known.filename) {
-        match download(client, &url, dir, known.size, |_, _| {}).await {
-            Ok(model) => {
-                verify_sha256(&model.sha256, known.sha256).map_err(fail)?;
-                return Ok(model);
-            }
-            Err(DownloadError::NotFound) => continue,
-            Err(e) => return Err(fail(e.into())),
-        }
-    }
-    Err(fail(DownloadError::NotFound.into()))
+    let url = builtin_model_url(known.sha256);
+    let model = download(client, &url, dir, known.size, |_, _| {})
+        .await
+        .map_err(|e| fail(e.into()))?;
+    verify_sha256(&model.sha256, known.sha256).map_err(fail)?;
+    Ok(model)
 }
 
 /// Installs the missing built-in models with one administrator prompt. If a
@@ -1263,21 +1263,33 @@ mod tests {
     }
 
     #[test]
-    fn default_model_urls_try_own_release_then_latest() {
+    fn builtin_model_url_is_named_by_hash() {
+        let known = known_model("minifas-v2").unwrap();
+        let url = builtin_model_url(known.sha256);
         assert_eq!(
-            default_model_urls("1.4.2", "minifas_v2.onnx"),
-            [
-                "https://github.com/phucvinh57/biopass/releases/download/1.4.2/minifas_v2.onnx",
-                "https://github.com/phucvinh57/biopass/releases/latest/download/minifas_v2.onnx",
-            ]
+            url,
+            "https://packages.phucvinh57.dev/biopass/models/af2381b88f38769222ed93379e12444e2a50814575de1c46170de570c55a42b6.onnx"
         );
-        for url in default_model_urls(env!("CARGO_PKG_VERSION"), "m.onnx") {
-            assert!(require_https(&url).is_ok(), "{url}");
-        }
+        assert!(require_https(&url).is_ok(), "{url}");
     }
 
-    /// The release ships auth/face/models/*.onnx. When the real files are
-    /// checked out (not LFS pointers), the pins must match them.
+    #[test]
+    fn fetch_script_lists_every_builtin() {
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../auth/face/fetch-models.sh");
+        let script = std::fs::read_to_string(script).unwrap();
+        let listed: Vec<&str> = script
+            .lines()
+            .filter(|line| line.starts_with("fetch "))
+            .collect();
+        let expected: Vec<String> = KNOWN_MODELS
+            .iter()
+            .map(|m| format!("fetch {} {}", m.filename, m.sha256))
+            .collect();
+        assert_eq!(listed, expected);
+    }
+
+    /// auth/face/fetch-models.sh downloads auth/face/models/*.onnx. When the
+    /// files are there, the pins must match them.
     #[test]
     fn builtin_pins_match_repo_models() {
         let repo_models = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../auth/face/models");

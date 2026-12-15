@@ -43,6 +43,11 @@ stdenv.mkDerivation rec {
 
   nativeBuildInputs = [ dpkg autoPatchelfHook wrapGAppsHook3 ];
 
+  # The keyring tools dlopen libtspi.so.1 for the TPM 1.2 fallback, so
+  # autoPatchelf can't see it: this puts trousers in their RUNPATH. TPM 1.2 also
+  # needs tcsd (services.tcsd).
+  runtimeDependencies = [ trousers ];
+
   buildInputs = [
     gtk3
     webkitgtk_4_1

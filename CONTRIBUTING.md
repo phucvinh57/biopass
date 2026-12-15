@@ -7,24 +7,29 @@
 ```bash
 git clone https://github.com/phucvinh57/biopass.git
 cd biopass
+auth/face/fetch-models.sh   # the ONNX models, for tests and the face CLIs
 ```
+
+The built-in models are not in the repository. Each is stored once at `https://packages.phucvinh57.dev/biopass/models/<sha256>.onnx`; the script downloads them into `auth/face/models/` (git-ignored) and the app downloads them from the same URLs. To change or add a built-in model, upload the file under its SHA-256, then update `KNOWN_MODELS` in `app/src-tauri/src/models.rs`, `auth/core/builtin_models.h` and the list in `auth/face/fetch-models.sh`.
 
 ### Install Dependencies
 
-**C++ backend** (CMake, PAM headers, CLI11, libjpeg-turbo, tpm2-tss and libxcrypt for keyring unlock, and libcamera's build tools):
+**C++ backend** (CMake, PAM headers, CLI11, libjpeg-turbo, tpm2-tss and libxcrypt for keyring unlock, glib/gio for fprintd and logind (D-Bus), and libcamera's build tools):
 
 ```bash
 sudo apt update
 sudo apt install cmake make g++ pkg-config libpam0g-dev libcli11-dev libturbojpeg0-dev \
-  libtss2-dev libcrypt-dev meson ninja-build python3-jinja2 python3-yaml python3-ply \
+  libtss2-dev libcrypt-dev libglib2.0-dev meson ninja-build python3-jinja2 python3-yaml python3-ply \
   libudev-dev libdrm-dev libegl-dev libgles-dev
 # Optional: swtpm, for the TPM seal/unseal test in `make test-auth`.
 sudo apt install swtpm
 # Optional: libtspi-dev (trousers), for the TPM 1.2 keyring fallback. Enable it
-# with `make build-auth CMAKE_ARGS="-DBIOPASS_TPM12=ON"`. The binaries then need
-# the trousers daemon (tcsd) at run time.
+# with `make build-auth CMAKE_ARGS="-DBIOPASS_TPM12=ON"`. The binaries load
+# libtspi.so.1 at run time and reach the TPM through the trousers daemon (tcsd).
 sudo apt install libtspi-dev
 ```
+
+Fedora and Arch package names (`glib2-devel` / `glib2` for glib, and so on) are in the `build` stage of [test/container/fedora.Containerfile](test/container/fedora.Containerfile) and [test/container/arch.Containerfile](test/container/arch.Containerfile).
 
 **Tauri app** ([Bun](https://bun.sh/), Rust, and system UI libraries):
 
@@ -54,6 +59,8 @@ cd app
 bun install
 bun run tauri dev
 ```
+
+**Distro checks** (optional, [test/README.md](test/README.md)): podman (or docker) for the container checks; for the VM checks also libvirt (`virsh`), `virt-install`, QEMU, `xorriso`, `swtpm`, `ssh-keygen`, `curl` and a usable `/dev/kvm`. `make verify-setup` (containers) and `make verify-setup MODE=vm` list what is missing and install it after asking.
 
 Do not test PAM changes on your real `/etc/pam.d`: read "System Lockout Warnings" in section 4 first.
 
@@ -123,7 +130,7 @@ If an agent wrote your PR, you are still its author: you answer review comments 
 
 ### Releases
 
-Pushing a stable tag (`X.Y.Z`) runs `.github/workflows/release.yaml`. It builds the `.deb`/`.rpm` packages on Ubuntu 26.04 runners, creates the GitHub release and publishes the apt/rpm repositories. The built binaries must keep glibc 2.39 as their floor (Ubuntu 24.04; Debian 13 has 2.41): the runners have 2.43, and a newer symbol version makes the package install but fail to start with ``version `GLIBC_2.43' not found``. `.github/scripts/check_glibc.py` fails the build job and the `native` CI job when a shipped binary goes over the floor. The floor moves with the build environment, not with the source: glibc 2.43 moved `sqrtf` and other float math to new symbols, which is why `auth/` builds with `-fno-math-errno`. Lower the requirement instead of raising the floor.
+Pushing a stable tag (`X.Y.Z`) runs `.github/workflows/release.yaml`. It builds the `.deb`/`.rpm` packages on Ubuntu 26.04 runners (`.github/workflows/build-packages.yaml`, the same build CI runs for packaging pull requests and on `main`), creates the GitHub release and publishes the apt/rpm repositories. The built binaries must keep glibc 2.39 as their floor (Ubuntu 24.04; Debian 13 has 2.41): the runners have 2.43, and a newer symbol version makes the package install but fail to start with ``version `GLIBC_2.43' not found``. `.github/scripts/check_glibc.py` fails that build and the `native` CI job when a shipped binary goes over the floor. The floor moves with the build environment, not with the source: glibc 2.43 moved `sqrtf` and other float math to new symbols, which is why `auth/` builds with `-fno-math-errno`. Lower the requirement instead of raising the floor.
 
 Then, from a tag or `main` and only for the latest stable release:
 
@@ -209,7 +216,7 @@ biopass/
 
 - `app/src/bindings.ts`: TypeScript types, typed commands and `CONFIG_LIMITS` (specta, tauri-specta). Don't edit it by hand.
 - `auth/test/config/defaults.yaml` and `limits.yaml`: the `config_golden` ctest checks the helper reads the same defaults and ranges (`auth/core/auth_config.h`). The C++ structs are hand-written, so change both sides.
-- `auth/test/config/builtin_models.yaml`: the built-in models and their SHA-256 pins (`KNOWN_MODELS` in `app/src-tauri/src/models.rs`). The `builtin_models` ctest checks `auth/core/builtin_models.h` against it.
+- `auth/test/config/builtin_models.yaml`: the built-in models and their SHA-256 pins (`KNOWN_MODELS` in `app/src-tauri/src/models.rs`). The `builtin_models` ctest checks `auth/core/builtin_models.h` against it. `auth/face/fetch-models.sh` has the same pins; the `fetch_script_lists_every_builtin` Rust test checks its list and `builtin_pins_match_repo_models` the files it downloaded.
 
 ### Where data lives
 
@@ -229,3 +236,16 @@ Editing your distro PAM include file (typically `/etc/pam.d/common-auth` on Debi
 - **Edit PAM files as root with `sudoedit`** (e.g. `sudoedit /etc/pam.d/common-auth`) and keep them owned by root. Never `chown` them to your user: whoever can write a PAM file can make `sudo` let them in without a password.
 - **Open a root shell before you edit** (`sudo -i` in another terminal; `sudo` itself goes through PAM) and keep it open while you test, so you can revert a broken change without authenticating again.
 - **Keep a rescue USB** to mount the filesystem and fix the config if you reboot into a locked system.
+
+### Testing in containers and VMs
+
+The repo tests packages without touching your own PAM setup. Throwaway podman containers check install, PAM fail-closed, the TPM 1.2 keyring and uninstall on every supported distro; test VMs made from the distros' cloud images add TPM 2.0, SELinux, real `sudo` and the login screen, and reset to a clean snapshot before each run.
+
+```bash
+make package CMAKE_ARGS=-DBIOPASS_TPM12=ON   # the packages under test
+make verify-pkg DISTRO=all                   # containers, every distro
+make verify-build DISTRO=arch                # build + unit tests on another distro
+make vm-verify DISTRO=fedora-45              # in the VM (created on first use)
+```
+
+CI runs the container checks on pull requests that touch PAM, keyring or packaging, and before each release. VM checks run only locally. Distros, variables, exit codes and the manual webcam steps: [test/README.md](test/README.md). In Claude Code, `/verify-distros` picks the checks for your change, and `/pre-pr` calls it for high-risk changes.

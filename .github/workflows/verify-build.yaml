@@ -1,0 +1,131 @@
+name: Verify build
+
+# Builds the auth code and runs its unit tests in a container per distro
+# (`make verify-build`, test/README.md). ci.yml calls it on pull requests
+# that touch auth/ or the build containers; run it by hand for one distro.
+#
+# The build dir is the podman volume biopass-verify-build-<distro>. It is
+# cached as a `podman volume export` tarball, saved only by a successful run
+# on the default branch: the push that changes one of the cache key's files,
+# or a manual run (Actions > Verify build > Run workflow on main). It is the
+# same "PRs don't evict main's cache" rule as ci.yml. Pull requests restore
+# it and never save: a PR-scoped cache can't be shared with other PRs, and
+# several GB per PR would push main's caches out.
+on:
+  # The files the cache key hashes: a change makes a new key, so fill it.
+  push:
+    branches: [main]
+    paths:
+      - test/distros/*.env
+      - test/container/*.Containerfile
+      - auth/BundleLibcamera.cmake
+      - auth/PatchLibcameraNoCrypto.cmake
+      - auth/Dependencies.cmake
+      - .github/workflows/verify-build.yaml
+  workflow_dispatch:
+    inputs:
+      distros:
+        description: 'JSON list of distros, e.g. ["arch"]'
+        required: false
+        type: string
+        default: '["debian-13","fedora-45","arch"]'
+      ref:
+        description: "Git ref to build (default: the run's commit)"
+        required: false
+        type: string
+        default: ""
+  workflow_call:
+    inputs:
+      distros:
+        required: false
+        type: string
+        default: '["debian-13","fedora-45","arch"]'
+      ref:
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: verify-build ${{ matrix.distro }}
+    runs-on: ubuntu-26.04
+    # A cold build (libcamera, ONNX Runtime, FetchContent) on a 4-core runner.
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        distro: ${{ fromJSON(inputs.distros || '["debian-13","fedora-45","arch"]') }}
+    env:
+      DISTRO: ${{ matrix.distro }}
+      VOLUME: biopass-verify-build-${{ matrix.distro }}
+      CONTAINER_ENGINE: podman
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      # For the onnx_scan ctest.
+      - name: Fetch the models
+        run: auth/face/fetch-models.sh
+
+      # It ends up as a make variable, which make would expand.
+      - name: Check the inputs
+        run: |
+          [[ "$DISTRO" =~ ^[a-z0-9][a-z0-9.-]*$ ]] || { echo "bad distro: '$DISTRO'" >&2; exit 1; }
+          echo "VOLUME_TAR=$RUNNER_TEMP/build-volume.tar" >> "$GITHUB_ENV"
+
+      - name: Container engine
+        run: |
+          if ! command -v podman >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y podman
+          fi
+          podman version
+
+      - name: Restore the build volume
+        id: cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ env.VOLUME_TAR }}
+          key: verify-build-v1-${{ matrix.distro }}-${{ hashFiles(format('test/distros/{0}.env', matrix.distro), 'test/container/*.Containerfile', 'auth/BundleLibcamera.cmake', 'auth/PatchLibcameraNoCrypto.cmake', 'auth/Dependencies.cmake') }}
+
+      - name: Import the build volume
+        if: steps.cache.outputs.cache-hit == 'true'
+        run: |
+          podman volume create "$VOLUME"
+          podman volume import "$VOLUME" "$VOLUME_TAR"
+          rm -f "$VOLUME_TAR"
+
+      # The runner has fewer cores than JOBS' default of 8, and --cpus may not
+      # exceed them.
+      - name: make verify-build
+        id: build
+        run: make verify-build DISTRO="$DISTRO" JOBS="$(nproc)"
+
+      - name: Export the build volume
+        id: export
+        if: >-
+          steps.build.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' &&
+          !inputs.ref && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') &&
+          github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        run: podman volume export "$VOLUME" --output "$VOLUME_TAR"
+
+      - name: Save the build volume
+        if: steps.export.outcome == 'success'
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ env.VOLUME_TAR }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Upload the logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: verify-build-${{ matrix.distro }}
+          path: build/verify/
+          if-no-files-found: warn
+          overwrite: true

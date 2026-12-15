@@ -22,7 +22,7 @@ Report these as **Important**:
 
 ## Ignored paths
 
-`app/src/routeTree.gen.ts`, `app/bun.lock`, `app/src-tauri/Cargo.lock`, `app/src-tauri/icons/**`, `assets/**`, `docs/images/**`, `auth/face/models/**`.
+`app/src/routeTree.gen.ts`, `app/bun.lock`, `app/src-tauri/Cargo.lock`, `app/src-tauri/icons/**`, `assets/**`, `docs/images/**`.
 
 ## Output format
 
