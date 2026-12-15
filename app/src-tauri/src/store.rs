@@ -561,4 +561,33 @@ mod tests {
     fn oversized_request_is_refused_before_asking_for_a_password() {
         assert!(apply(&vec![0u8; MAX_REQUEST_BYTES + 1]).is_err());
     }
+
+    /// Every message is shown to the user as it is, so each one is pinned.
+    #[test]
+    fn exit_messages_are_pinned() {
+        let pinned = [
+            (2, "Internal error: biopass-store was called with bad arguments."),
+            (3, "biopass-store must be started through pkexec."),
+            (4, "Biopass refused these settings, models or faces."),
+            (5, "Your settings were changed somewhere else. Reload them and try again."),
+            (6, "The saved data belongs to a previous account with the same user id."),
+            (9, "Could not write to /var/lib/biopass."),
+            (10, "Your account was not found."),
+            (11, "/var/lib/biopass has unsafe ownership or permissions."),
+            (126, "Authentication was cancelled."),
+            (127, "Not authorized. Biopass needs a polkit authentication agent to ask for the password."),
+        ];
+        for (code, message) in pinned {
+            assert_eq!(exit_message(Some(code)).as_deref(), Some(message));
+        }
+        assert_eq!(exit_message(Some(0)), None);
+        assert_eq!(
+            exit_message(Some(42)).as_deref(),
+            Some("biopass-store failed (exit code 42).")
+        );
+        assert_eq!(
+            exit_message(None).as_deref(),
+            Some("biopass-store was killed.")
+        );
+    }
 }

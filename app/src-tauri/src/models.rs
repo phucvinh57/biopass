@@ -1351,4 +1351,44 @@ mod tests {
         assert_eq!(hex_encode([]), "");
         assert_eq!(hex_encode([0x00, 0x0f, 0xa0, 0xff]), "000fa0ff");
     }
+
+    /// Every message is shown to the user as it is, so each one is pinned.
+    #[test]
+    fn exit_messages_are_pinned() {
+        let pinned = [
+            (2, "Internal error: biopass-models was called with bad arguments."),
+            (3, "biopass-models must be started through pkexec."),
+            (4, "The model could not be sent to biopass-models (too large, or it took too long)."),
+            (5, "The model file changed while it was being installed."),
+            (6, "Not a usable ONNX model. Models that keep their weights in a separate file are not supported."),
+            (7, "/var/lib/biopass/models has unsafe ownership or permissions."),
+            (8, "Could not write to /var/lib/biopass/models."),
+            (126, "Authentication was cancelled."),
+            (127, "Not authorized. Installing models needs an administrator's password."),
+        ];
+        for (code, message) in pinned {
+            assert_eq!(exit_message(Some(code)).as_deref(), Some(message));
+        }
+        assert_eq!(exit_message(Some(0)), None);
+        assert_eq!(
+            exit_message(Some(42)).as_deref(),
+            Some("biopass-models failed (exit code 42).")
+        );
+        assert_eq!(
+            exit_message(None).as_deref(),
+            Some("biopass-models was killed.")
+        );
+    }
+
+    /// download() relies on this text for a 404, with no special case.
+    #[test]
+    fn not_found_status_reads_as_before() {
+        assert_eq!(
+            format!(
+                "Download failed with status {}",
+                reqwest::StatusCode::NOT_FOUND
+            ),
+            "Download failed with status 404 Not Found"
+        );
+    }
 }

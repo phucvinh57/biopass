@@ -229,4 +229,35 @@ mod tests {
             PathBuf::from("/var/lib/biopass/keyring/1000.sealed")
         );
     }
+
+    /// Every message is shown to the user as it is, so each one is pinned.
+    #[test]
+    fn exit_messages_are_pinned() {
+        let pinned = [
+            (2, "Internal error: biopass-keyring was called with bad arguments."),
+            (3, "biopass-keyring must be started through pkexec."),
+            (4, "Wrong password."),
+            (5, "Your account has no local password (LDAP and SSSD accounts are not supported)."),
+            (6, "The password must be 1 to 128 bytes."),
+            (7, "No usable TPM was found on this computer. A TPM 1.2 needs the tcsd daemon (package trousers) and a Biopass build with its support."),
+            (8, "The TPM owner hierarchy has a password, so Biopass can't use the TPM."),
+            (9, "Biopass cannot bind the seal to PCR 7 on this TPM. Turn off \"Lock to Secure Boot settings\" and try again."),
+            (10, "The TPM could not seal the password."),
+            (11, "Could not write to /var/lib/biopass/keyring."),
+            (126, "Authentication was cancelled."),
+            (127, "Not authorized. Biopass needs a polkit authentication agent to save the password."),
+        ];
+        for (code, message) in pinned {
+            assert_eq!(exit_message(Some(code)).as_deref(), Some(message));
+        }
+        assert_eq!(exit_message(Some(0)), None);
+        assert_eq!(
+            exit_message(Some(42)).as_deref(),
+            Some("biopass-keyring failed (exit code 42).")
+        );
+        assert_eq!(
+            exit_message(None).as_deref(),
+            Some("biopass-keyring was killed.")
+        );
+    }
 }
