@@ -22,6 +22,11 @@ make_bundle() {
   mkdir -p "$dir/pkg"
   cp -R "$TEST_DIR/guest/." "$dir/"
   cp "$pkg" "$dir/pkg/"
+  # The settings a new store gets (20-pam) and the PAM guide whose Arch edit
+  # 20-pam and 90-uninstall apply word for word.
+  cp "$REPO_ROOT/auth/test/config/defaults.yaml" "$dir/fixtures/config.yaml"
+  mkdir -p "$dir/docs"
+  cp "$REPO_ROOT/docs/PAM.md" "$dir/docs/"
   case "$fmt" in
     deb | rpm) expected_files "$fmt" >"$dir/expected-files" ;;
     aur)

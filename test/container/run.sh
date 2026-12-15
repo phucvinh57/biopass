@@ -1,6 +1,6 @@
 #!/bin/bash
 # Host side of `make verify-pkg`: runs the guest checks in a fresh container.
-#   run.sh <distro|all> [checks]     env: PKG, PKG_DIR, KEEP=1
+#   run.sh <distro|all> [checks]     env: PKG, PKG_DIR, KEEP=1, SLOW=1
 # Exit: 0 pass, 1 a check failed, 2 usage or missing tool, 77 nothing ran.
 
 set -u
@@ -13,7 +13,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 . "$here/../lib/bundle.sh"
 
 distro=${1:-}
-checks=${2:-install,uninstall}
+checks=${2:-install,pam,tpm,uninstall}
 [ -n "$distro" ] || die "usage: run.sh <distro|all> [checks]"
 
 if [ "$distro" = all ]; then
@@ -71,7 +71,7 @@ log "[$distro] testing $(basename "$pkg")"
 make_bundle "$tmp/biopass-check" "$PKG_FMT" "$pkg"
 guest_cp "ctr:$name" "$tmp/biopass-check" /opt/biopass-check || die "cannot copy the checks into $name"
 
-guest_exec "ctr:$name" bash /opt/biopass-check/run.sh "$checks" 2>&1 | tee "$log_dir/summary.tap"
+guest_exec "ctr:$name" env SLOW="${SLOW:-}" bash /opt/biopass-check/run.sh "$checks" 2>&1 | tee "$log_dir/summary.tap"
 rc=${PIPESTATUS[0]}
 log "[$distro] exit $rc, log: $log_dir/summary.tap"
 exit "$rc"

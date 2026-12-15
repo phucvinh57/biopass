@@ -57,7 +57,13 @@ case "$GUEST_FAMILY" in
     fi
     ;;
   arch)
+    # Users who followed docs/PAM.md still have the system-auth edit when
+    # they uninstall: the password must keep working with the module gone.
+    check "docs/PAM.md system-auth edit is in place" arch_pam_edit
+    check_password_login "system-auth edited"
     check "pacman -Rns succeeds" pacman -Rns --noconfirm biopass-bin
+    check "system-auth edit is still in place" grep -q libbiopass_pam /etc/pam.d/system-auth
+    check "password login works with the module gone (login)" pam_auth login "$BP_PW"
     check_files_removed
     check "remove keeps user data" test -e /var/lib/biopass/.verify-marker
     ;;

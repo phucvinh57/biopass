@@ -1,7 +1,8 @@
 # Distro checks
 
-Checks that a built Biopass package installs, keeps password login working and
-uninstalls cleanly on each supported distro. They run in throwaway podman
+Checks that a built Biopass package installs, never lets anyone in when
+something is wrong, keeps password login working, seals the keyring password
+with a TPM 1.2 and uninstalls cleanly on each supported distro. They run in throwaway podman
 containers, never on your machine.
 
 ## Run
@@ -12,19 +13,22 @@ make verify-images                          # only rebuild the guest images
 make package CMAKE_ARGS=-DBIOPASS_TPM12=ON  # the packages to test, built as the release builds them
 make verify-pkg                             # every distro
 make verify-pkg DISTRO=fedora-45            # one distro
+make verify-pkg DISTRO=fedora-45 SLOW=1     # also wait out the helper timeout
 ```
 
 | Variable | Meaning |
 | --- | --- |
 | `DISTRO` | A name from [distros/](distros/), or `all` (default) |
-| `CHECKS` | Comma list of `install`, `uninstall` (default: both) |
+| `CHECKS` | Comma list of `install`, `pam`, `tpm`, `uninstall` (default: all four, always run in that order) |
+| `SLOW=1` | Also check that a hanging helper is killed at its 60 s timeout |
 | `PKG` | Package file to test instead of the newest one from `make package` |
 | `PKG_DIR` | Folder to take the newest package from |
 | `KEEP=1` | Leave the container running afterwards, to look around |
 | `CONTAINER_ENGINE` | `podman` (default when installed) or `docker` |
 
 Output is [TAP](https://testanything.org): one `ok` / `not ok` line per
-assertion, also saved to `build/verify/<time>-container-<distro>/summary.tap`.
+assertion (`# SKIP` with a reason when it can't run here, `# TODO` for a known
+product bug that does not fail the run), also saved to `build/verify/<time>-container-<distro>/summary.tap`.
 
 Exit code: `0` all passed, `1` a check failed, `2` missing tool or bad usage,
 `77` nothing ran. With `DISTRO=all` the worst result wins. These are the
@@ -52,9 +56,41 @@ AUR (`trousers`) are built from the AUR first, as an AUR helper would.
   `tauri.conf.json` is there, every binary resolves its libraries and symbols,
   `biopass-helper` starts, installing does not enable Biopass in PAM, PAM can
   load the module, and the module alone never authenticates anyone.
+- **pam** ([guest/20-pam.sh](guest/20-pam.sh)), against the module alone
+  ([fixtures/pam.d/biopass-only](guest/fixtures/pam.d/biopass-only)):
+  - P1 no store, P2 helper missing, P3 helper replaced by stubs that exit 1,
+    2 or 77, are killed, or hang (`SLOW=1`): never a success. A stub that
+    exits 0 must be a success, which proves the harness can see one.
+  - P4 a store made with `biopass-store apply`, with no camera, models or
+    fprintd, and the same with a group-writable config: never a success.
+  - P5 Biopass in the real stack, wired as users are told to: Debian/Ubuntu
+    `pam-auth-update --enable biopass` (and it must come before `pam_unix`),
+    Arch the exact `system-auth` edit from [docs/PAM.md](../docs/PAM.md)
+    (fails if Arch's stock file no longer matches the docs), Fedora the
+    [biopass-chain](guest/fixtures/pam.d/biopass-chain) service in front of
+    `system-auth`. With nothing enrolled, a failing helper, no helper and a
+    P4 store: the correct password is accepted and a wrong or empty one
+    rejected, for `sudo` and `login` (Fedora: `biopass-chain`). A matching
+    stub must skip the password, which proves Biopass is really in those
+    stacks.
+  - P6 changing the password still works, also without `biopass-keyring`.
+- **tpm** ([guest/30-tpm.sh](guest/30-tpm.sh)):
+  - T1 `biopass-keyring` exit codes from `auth/keyring/keyring_exit.h`:
+    usage 2, not root or not through pkexec 3, wrong password 4, empty input
+    6, no TPM 7 with no `.sealed` file left behind.
+  - T2 TPM 2.0 seal, `--pcr7`, re-seal after a password change and forget.
+    Needs `/dev/tpmrm0`, so it only runs in a VM and is skipped here.
+  - T3 TPM 1.2: installs swtpm, trousers and tpm-tools in the guest (not in
+    the image, so `install` still sees only the declared dependencies),
+    starts swtpm in TPM 1.2 mode with `tcsd -e` talking to it over TCP, takes
+    ownership with the well-known secrets, then seals and forgets. Skipped
+    when the package was built without `-DBIOPASS_TPM12=ON`, or where
+    tpm-tools is not packaged (Arch).
 - **uninstall** ([guest/90-uninstall.sh](guest/90-uninstall.sh)): removal
   takes Biopass out of PAM and deletes its files, user data in
-  `/var/lib/biopass` survives a remove and goes on a Debian purge.
+  `/var/lib/biopass` survives a remove and goes on a Debian purge. On Arch
+  the docs/PAM.md edit stays in `system-auth` while the package goes, as it
+  would for a user.
 
 At each step the test user's correct password must be accepted and a wrong one
 rejected: Biopass must never lock anyone out or let anyone in.
@@ -64,7 +100,8 @@ skipped there.
 
 ## Safety
 
-- Scripts in [guest/](guest/) install packages and edit `/etc/pam.d`. They
+- Scripts in [guest/](guest/) install packages, edit `/etc/pam.d` and replace
+  `biopass-helper` with stubs (put back by a trap). They
   refuse to run unless they are inside a test container
   ([guest/guard.sh](guest/guard.sh)). Do not work around the guard.
 - The host side only builds images, starts a container, copies files into it

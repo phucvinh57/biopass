@@ -80,7 +80,7 @@ clean: clean-auth clean-app
 
 # Container checks of the built packages: test/README.md.
 DISTRO ?= all
-CHECKS ?= install,uninstall
+CHECKS ?= install,pam,tpm,uninstall
 
 verify-setup:
 	@test/setup.sh
@@ -89,7 +89,7 @@ verify-images:
 	@test/setup.sh --images
 
 verify-pkg:
-	@test/container/run.sh $(DISTRO) $(CHECKS)
+	@SLOW="$(SLOW)" test/container/run.sh $(DISTRO) $(CHECKS)
 
 help:
 	@echo ""
@@ -114,6 +114,7 @@ help:
 	@echo "    VERSION        Package version (default: git tag or 0.1.0)"
 	@echo "    CMAKE_ARGS     Extra CMake flags, e.g. -DBIOPASS_TPM12=ON"
 	@echo "    DISTRO         verify-pkg: a name from test/distros/, or all (default)"
-	@echo "    CHECKS         verify-pkg: comma list (default: install,uninstall)"
+	@echo "    CHECKS         verify-pkg: comma list (default: install,pam,tpm,uninstall)"
+	@echo "    SLOW           verify-pkg: SLOW=1 adds the 60 s hanging-helper check"
 	@echo "    PKG, PKG_DIR   verify-pkg: package file or folder to test"
 	@echo ""
