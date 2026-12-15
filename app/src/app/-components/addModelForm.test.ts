@@ -3,6 +3,7 @@ import {
   type AddModelForm,
   modelNameFromPath,
   validateAddModelForm,
+  validateModelName,
 } from "./addModelForm";
 
 const fromUrl: AddModelForm = {
@@ -77,4 +78,10 @@ describe("modelNameFromPath", () => {
   test("a bare .onnx file name gives an empty name", () => {
     expect(modelNameFromPath("/m/.onnx")).toBe("");
   });
+});
+
+test("a model name must have something other than spaces", () => {
+  expect(validateModelName("")).toBe("Please enter a model name");
+  expect(validateModelName("   ")).toBe("Please enter a model name");
+  expect(validateModelName(" a ")).toBeNull();
 });

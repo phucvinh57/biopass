@@ -7,8 +7,13 @@ export interface AddModelForm {
   filePath: string;
 }
 
+export function validateModelName(name: string): string | null {
+  return name.trim() ? null : "Please enter a model name";
+}
+
 export function validateAddModelForm(form: AddModelForm): string | null {
-  if (!form.name.trim()) return "Please enter a model name";
+  const nameError = validateModelName(form.name);
+  if (nameError) return nameError;
   if (form.source === "url" && !form.url.trim())
     return "Please enter a download URL";
   if (form.source === "file" && !form.filePath)
