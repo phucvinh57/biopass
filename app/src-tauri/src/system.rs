@@ -97,8 +97,8 @@ fn is_capture_node(class_dir: &Path, udev_data: &Path) -> bool {
 
 const UDEV_DATA_DIR: &str = "/run/udev/data";
 
-fn udev_property(udev_data: &Path, usb: &Path, key: &str) -> Option<String> {
-    let dev = read_attr(usb, "dev")?;
+fn udev_property(udev_data: &Path, dir: &Path, key: &str) -> Option<String> {
+    let dev = read_attr(dir, "dev")?;
     let data = fs::read_to_string(udev_data.join(format!("c{dev}"))).ok()?;
     data.lines()
         .filter_map(|line| line.strip_prefix("E:")?.split_once('='))
@@ -107,11 +107,7 @@ fn udev_property(udev_data: &Path, usb: &Path, key: &str) -> Option<String> {
 }
 
 /// `device` links to the USB interface, whose parent is the USB device.
-fn describe(class_dir: &Path, name: &str) -> (String, String) {
-    describe_with(class_dir, name, Path::new(UDEV_DATA_DIR))
-}
-
-fn describe_with(class_dir: &Path, name: &str, udev_data: &Path) -> (String, String) {
+fn describe(class_dir: &Path, name: &str, udev_data: &Path) -> (String, String) {
     let interface = fs::canonicalize(class_dir.join("device")).ok();
     let label = interface
         .as_deref()
@@ -202,7 +198,7 @@ pub fn list_video_devices() -> Result<Vec<VideoDeviceInfo>, String> {
 
         let node = format!("/dev/{}", file_name);
         let name = read_attr(&class_dir, "name").unwrap_or_default();
-        let (label, details) = describe(&class_dir, &name);
+        let (label, details) = describe(&class_dir, &name, Path::new(UDEV_DATA_DIR));
         let mut aliases = vec![node.clone()];
         aliases.extend(links_to(&node, &by_id).into_iter().map(String::from));
         aliases.extend(links_to(&node, &by_path).into_iter().map(String::from));
@@ -225,8 +221,7 @@ pub fn list_video_devices() -> Result<Vec<VideoDeviceInfo>, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        describe, describe_with, is_capture_node, stable_path, usb_group, username_from,
-        video_device_sort_key,
+        describe, is_capture_node, stable_path, usb_group, username_from, video_device_sort_key,
     };
     use std::fs;
     use std::os::unix::fs::symlink;
@@ -399,6 +394,11 @@ mod tests {
         }
     }
 
+    /// A udev data directory with nothing in it, so no test reads the host's.
+    fn no_udev(root: &tempfile::TempDir) -> std::path::PathBuf {
+        root.path().join("no-udev")
+    }
+
     /// A sysfs-like tree: class/videoN/device -> usb/1-8/1-8:1.2.
     fn usb_node(root: &Path, removable: &str) -> std::path::PathBuf {
         let usb = root.join("usb/1-8");
@@ -425,7 +425,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let class = usb_node(root.path(), "fixed");
         assert_eq!(
-            describe(&class, "Integrated Camera: Integrated I"),
+            describe(&class, "Integrated Camera: Integrated I", &no_udev(&root)),
             (
                 "Integrated IR Camera".to_string(),
                 "Built-in · Generic Integrated Camera · USB port 1-8 · 5986:118c".to_string()
@@ -448,7 +448,7 @@ mod tests {
             )],
         );
         assert_eq!(
-            describe_with(&class, "", &udev).1,
+            describe(&class, "", &udev).1,
             "Built-in · 001:003 Bison Electronics Inc. Integrated Camera · USB port 1-8 · 5986:118c"
         );
     }
@@ -457,7 +457,7 @@ mod tests {
     fn describes_an_external_usb_camera() {
         let root = tempfile::tempdir().unwrap();
         let class = usb_node(root.path(), "removable");
-        assert!(describe(&class, "")
+        assert!(describe(&class, "", &no_udev(&root))
             .1
             .starts_with("External · Generic Integrated Camera"));
     }
@@ -471,10 +471,13 @@ mod tests {
         fs::create_dir_all(&class).unwrap();
         symlink(&interface, class.join("device")).unwrap();
         assert_eq!(
-            describe(&class, "unicam-image"),
+            describe(&class, "unicam-image", &no_udev(&root)),
             ("unicam-image".to_string(), String::new())
         );
-        assert_eq!(describe(&class, ""), ("Camera".to_string(), String::new()));
+        assert_eq!(
+            describe(&class, "", &no_udev(&root)),
+            ("Camera".to_string(), String::new())
+        );
     }
 
     #[test]

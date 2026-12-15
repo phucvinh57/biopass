@@ -97,8 +97,8 @@ fn check_password(password: &str) -> Result<(), String> {
 fn exit_message(code: Option<i32>) -> Option<String> {
     let msg = match code {
         Some(0) => return None,
-        Some(126) => "Authentication was cancelled.",
-        Some(127) => "Not authorized. Biopass needs a polkit authentication agent to save the password.",
+        Some(pkexec::EXIT_CANCELLED) => pkexec::CANCELLED,
+        Some(pkexec::EXIT_NOT_AUTHORIZED) => "Not authorized. Biopass needs a polkit authentication agent to save the password.",
         Some(2) => "Internal error: biopass-keyring was called with bad arguments.",
         Some(3) => "biopass-keyring must be started through pkexec.",
         Some(4) => "Wrong password.",
@@ -139,10 +139,8 @@ fn run_tool(args: &[&str], stdin_data: Option<&[u8]>) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn save_keyring_password(password: String, bind_pcr7: bool) -> Result<(), String> {
+    let checked = check_password(&password);
     let mut bytes = password.into_bytes();
-    let checked = std::str::from_utf8(&bytes)
-        .map_err(|e| e.to_string())
-        .and_then(check_password);
     if let Err(e) = checked {
         wipe(&mut bytes);
         return Err(e);

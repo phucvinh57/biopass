@@ -242,7 +242,7 @@ fn is_installed_in(root: &Path, sha256: &str) -> bool {
             .is_ok_and(|m| m.file_type().is_file())
 }
 
-fn is_installed(sha256: &str) -> bool {
+pub(crate) fn is_installed(sha256: &str) -> bool {
     is_installed_in(Path::new(STORE_ROOT), sha256)
 }
 
@@ -303,10 +303,6 @@ pub fn resolve_sha256(
     Ok(current_custom(pending, snap)?
         .get(id)
         .map(|m| m.sha256.clone()))
-}
-
-pub fn model_file_installed(sha256: &str) -> bool {
-    is_installed(sha256)
 }
 
 #[tauri::command]
@@ -552,49 +548,28 @@ fn http_client() -> Result<reqwest::Client, String> {
         .map_err(|e| format!("Failed to create HTTP client: {}", e))
 }
 
-enum DownloadError {
-    NotFound,
-    Failed(String),
-}
-
-impl From<DownloadError> for String {
-    fn from(e: DownloadError) -> String {
-        match e {
-            DownloadError::NotFound => "Download failed with status 404 Not Found".to_string(),
-            DownloadError::Failed(e) => e,
-        }
-    }
-}
-
 async fn download(
     client: &reqwest::Client,
     url: &str,
     dir: &Path,
     max_bytes: u64,
     mut on_progress: impl FnMut(u64, Option<u64>),
-) -> Result<ToInstall, DownloadError> {
-    let fail = DownloadError::Failed;
+) -> Result<ToInstall, String> {
     let response = client
         .get(url)
         .send()
         .await
-        .map_err(|e| fail(format!("Failed to start download: {}", e)))?;
-    if response.status() == reqwest::StatusCode::NOT_FOUND {
-        return Err(DownloadError::NotFound);
-    }
+        .map_err(|e| format!("Failed to start download: {}", e))?;
     if !response.status().is_success() {
-        return Err(fail(format!(
-            "Download failed with status {}",
-            response.status()
-        )));
+        return Err(format!("Download failed with status {}", response.status()));
     }
     let total = response.content_length();
     if let Some(total) = total {
-        check_size(total, max_bytes).map_err(fail)?;
+        check_size(total, max_bytes)?;
     }
 
     let mut file =
-        tempfile::tempfile_in(dir).map_err(|e| fail(format!("Failed to create temp file: {e}")))?;
+        tempfile::tempfile_in(dir).map_err(|e| format!("Failed to create temp file: {e}"))?;
     let mut hasher = Sha256::new();
     let mut downloaded: u64 = 0;
     let mut last_emit = Instant::now();
@@ -602,19 +577,17 @@ async fn download(
     let mut stream = response.bytes_stream();
 
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| fail(format!("Download error: {}", e)))?;
+        let chunk = chunk.map_err(|e| format!("Download error: {}", e))?;
         if !header_checked && !chunk.is_empty() {
             header_checked = true;
             if !looks_like_onnx(&chunk) {
-                return Err(fail(
-                    "Downloaded file does not look like a valid ONNX model".to_string(),
-                ));
+                return Err("Downloaded file does not look like a valid ONNX model".to_string());
             }
         }
         downloaded += chunk.len() as u64;
-        check_size(downloaded, max_bytes).map_err(fail)?;
+        check_size(downloaded, max_bytes)?;
         file.write_all(&chunk)
-            .map_err(|e| fail(format!("Failed to write model file: {}", e)))?;
+            .map_err(|e| format!("Failed to write model file: {}", e))?;
         hasher.update(&chunk);
 
         if last_emit.elapsed().as_millis() >= PROGRESS_THROTTLE_MS {
@@ -625,7 +598,7 @@ async fn download(
     on_progress(downloaded, total);
 
     if !header_checked {
-        return Err(fail("Downloaded file is empty".to_string()));
+        return Err("Downloaded file is empty".to_string());
     }
     Ok(ToInstall {
         sha256: hex_encode(hasher.finalize()),
@@ -761,7 +734,7 @@ async fn download_builtin(
     let url = builtin_model_url(known.sha256);
     let model = download(client, &url, dir, known.size, |_, _| {})
         .await
-        .map_err(|e| fail(e.into()))?;
+        .map_err(fail)?;
     verify_sha256(&model.sha256, known.sha256).map_err(fail)?;
     Ok(model)
 }

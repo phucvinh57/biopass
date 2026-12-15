@@ -408,7 +408,7 @@ fn detection_model_sha256(pending: &PendingState) -> Result<String, String> {
     let model_id = snap.config()?.methods.face.detection.model_id;
     let sha256 = models::resolve_sha256(&pending.lock(), &snap, &model_id)?
         .ok_or_else(|| format!("Detection model '{model_id}' is not in your model list"))?;
-    if !models::model_file_installed(&sha256) {
+    if !models::is_installed(&sha256) {
         return Err(format!(
             "Detection model '{model_id}' is not installed. Install the models first."
         ));
