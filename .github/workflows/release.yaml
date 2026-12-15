@@ -183,6 +183,11 @@ jobs:
           fi
           ls -R "$bundle"
 
+      # The runner's glibc is 2.43; the packages must still start on Debian 13
+      # (2.41) and Ubuntu 24.04 (2.39).
+      - name: Check the glibc floor
+        run: python3 .github/scripts/check_glibc.py 2.39 --require app/src-tauri/target/release/biopass
+
       - name: Stage release assets
         env:
           ARCH: ${{ matrix.arch }}
