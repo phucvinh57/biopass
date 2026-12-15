@@ -13,7 +13,7 @@ struct UserPaths {
   std::string home;
 };
 
-// `home` is only for importing Biopass 1.x data. There is no fallback
+// An entry without an absolute home is refused. There is no fallback
 // ($HOME, /etc): a user that can't be resolved has no Biopass data.
 std::optional<UserPaths> resolveUser(const std::string& username);
 

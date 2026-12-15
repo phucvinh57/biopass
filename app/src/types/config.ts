@@ -1,4 +1,4 @@
-// Generated from the Rust side (@/bindings). `_Serialize` shapes have every field present.
+// Types come from the generated @/bindings. `_Serialize` shapes have every field present.
 import type {
   BiopassConfig_Serialize,
   DownloadProgress_Serialize,

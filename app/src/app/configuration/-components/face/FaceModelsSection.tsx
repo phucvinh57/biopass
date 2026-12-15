@@ -7,7 +7,6 @@ import { AntiSpoofingSection } from "./AntiSpoofingSection";
 interface Props {
   detectionModels: Model[];
   recognitionModels: Model[];
-  /** Memoized: useModelFileStatus rechecks files when its identity changes. */
   antiSpoofModels: Model[];
 }
 

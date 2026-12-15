@@ -14,12 +14,13 @@
 
 namespace biopass {
 
-// Read with readRegularFile() so a device or FIFO is never loaded as a model.
+// A model's bytes, read from the store (makeEngineFromStore) or, in the test
+// tools, from a path (loadModelFile). Never a device or FIFO.
 struct ModelBytes {
   std::string data;
 };
 
-// For paths the caller may open directly (see core/user_file.h).
+// For the test tools: a path the caller may open directly. Regular files only.
 ModelBytes loadModelFile(const std::string& path);
 
 class OnnxSession {
