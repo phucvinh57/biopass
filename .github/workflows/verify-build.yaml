@@ -5,12 +5,23 @@ name: Verify build
 # that touch auth/ or the build containers; run it by hand for one distro.
 #
 # The build dir is the podman volume biopass-verify-build-<distro>. It is
-# cached as a `podman volume export` tarball, saved only by a successful
-# manual run on the default branch (Actions > Verify build > Run workflow on
-# main), the same "PRs don't evict main's cache" rule as ci.yml. Pull
-# requests restore it and never save: a PR-scoped cache can't be shared with
-# other PRs, and several GB per PR would push main's caches out.
+# cached as a `podman volume export` tarball, saved only by a successful run
+# on the default branch: the push that changes one of the cache key's files,
+# or a manual run (Actions > Verify build > Run workflow on main). It is the
+# same "PRs don't evict main's cache" rule as ci.yml. Pull requests restore
+# it and never save: a PR-scoped cache can't be shared with other PRs, and
+# several GB per PR would push main's caches out.
 on:
+  # The files the cache key hashes: a change makes a new key, so fill it.
+  push:
+    branches: [main]
+    paths:
+      - test/distros/*.env
+      - test/container/*.Containerfile
+      - auth/BundleLibcamera.cmake
+      - auth/PatchLibcameraNoCrypto.cmake
+      - auth/Dependencies.cmake
+      - .github/workflows/verify-build.yaml
   workflow_dispatch:
     inputs:
       distros:
@@ -46,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        distro: ${{ fromJSON(inputs.distros) }}
+        distro: ${{ fromJSON(inputs.distros || '["debian-13","fedora-45","arch"]') }}
     env:
       DISTRO: ${{ matrix.distro }}
       VOLUME: biopass-verify-build-${{ matrix.distro }}
@@ -97,7 +108,7 @@ jobs:
         id: export
         if: >-
           steps.build.outcome == 'success' && steps.cache.outputs.cache-hit != 'true' &&
-          inputs.ref == '' && github.event_name == 'workflow_dispatch' &&
+          !inputs.ref && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') &&
           github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
         run: podman volume export "$VOLUME" --output "$VOLUME_TAR"
 

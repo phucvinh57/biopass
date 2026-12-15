@@ -35,8 +35,8 @@ Test packages built the way the release builds them: with
 glibc 2.39 at most (`python3 .github/scripts/check_glibc.py 2.39`). A host
 with a newer glibc than 2.39 can build binaries that fail the install check on
 Ubuntu 24.04 and Debian 13 for reasons that are not in the change. Then test
-the `packages` artifact CI builds for a pull request instead
-(`gh run download <run-id> -n packages -D pkgs`, then `PKG_DIR=pkgs`), or a
+the `packages-amd64` artifact CI builds for a pull request instead
+(`gh run download <run-id> -n packages-amd64 -D pkgs`, then `PKG_DIR=pkgs`), or a
 release's assets.
 
 Output is [TAP](https://testanything.org): one `ok` / `not ok` line per
@@ -326,10 +326,14 @@ For `make verify-build DISTRO=all`, add it to `BUILD_DISTROS` in
 [verify-install.yaml](../.github/workflows/verify-install.yaml) runs
 `make verify-pkg` per distro on pull requests that touch PAM, keyring,
 packaging, `aur/`, `nix/`, `test/` or the `Makefile` (against the deb/rpm the
-`native` job builds), and in the release workflow before anything is
+`packages` job builds with
+[build-packages.yaml](../.github/workflows/build-packages.yaml), the build
+the release uses), and in the release workflow before anything is
 published. [verify-build.yaml](../.github/workflows/verify-build.yaml) runs
 `make verify-build` on pull requests that touch `auth/` or the build
-containers. Nothing runs on push to `main` or on a schedule, and the VM
+containers. On push to `main` the checks do not run: only the caches are
+filled (the packages are built for both arches, and `verify-build` runs when
+a file of its cache key changes). Nothing runs on a schedule, and the VM
 checks are local only. Both workflows can be run by hand for one distro; a
 `verify-install` job's summary shows the command that reproduces it locally
-(`gh run download <run-id> -n packages -D pkgs && make verify-pkg DISTRO=<d> PKG_DIR=pkgs`).
+(`gh run download <run-id> -n packages-amd64 -D pkgs && make verify-pkg DISTRO=<d> PKG_DIR=pkgs`).

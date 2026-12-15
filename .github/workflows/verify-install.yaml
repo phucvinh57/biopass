@@ -22,7 +22,7 @@ on:
         description: "Artifact holding the .deb/.rpm (of this run, or of run-id)"
         required: false
         type: string
-        default: packages
+        default: packages-amd64
       run-id:
         description: "Take the artifact from this earlier workflow run"
         required: false
@@ -46,7 +46,7 @@ on:
       artifact:
         required: false
         type: string
-        default: packages
+        default: packages-amd64
       run-id:
         required: false
         type: string

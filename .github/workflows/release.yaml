@@ -24,12 +24,10 @@ on:
 permissions:
   contents: read
 
-env:
-  BUILD_TYPE: Release
-
 jobs:
   prepare:
     runs-on: ubuntu-26.04
+    timeout-minutes: 5
     outputs:
       release_tag: ${{ steps.get_version.outputs.tag }}
       version: ${{ steps.get_version.outputs.version }}
@@ -77,6 +75,7 @@ jobs:
     needs: prepare
     if: github.repository == 'phucvinh57/biopass' && needs.prepare.outputs.stable == 'true'
     runs-on: ubuntu-26.04
+    timeout-minutes: 5
     environment: package-repositories
     steps:
       - uses: actions/checkout@v6
@@ -101,113 +100,17 @@ jobs:
     if: >-
       !cancelled() && needs.prepare.result == 'success' &&
       (needs.export-key.result == 'success' || needs.export-key.result == 'skipped')
-    runs-on: ${{ matrix.runner }}
-    # The image's GCC targets x86-64-v3 by default. Pin the baseline so the
-    # packages run on older x86-64 CPUs.
-    env:
-      CFLAGS: ${{ matrix.cflags }}
-      CXXFLAGS: ${{ matrix.cflags }}
-    strategy:
-      max-parallel: 2
-      matrix:
-        include:
-          - runner: ubuntu-26.04
-            arch: amd64
-            cflags: -march=x86-64 -mtune=generic
-          - runner: ubuntu-26.04-arm
-            arch: arm64
-            cflags: ""
-
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          lfs: true
-
-      - name: Install system dependencies
-        if: contains(matrix.runner, 'ubuntu')
-        run: |
-          sudo apt update
-          sudo apt install -y librsvg2-dev libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev libpam0g-dev libcli11-dev rpm libarchive-tools pkg-config libturbojpeg0-dev libtss2-dev libtspi-dev libcrypt-dev meson ninja-build python3-jinja2 python3-yaml python3-ply libudev-dev libdrm-dev libegl-dev libgles-dev
-
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
-
-      # Caches below hold host-built objects: key them on the runner image.
-      - name: Runner image
-        id: image
-        run: echo "os=${ImageOS:?}" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Cargo registry
-        uses: actions/cache@v5
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            app/src-tauri/target
-          key: ${{ runner.os }}-${{ steps.image.outputs.os }}-${{ matrix.arch }}-cargo-${{ hashFiles('app/src-tauri/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-${{ steps.image.outputs.os }}-${{ matrix.arch }}-cargo-
-
-      - name: Cache libcamera build
-        uses: actions/cache@v5
-        with:
-          path: auth/build
-          key: ${{ runner.os }}-${{ steps.image.outputs.os }}-${{ matrix.arch }}-libcamera-${{ hashFiles('auth/BundleLibcamera.cmake', 'auth/PatchLibcameraNoCrypto.cmake', 'auth/Dependencies.cmake') }}
-
-      - name: Install Bun
-        uses: oven-sh/setup-bun@v2
-
-      - uses: actions/download-artifact@v8
-        if: needs.export-key.result == 'success'
-        with:
-          name: package-public-key
-          path: ${{ runner.temp }}/package-payload
-
-      # make stamps VERSION into Cargo.toml for the build and restores it after.
-      - name: Build & package
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-          ARCH: ${{ matrix.arch }}
-          BUNDLE_REPOSITORIES: ${{ needs.export-key.result == 'success' }}
-        run: |
-          bundle=app/src-tauri/target/release/bundle
-          payload="$RUNNER_TEMP/package-payload"
-          key="$payload/RPM-GPG-KEY-biopass"
-          rm -rf "$bundle"
-          if [[ "$BUNDLE_REPOSITORIES" == true ]]; then
-            python3 .github/scripts/package-payload.py "$payload" "$key"
-            export TAURI_BUNDLE_CONFIG="$payload/tauri-bundle.json"
-          fi
-          make package BUILD_TYPE="$BUILD_TYPE" VERSION="$VERSION" CMAKE_ARGS=-DBIOPASS_TPM12=ON
-          if [[ "$BUNDLE_REPOSITORIES" == true ]]; then
-            python3 .github/scripts/package-payload.py "$payload" "$key" --bundle "$bundle" --version "$VERSION" --arch "$ARCH"
-          fi
-          ls -R "$bundle"
-
-      # The runner's glibc is 2.43; the packages must still start on Debian 13
-      # (2.41) and Ubuntu 24.04 (2.39).
-      - name: Check the glibc floor
-        run: python3 .github/scripts/check_glibc.py 2.39 --require app/src-tauri/target/release/biopass
-
-      - name: Stage release assets
-        env:
-          ARCH: ${{ matrix.arch }}
-          REPLACE_PACKAGES: ${{ inputs.replace_packages }}
-        run: |
-          mkdir release-assets
-          cp app/src-tauri/target/release/bundle/deb/*.deb app/src-tauri/target/release/bundle/rpm/*.rpm release-assets/
-          if [[ "$REPLACE_PACKAGES" == true ]]; then
-            (cd release-assets && sha256sum *.deb *.rpm > SHA256SUMS)
-          elif [[ "$ARCH" == amd64 ]]; then
-            cp auth/face/models/*.onnx release-assets/
-          fi
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release-assets-${{ matrix.arch }}
-          path: release-assets/
-          compression-level: 0
-          if-no-files-found: error
-          overwrite: true
+    permissions:
+      contents: read
+    # The same build as CI's packages job. It restores the caches main saved
+    # and saves none: a tag's cache can't be restored by any other tag.
+    uses: ./.github/workflows/build-packages.yaml
+    with:
+      version: ${{ needs.prepare.outputs.version }}
+      arches: '["amd64","arm64"]'
+      artifact-prefix: release-assets
+      bundle-repositories: ${{ needs.export-key.result == 'success' }}
+      extras: ${{ inputs.replace_packages && 'sha256sums' || 'models' }}
 
   # Install, PAM, TPM 1.2 and uninstall checks of the amd64 packages on every
   # supported distro (test/README.md). A failure blocks the release and so
@@ -224,6 +127,7 @@ jobs:
   release:
     needs: [prepare, build, verify]
     runs-on: ubuntu-26.04
+    timeout-minutes: 15
     permissions:
       contents: write
     concurrency:
