@@ -3,6 +3,8 @@
 #include <sys/types.h>
 
 #include <cstddef>
+#include <functional>
+#include <optional>
 #include <string>
 
 namespace biopass {
@@ -61,6 +63,15 @@ int openOwnedFile(int dir, const std::string& name, uid_t owner, mode_t forbidde
                   size_t max_size);
 
 bool readAllFd(int fd, size_t max_size, std::string& out);
+
+// The regular file `name` in `dir` (AT_FDCWD for a path) of 1 to `max_size`
+// bytes, read with the caller's own permissions and no ownership check. Does
+// not follow a symlink or block on a FIFO.
+std::optional<std::string> readRegularFileAt(int dir, const std::string& name, size_t max_size);
+
+// Calls `each` with the name of every entry of `dir` except "." and "..",
+// until it returns false. False when `dir` cannot be listed.
+bool forEachDirEntry(int dir, const std::function<bool(const std::string& name)>& each);
 
 bool writeAllFd(int fd, const void* data, size_t len);
 

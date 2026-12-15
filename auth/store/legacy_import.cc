@@ -1,8 +1,6 @@
 #include "legacy_import.h"
 
-#include <dirent.h>
 #include <fcntl.h>
-#include <sys/stat.h>
 #include <unistd.h>
 #include <yaml-cpp/yaml.h>
 
@@ -19,46 +17,25 @@ namespace biopass {
 
 namespace {
 
-constexpr int kOpenFlags = O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC;
-
-std::optional<std::string> readRegular(UniqueFd fd, size_t max) {
-  struct stat st{};
-  std::string out;
-  if (!fd.ok() || fstat(fd.get(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
-      static_cast<size_t>(st.st_size) > max || !readAllFd(fd.get(), max, out)) {
-    return std::nullopt;
-  }
-  return out;
-}
-
 void readFaces(const std::string& dir_path, LegacyData& out) {
   UniqueFd dir(open(dir_path.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
   if (!dir.ok()) {
     return;
   }
-  const int dup_fd = dup(dir.get());
-  DIR* d = dup_fd >= 0 ? fdopendir(dup_fd) : nullptr;
-  if (d == nullptr) {
-    if (dup_fd >= 0) {
-      close(dup_fd);
-    }
+  std::vector<std::string> names;
+  if (!forEachDirEntry(dir.get(), [&](const std::string& name) {
+        if (!hasImageExtension(name)) {
+          return true;
+        }
+        if (!isFaceName(name)) {
+          out.warnings.push_back("face '" + name + "' skipped: unsupported file name");
+        } else if (names.size() < 4 * kMaxFaces) {
+          names.push_back(name);
+        }
+        return true;
+      })) {
     return;
   }
-  std::vector<std::string> names;
-  while (const struct dirent* entry = readdir(d)) {
-    const std::string name = entry->d_name;
-    if (!hasImageExtension(name)) {
-      continue;
-    }
-    if (!isFaceName(name)) {
-      out.warnings.push_back("face '" + name + "' skipped: unsupported file name");
-      continue;
-    }
-    if (names.size() < 4 * kMaxFaces) {
-      names.push_back(name);
-    }
-  }
-  closedir(d);
   std::sort(names.begin(), names.end());
 
   for (const std::string& name : names) {
@@ -67,8 +44,7 @@ void readFaces(const std::string& dir_path, LegacyData& out) {
                              " faces: the rest were skipped");
       break;
     }
-    std::optional<std::string> bytes =
-        readRegular(UniqueFd(openat(dir.get(), name.c_str(), kOpenFlags)), kMaxFaceBytes);
+    std::optional<std::string> bytes = readRegularFileAt(dir.get(), name, kMaxFaceBytes);
     if (!bytes || decodeImage(*bytes).empty()) {
       out.warnings.push_back("face '" + name + "' skipped: not a readable image");
       continue;
@@ -102,7 +78,7 @@ LegacyRead readLegacyData(const std::string& home, uid_t uid, gid_t gid, LegacyD
       return LegacyRead::Error;
     }
     const std::string config_path = home + "/.config/com.ticklab.biopass/config.yaml";
-    text = readRegular(UniqueFd(open(config_path.c_str(), kOpenFlags)), kMaxStoreConfigBytes);
+    text = readRegularFileAt(AT_FDCWD, config_path, kMaxStoreConfigBytes);
     if (!text) {
       return LegacyRead::NoConfig;
     }
@@ -119,8 +95,7 @@ LegacyRead readLegacyData(const std::string& home, uid_t uid, gid_t gid, LegacyD
 
     const FaceMethodConfig& face = parsed->methods.face;
     std::vector<std::string> custom;
-    for (const std::string* id : {&face.detection.model_id, &face.recognition.model_id,
-                                  &face.anti_spoofing.model.model_id}) {
+    for (const std::string* id : faceModelIds(face)) {
       if (!id->empty() && findBuiltinModel(*id) == nullptr) {
         custom.push_back(*id);
       }

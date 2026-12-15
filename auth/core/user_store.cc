@@ -1,6 +1,5 @@
 #include "user_store.h"
 
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/fs.h>
@@ -70,34 +69,23 @@ std::string emitMeta(const StoreMeta& meta) {
 
 bool listFaces(int dir, std::vector<std::string>& out) {
   out.clear();
-  const int dup_fd = dup(dir);
-  if (dup_fd < 0) {
-    return false;
-  }
-  DIR* d = fdopendir(dup_fd);
-  if (d == nullptr) {
-    close(dup_fd);
-    return false;
-  }
-  rewinddir(d);
-  bool ok = true;
-  while (const struct dirent* entry = readdir(d)) {
-    const std::string name = entry->d_name;
+  bool too_many = false;
+  const bool listed = forEachDirEntry(dir, [&](const std::string& name) {
     if (!isFaceName(name)) {
-      continue;
+      return true;
     }
-    if (out.size() == kMaxFaces) {
-      ok = false;
-      break;
+    too_many = out.size() == kMaxFaces;
+    if (!too_many) {
+      out.push_back(name);
     }
-    out.push_back(name);
-  }
-  closedir(d);
-  if (!ok) {
+    return !too_many;
+  });
+  if (!listed || too_many) {
     out.clear();
+    return false;
   }
   std::sort(out.begin(), out.end());
-  return ok;
+  return true;
 }
 
 // Never follows a symlink.
@@ -110,21 +98,12 @@ bool removeTree(int parent, const std::string& name, int depth = 2) {
     return false;
   }
   std::vector<std::string> entries;
-  const int dup_fd = dup(dir.get());
-  DIR* d = dup_fd >= 0 ? fdopendir(dup_fd) : nullptr;
-  if (d == nullptr) {
-    if (dup_fd >= 0) {
-      close(dup_fd);
-    }
+  if (!forEachDirEntry(dir.get(), [&](const std::string& child) {
+        entries.push_back(child);
+        return true;
+      })) {
     return false;
   }
-  while (const struct dirent* entry = readdir(d)) {
-    const std::string child = entry->d_name;
-    if (child != "." && child != "..") {
-      entries.push_back(child);
-    }
-  }
-  closedir(d);
   for (const std::string& child : entries) {
     if (unlinkat(dir.get(), child.c_str(), 0) == 0) {
       continue;
@@ -202,10 +181,17 @@ StoreState openUserDirAt(int users, uid_t owner, uid_t uid, UniqueFd& dir, Store
   return StoreState::Ok;
 }
 
+// One writer at a time for the whole users dir. Released when the fd closes.
+int lockUsers(int users) {
+  UniqueFd lock(openat(users, ".lock", O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600));
+  if (!lock.ok() || flock(lock.get(), LOCK_EX) != 0) {
+    return -1;
+  }
+  return lock.release();
+}
+
 bool modelsResolve(const BiopassConfig& config, const UserModels& models) {
-  const FaceMethodConfig& face = config.methods.face;
-  for (const std::string* id :
-       {&face.detection.model_id, &face.recognition.model_id, &face.anti_spoofing.model.model_id}) {
+  for (const std::string* id : faceModelIds(config.methods.face)) {
     if (!id->empty() && !models.resolve(*id)) {
       return false;
     }
@@ -300,8 +286,8 @@ ApplyResult applyStoreChange(const StoreRoot& root, const StoreUser& user,
   if (!users.ok()) {
     return errno == EPERM ? ApplyResult::Unsafe : ApplyResult::StorageError;
   }
-  UniqueFd lock(openat(users.get(), ".lock", O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600));
-  if (!lock.ok() || flock(lock.get(), LOCK_EX) != 0) {
+  const UniqueFd lock(lockUsers(users.get()));
+  if (!lock.ok()) {
     return ApplyResult::StorageError;
   }
 
@@ -311,22 +297,15 @@ ApplyResult applyStoreChange(const StoreRoot& root, const StoreUser& user,
   if (state == StoreState::Unsafe) {
     return ApplyResult::Unsafe;
   }
-  bool discard_old = false;
-  if (state == StoreState::Ok && old_meta.username != user.username) {
-    if (!change.replace_stale) {
-      return ApplyResult::StaleOwner;
-    }
-    discard_old = true;
-  } else if (state == StoreState::Error) {
-    if (!change.replace_stale) {
-      return ApplyResult::StaleOwner;
-    }
-    discard_old = true;
-  } else if (state == StoreState::Ok && change.replace_stale) {
-    // The account cannot read its own store (lost ACL entry), so start over.
-    discard_old = true;
+  // Another account's store (a reused uid) or one that can't be read is only
+  // replaced on request. So is the account's own store when it asks for that
+  // (a lost ACL entry leaves it unable to read its data).
+  const bool stale =
+      state == StoreState::Error || (state == StoreState::Ok && old_meta.username != user.username);
+  if (stale && !change.replace_stale) {
+    return ApplyResult::StaleOwner;
   }
-  const bool have_old = state == StoreState::Ok && !discard_old;
+  const bool have_old = state == StoreState::Ok && !change.replace_stale;
   const uint64_t generation = have_old ? old_meta.generation : 0;
   if (change.expect_generation != generation) {
     return ApplyResult::Conflict;
@@ -430,8 +409,8 @@ ApplyResult resetUserStore(const StoreRoot& root, uid_t uid) {
            : errno == EPERM ? ApplyResult::Unsafe
                             : ApplyResult::StorageError;
   }
-  UniqueFd lock(openat(users.get(), ".lock", O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600));
-  if (!lock.ok() || flock(lock.get(), LOCK_EX) != 0) {
+  const UniqueFd lock(lockUsers(users.get()));
+  if (!lock.ok()) {
     return ApplyResult::StorageError;
   }
   if (!removeTree(users.get(), std::to_string(uid))) {
@@ -447,23 +426,13 @@ std::vector<uid_t> listStoreUids(const StoreRoot& root) {
   if (!users.ok()) {
     return uids;
   }
-  const int dup_fd = dup(users.get());
-  DIR* d = dup_fd >= 0 ? fdopendir(dup_fd) : nullptr;
-  if (d == nullptr) {
-    if (dup_fd >= 0) {
-      close(dup_fd);
+  forEachDirEntry(users.get(), [&](const std::string& name) {
+    if (!name.empty() && name.size() <= 10 && name[0] != '0' &&
+        name.find_first_not_of("0123456789") == std::string::npos) {
+      uids.push_back(static_cast<uid_t>(std::stoull(name)));
     }
-    return uids;
-  }
-  while (const struct dirent* entry = readdir(d)) {
-    const std::string name = entry->d_name;
-    if (name.empty() || name.size() > 10 || name[0] == '0' ||
-        name.find_first_not_of("0123456789") != std::string::npos) {
-      continue;
-    }
-    uids.push_back(static_cast<uid_t>(std::stoull(name)));
-  }
-  closedir(d);
+    return true;
+  });
   std::sort(uids.begin(), uids.end());
   return uids;
 }

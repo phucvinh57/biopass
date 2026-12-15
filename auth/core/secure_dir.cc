@@ -1,5 +1,6 @@
 #include "secure_dir.h"
 
+#include <dirent.h>
 #include <endian.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -189,6 +190,40 @@ bool readAllFd(int fd, size_t max_size, std::string& out) {
     out.append(buf, static_cast<size_t>(n));
   }
   return !out.empty();
+}
+
+std::optional<std::string> readRegularFileAt(int dir, const std::string& name, size_t max_size) {
+  UniqueFd file(
+      openat(dir, name.c_str(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC));
+  struct stat st{};
+  std::string out;
+  if (!file.ok() || fstat(file.get(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
+      static_cast<size_t>(st.st_size) > max_size || !readAllFd(file.get(), max_size, out)) {
+    return std::nullopt;
+  }
+  return out;
+}
+
+bool forEachDirEntry(int dir, const std::function<bool(const std::string& name)>& each) {
+  // fdopendir takes over its fd, and a duplicate shares the read position.
+  const int dup_fd = dup(dir);
+  if (dup_fd < 0) {
+    return false;
+  }
+  DIR* d = fdopendir(dup_fd);
+  if (d == nullptr) {
+    close(dup_fd);
+    return false;
+  }
+  rewinddir(d);
+  while (const struct dirent* entry = readdir(d)) {
+    const std::string name = entry->d_name;
+    if (name != "." && name != ".." && !each(name)) {
+      break;
+    }
+  }
+  closedir(d);
+  return true;
 }
 
 bool writeAllFd(int fd, const void* data, size_t len) {

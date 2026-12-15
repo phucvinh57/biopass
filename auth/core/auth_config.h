@@ -2,6 +2,7 @@
 
 #include <sys/types.h>
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -68,6 +69,11 @@ struct FaceMethodConfig {
   RecognitionConfig recognition;
   AntiSpoofingConfig anti_spoofing;
 };
+
+// The three model ids a face config names. An unset one is empty.
+inline std::array<const std::string*, 3> faceModelIds(const FaceMethodConfig& face) {
+  return {&face.detection.model_id, &face.recognition.model_id, &face.anti_spoofing.model.model_id};
+}
 
 // No enrolled-fingers field: fprintd is the source of truth.
 struct FingerprintMethodConfig {

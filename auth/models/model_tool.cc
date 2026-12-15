@@ -130,19 +130,6 @@ int removeModel(const char* sha256) {
   return fail(ModelsExit::StorageError, "could not delete the model");
 }
 
-// Reads the regular file `name` in `dir` (at most kMaxModelBytes) without
-// following a symlink. The caller holds a ScopedFsUser.
-bool readUserModel(int dir, const char* name, std::string& out) {
-  biopass::UniqueFd file(
-      openat(dir, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY | O_CLOEXEC));
-  struct stat st{};
-  if (!file.ok() || fstat(file.get(), &st) != 0 || !S_ISREG(st.st_mode) || st.st_size <= 0 ||
-      static_cast<size_t>(st.st_size) > biopass::kMaxModelBytes) {
-    return false;
-  }
-  return biopass::readAllFd(file.get(), biopass::kMaxModelBytes, out);
-}
-
 int installBuiltin(const char* uid_text, const char* dir_path) {
   // Same strict parser as PKEXEC_UID: a regular user's uid, never root.
   const std::optional<uid_t> uid = biopass::parsePkexecUid(uid_text);
@@ -184,10 +171,13 @@ int installBuiltin(const char* uid_text, const char* dir_path) {
       if (name.size() < 6 || name.substr(name.size() - 5) != ".onnx" || ++seen > 64) {
         continue;
       }
-      std::string bytes;
-      if (!readUserModel(dir.get(), entry->d_name, bytes)) {
+      // Read with the user's permissions: the ScopedFsUser above is still held.
+      std::optional<std::string> read =
+          biopass::readRegularFileAt(dir.get(), name, biopass::kMaxModelBytes);
+      if (!read) {
         continue;
       }
+      std::string bytes = std::move(*read);
       const std::string sha256 = biopass::sha256Hex(bytes);
       if (biopass::findBuiltinModelBySha256(sha256) == nullptr) {
         std::printf("skipped %s: not a built-in model\n", name.c_str());

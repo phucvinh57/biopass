@@ -1,6 +1,5 @@
 #include "model_store.h"
 
-#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -26,28 +25,18 @@ int openModelsDir(const StoreRoot& root, bool create) {
 }
 
 void sweepStaleTemps(int dir) {
-  const int dup_fd = dup(dir);
-  if (dup_fd < 0) {
-    return;
-  }
-  DIR* d = fdopendir(dup_fd);
-  if (d == nullptr) {
-    close(dup_fd);
-    return;
-  }
   const time_t now = time(nullptr);
-  while (const struct dirent* entry = readdir(d)) {
-    const std::string_view name = entry->d_name;
+  forEachDirEntry(dir, [&](const std::string& name) {
     if (name.size() < 5 || name[0] != '.' || name.substr(name.size() - 4) != ".tmp") {
-      continue;
+      return true;
     }
     struct stat st{};
-    if (fstatat(dir, entry->d_name, &st, AT_SYMLINK_NOFOLLOW) == 0 &&
+    if (fstatat(dir, name.c_str(), &st, AT_SYMLINK_NOFOLLOW) == 0 &&
         now - st.st_mtime > kStaleTempSeconds) {
-      unlinkat(dir, entry->d_name, 0);
+      unlinkat(dir, name.c_str(), 0);
     }
-  }
-  closedir(d);
+    return true;
+  });
 }
 
 }  // namespace
