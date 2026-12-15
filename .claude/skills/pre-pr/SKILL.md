@@ -13,9 +13,9 @@ Diff against the base: `git diff main...HEAD` plus uncommitted changes. If the u
 
 ## 2. Verify
 
-Run the commands from the "Verify before saying done" table in CLAUDE.md for every touched area, and show the output. If a check fails, fix it before continuing. If something can't run here (no camera, no fingerprint reader, no VM provisioned), say so explicitly instead of skipping silently.
+Run the commands from the "Verify before saying done" table in CLAUDE.md for every touched area, and show the output. If a check fails, fix it before continuing. Failures this change did not cause (old packages, a known product bug) are not fixed in this PR: list them as pre-existing, with their `not ok` line. If something can't run here (no camera, no fingerprint reader, no VM provisioned), say so explicitly instead of skipping silently.
 
-If the diff touches the high-risk paths of step 4, `aur/`, `nix/` or `Makefile`, run `/verify-distros`: the container checks always, the VM checks for each provisioned `biopass-verify-*` domain. List every VM distro that didn't run (`ubuntu-24.04`, `fedora-45`, `arch`, `nixos`) under "Not tested", with the reason.
+If the diff touches the high-risk paths of step 4, `aur/`, `nix/` or `Makefile`, run `/verify-distros` and the checks it picks from the diff. Under "Not tested", list each picked check that didn't run and each VM distro (`ubuntu-24.04`, `fedora-45`, `arch`, `nixos`) that didn't run, with the reason.
 
 ## 3. Code review
 
@@ -25,7 +25,7 @@ Then check each Important finding yourself by opening the cited line. Drop the o
 
 ## 4. Security review
 
-Run this step if the diff touches `auth/pam`, `auth/core`, `auth/keyring`, `app/src-tauri/scripts`, `app/src-tauri/capabilities`, `tauri.conf.json`, or model download code. Run `/security-review` and apply the focus list in [security-focus.md](security-focus.md).
+Run this step if the diff touches `auth/pam`, `auth/core`, `auth/keyring`, `app/src-tauri/scripts`, `app/src-tauri/capabilities`, `tauri.conf.json`, or model download code. Run `/security-review` and apply the focus list in [security-focus.md](security-focus.md). If the user gave a base other than `main`, scope the review to `git diff <base>...HEAD` and say so in the report.
 
 ## 5. Converge
 
