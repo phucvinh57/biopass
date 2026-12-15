@@ -131,7 +131,9 @@ start_tpm12() {
   tpm_takeownership -y -z
 }
 
-if ! ldd "$KEYRING" 2>/dev/null | grep -q libtspi; then
+# A TPM 1.2 build names libtspi.so.1 in the binary, whether it links the
+# library or loads it with dlopen; a build without the flag does not.
+if ! grep -qa 'libtspi\.so\.1' "$KEYRING" 2>/dev/null; then
   skip "T3 TPM 1.2 seal and forget" "package built without -DBIOPASS_TPM12=ON"
 elif tpm_present; then
   skip "T3 TPM 1.2 seal and forget" "this guest has a real TPM, which the keyring would use first"
