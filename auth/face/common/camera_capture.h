@@ -13,7 +13,7 @@ namespace biopass {
 enum class CameraCaptureFormat {
   Default,         // MJPEG -> YUYV -> NV12/NV21/YUV420 -> packed RGB -> R8
   V4L2Grey,        // IR: R8 -> NV12/NV21/YUV420 -> YUYV -> MJPEG -> packed RGB (some lack R8)
-  DirectV4L2Grey,  // Bypass libcamera and require native GREY on the explicit node.
+  DirectV4L2Grey,  // Bypass libcamera; accept GREY or planar 4:2:0 (NV12/NV21/YUV420) on the node.
 };
 
 constexpr int kColorCaptureWarmupFrames = 5;

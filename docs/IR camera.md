@@ -44,20 +44,20 @@ If you only want IR-based anti-spoofing, selecting the `IR Camera` device is eno
 
 To use the IR sensor as the main camera too (enrol and sign in on IR), set both `Camera Device` and `IR Camera` to the same IR node explicitly. An unset camera that defaults to the IR node is not treated as the IR camera, and a main camera that delivers colour frames fails the IR check. That check only catches an RGB webcam picked by mistake. An RGB camera filming a greyscale scene can pass it, so use this setup only with a real IR node. If a real IR node is rejected, the debug log shows its `chroma` value. Please report it.
 
-### Logitech BRIO (`046d:085e`): separate RGB and IR nodes
+### Shared RGB and IR webcams (Logitech BRIO `046d:085e`, Dell WB7022 `413c:c015`, etc.)
 
 Linux exposes separate RGB and IR nodes, but libcamera can represent both as one RGB camera. Its listing can then show RGB formats even for the IR path. Check the nodes directly with V4L2 instead:
 
 ```bash
-for device in /dev/v4l/by-id/*BRIO*; do
+for device in /dev/v4l/by-id/*video-index*; do
   echo "=== $device ==="
   v4l2-ctl --device="$device" --list-formats
 done
 ```
 
-Keep the RGB node as the main camera and select the separate node offering native `GREY` as `IR Camera` in the same camera profile. On the tested BRIO, `video-index0` offered `MJPG`/`YUYV` and `video-index2` offered `GREY`. Verify the formats instead of assuming these indices.
+Keep the RGB node as the main camera and select the separate IR node offering native `GREY` (or planar 4:2:0 such as `NV12` on Windows Hello webcams) as `IR Camera` in the same camera profile. For example, on a Logitech BRIO `video-index0` offered `MJPG`/`YUYV` and `video-index2` offered `GREY`; on a Dell UltraSharp WB7022 `video-index0` offered `YUYV`/`MJPG`/`NV12` and `video-index2` offered `NV12`. Verify the formats instead of assuming these indices.
 
-When both paths resolve to the same libcamera camera, Biopass captures RGB, releases that session, then opens the configured IR node directly through V4L2. This needs native `GREY`, including after driver negotiation. If opening or format negotiation fails, face authentication fails. It never substitutes the RGB stream. The debug log reports `Using direct V4L2 for IR node` and the negotiated `GREY` format. A passed IR presence check shows a face is visible, not liveness or identity.
+When both paths resolve to the same libcamera camera, Biopass captures RGB, releases that session, then opens the configured IR node directly through V4L2. This requires native `GREY` or planar 4:2:0 (`NV12`, `NV21`, or `YUV420`), including after driver negotiation, and rejects frames that are not monochrome (with the same greyscale-scene caveat as above). If opening, format negotiation, or the monochrome check fails, face authentication fails. It never substitutes the RGB stream. The debug log reports `Using direct V4L2 for IR node` and the negotiated format (`GREY`, `NV12`, `NV21`, or `YU12`). A passed IR presence check shows a face is visible, not liveness or identity.
 
 The app lists capture nodes using udev capabilities, hides metadata nodes and shows each node with its stable path, so RGB and IR can be told apart. Without udev capability data, it only lists index-0 nodes, so a secondary IR node may be missing. In that case, set its stable path in the relevant `camera_profiles[].ir_camera` field in `config.yaml` with the app closed.
 

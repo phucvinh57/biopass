@@ -73,12 +73,12 @@ bool checkAntispoofByIRCamera(const std::string& device_path, FaceDetection* det
                   frame.width, frame.height);
     last_frame = frame;
 
-    // The same device as the main camera: without this, picking an RGB webcam
-    // for both would let a photo pass the IR check.
+    // Reject colour frames when monochrome is required (e.g. shared/same RGB+IR
+    // device where an NV12 node could otherwise deliver colour).
     if (require_monochrome && !isMonochrome(frame)) {
       spdlog::warn(
-          "FaceAuth: IR presence check FAILED — the IR camera is the main camera but '{}' "
-          "delivers colour frames (chroma={:.1f}); select the camera's IR node as the IR camera",
+          "FaceAuth: IR presence check FAILED — '{}' delivers colour frames (chroma={:.1f}); "
+          "select the camera's IR node as the IR camera",
           device_path, meanChroma(frame));
       return false;
     }

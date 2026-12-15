@@ -45,6 +45,9 @@ const std::vector<FourccMapping>& fourccMappings() {
       {V4L2_PIX_FMT_YUYV, libcamera::formats::YUYV},
       {V4L2_PIX_FMT_MJPEG, libcamera::formats::MJPEG},
       {V4L2_PIX_FMT_GREY, libcamera::formats::R8},
+      {V4L2_PIX_FMT_NV12, libcamera::formats::NV12},
+      {V4L2_PIX_FMT_NV21, libcamera::formats::NV21},
+      {V4L2_PIX_FMT_YUV420, libcamera::formats::YUV420},
       {V4L2_PIX_FMT_RGB24, libcamera::formats::BGR888},
       {V4L2_PIX_FMT_BGR24, libcamera::formats::RGB888},
   };
@@ -169,6 +172,11 @@ std::vector<V4l2Format> enumerateFormats(int fd) {
   return formats;
 }
 
+bool isDirectIrFormat(uint32_t fourcc) {
+  return fourcc == V4L2_PIX_FMT_GREY || fourcc == V4L2_PIX_FMT_NV12 ||
+         fourcc == V4L2_PIX_FMT_NV21 || fourcc == V4L2_PIX_FMT_YUV420;
+}
+
 bool convertFrame(uint32_t fourcc, const uint8_t* data, size_t bytes_used, int width, int height,
                   int stride, ImageRGB& out) {
   switch (fourcc) {
@@ -178,6 +186,37 @@ bool convertFrame(uint32_t fourcc, const uint8_t* data, size_t bytes_used, int w
       return mjpegToRgb(data, bytes_used, out);
     case V4L2_PIX_FMT_GREY:
       return greyToRgb(data, bytes_used, width, height, stride, out);
+    case V4L2_PIX_FMT_NV12:
+    case V4L2_PIX_FMT_NV21: {
+      if (width <= 0 || height <= 0) {
+        return false;
+      }
+      const size_t y_stride =
+          std::max<size_t>(static_cast<size_t>(std::max(stride, 0)), static_cast<size_t>(width));
+      const size_t y_size = y_stride * static_cast<size_t>(height);
+      if (bytes_used <= y_size) {
+        return false;
+      }
+      return nv12ToRgb(data, y_size, static_cast<int>(y_stride), data + y_size, bytes_used - y_size,
+                       static_cast<int>(y_stride), width, height, fourcc == V4L2_PIX_FMT_NV21, out);
+    }
+    case V4L2_PIX_FMT_YUV420: {
+      if (width <= 0 || height <= 0) {
+        return false;
+      }
+      const size_t y_stride =
+          std::max<size_t>(static_cast<size_t>(std::max(stride, 0)), static_cast<size_t>(width));
+      const size_t y_size = y_stride * static_cast<size_t>(height);
+      const size_t uv_stride = (y_stride + 1) / 2;
+      const size_t chroma_h = (static_cast<size_t>(height) + 1) / 2;
+      const size_t u_size = uv_stride * chroma_h;
+      if (bytes_used < y_size + u_size * 2) {
+        return false;
+      }
+      return yuv420ToRgb(data, y_size, static_cast<int>(y_stride), data + y_size, u_size,
+                         data + y_size + u_size, bytes_used - y_size - u_size,
+                         static_cast<int>(uv_stride), width, height, out);
+    }
     case V4L2_PIX_FMT_RGB24:
       return packedRgbToRgb(data, bytes_used, width, height, stride, PackedRgbLayout::kRgb24, out);
     case V4L2_PIX_FMT_BGR24:
@@ -201,9 +240,15 @@ std::optional<libcamera::PixelFormat> pixelFormatFromV4l2(uint32_t fourcc) {
 std::optional<uint32_t> pickV4l2Format(const std::vector<uint32_t>& available,
                                        CameraCaptureFormat format) {
   if (format == CameraCaptureFormat::DirectV4L2Grey) {
-    return std::find(available.begin(), available.end(), V4L2_PIX_FMT_GREY) != available.end()
-               ? std::optional<uint32_t>{V4L2_PIX_FMT_GREY}
-               : std::nullopt;
+    // Prefer native GREY, then planar 4:2:0 (many Windows Hello IR nodes, e.g.
+    // Dell WB7022, expose their monochrome IR stream only as NV12).
+    for (const uint32_t preferred :
+         {V4L2_PIX_FMT_GREY, V4L2_PIX_FMT_NV12, V4L2_PIX_FMT_NV21, V4L2_PIX_FMT_YUV420}) {
+      if (std::find(available.begin(), available.end(), preferred) != available.end()) {
+        return preferred;
+      }
+    }
+    return std::nullopt;
   }
   for (const auto& candidate : pixelFormatPreference(format)) {
     for (const uint32_t fourcc : available) {
@@ -227,6 +272,9 @@ uint32_t v4l2BytesPerLine(uint32_t fourcc, uint32_t width, uint32_t reported) {
     case V4L2_PIX_FMT_YUYV:
       return width * 2;
     case V4L2_PIX_FMT_GREY:
+    case V4L2_PIX_FMT_NV12:
+    case V4L2_PIX_FMT_NV21:
+    case V4L2_PIX_FMT_YUV420:
       return width;
     case V4L2_PIX_FMT_RGB24:
     case V4L2_PIX_FMT_BGR24:
@@ -308,8 +356,9 @@ bool V4l2CaptureSession::setup(CameraCaptureFormat requested_format) {
     return false;
   }
   if (requested_format == CameraCaptureFormat::DirectV4L2Grey &&
-      fmt.fmt.pix.pixelformat != V4L2_PIX_FMT_GREY) {
-    spdlog::error("FaceAuth: IR camera '{}' did not negotiate native GREY", device_path_);
+      !isDirectIrFormat(fmt.fmt.pix.pixelformat)) {
+    spdlog::error("FaceAuth: IR camera '{}' did not negotiate GREY or planar 4:2:0 (got {})",
+                  device_path_, fourccToString(fmt.fmt.pix.pixelformat));
     return false;
   }
   if (!pixelFormatFromV4l2(fmt.fmt.pix.pixelformat)) {
