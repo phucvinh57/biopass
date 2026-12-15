@@ -101,11 +101,16 @@ verify-build:
 # DISTRO=nixos runs the NixOS VM test (test/nix/) instead.
 PROFILE  ?= headless
 VM_CHECKS = $(if $(filter command line environment,$(origin CHECKS)),$(CHECKS),install,pam,tpm,upgrade,desktop,uninstall)
+# vm-provision, vm-verify and vm-destroy never use the default DISTRO=all:
+# name the distro, or all, yourself.
+VM_NEED_DISTRO = @[ "$(origin DISTRO)" = "command line" ] || { echo "$@: give DISTRO=<distro> or DISTRO=all" >&2; exit 2; }
 
 vm-provision:
+	$(VM_NEED_DISTRO)
 	@PROFILE=$(PROFILE) test/kvm/vm.sh provision $(DISTRO)
 
 vm-verify:
+	$(VM_NEED_DISTRO)
 	@PROFILE=$(PROFILE) SLOW="$(SLOW)" KEEP="$(KEEP)" test/kvm/vm.sh verify $(DISTRO) $(VM_CHECKS)
 
 vm-ssh:
@@ -115,9 +120,8 @@ vm-ssh:
 vm-status:
 	@test/kvm/vm.sh status
 
-# Never with the default DISTRO=all: name the distro, or all, yourself.
 vm-destroy:
-	@[ "$(origin DISTRO)" = "command line" ] || { echo "vm-destroy: give DISTRO=<distro> or DISTRO=all" >&2; exit 2; }
+	$(VM_NEED_DISTRO)
 	@PROFILE=$(PROFILE) test/kvm/vm.sh destroy $(DISTRO)
 
 help:
@@ -135,8 +139,8 @@ help:
 	@echo "    verify-images  (Re)build the container guest images only"
 	@echo "    verify-pkg     Install, check and remove the built packages in containers"
 	@echo "    verify-build   Build auth and run its unit tests in distro containers"
-	@echo "    vm-provision   Create the test VM of DISTRO from its cloud image (snapshot clean)"
-	@echo "    vm-verify      Run the checks in the VM of DISTRO, reset to clean (nixos: NixOS VM test)"
+	@echo "    vm-provision   Create the test VM of DISTRO (or all) from its cloud image (snapshot clean)"
+	@echo "    vm-verify      Run the checks in the VM of DISTRO (or all), reset to clean (nixos: NixOS VM test)"
 	@echo "    vm-ssh         SSH into the running VM of DISTRO as the control account"
 	@echo "    vm-status      List the biopass-verify-* VMs, their state and snapshots"
 	@echo "    vm-destroy     Delete the VM of DISTRO (or all) and its disks"
@@ -148,7 +152,8 @@ help:
 	@echo "    BUILD_TYPE     CMake build type (default: Release)"
 	@echo "    VERSION        Package version (default: git tag or 0.1.0)"
 	@echo "    CMAKE_ARGS     Extra CMake flags, e.g. -DBIOPASS_TPM12=ON"
-	@echo "    DISTRO         verify-*/vm-*: a name from test/distros/, nix (verify-pkg), nixos (vm-verify), or all (default)"
+	@echo "    DISTRO         verify-*/vm-*: a name from test/distros/, nix (verify-pkg), nixos (vm-verify), or all"
+	@echo "                   (verify-*: default all; vm-provision/vm-verify/vm-destroy: required, DISTRO=all for every VM)"
 	@echo "    CHECKS         verify-pkg: comma list (default: install,pam,tpm,uninstall; vm-verify adds upgrade,desktop)"
 	@echo "    SLOW           verify-pkg/vm-verify: SLOW=1 adds the 60 s hanging-helper check"
 	@echo "    PKG, PKG_DIR   verify-pkg/vm-verify: package file or folder to test"

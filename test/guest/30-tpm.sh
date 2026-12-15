@@ -1,8 +1,6 @@
 #!/bin/bash
 # biopass-keyring: exit codes (auth/keyring/keyring_exit.h) and sealing the
 # login password with a TPM 2.0 (VM only) or TPM 1.2 (swtpm + tcsd here).
-# The sh -c scripts below take their values as arguments.
-# shellcheck disable=SC2016
 
 # shellcheck source=guard.sh
 . "$(dirname "${BASH_SOURCE[0]}")/guard.sh"
@@ -23,6 +21,12 @@ kr() {
   local input=$1
   shift
   printf '%s' "$input" | PKEXEC_UID=$BP_UID "$KEYRING" "$@"
+}
+
+# update_as_pam <password>: `update` as pam_sm_chauthtok runs it, as root
+# without pkexec.
+update_as_pam() {
+  printf '%s' "$1" | "$KEYRING" update "$BP_USER"
 }
 
 # owned_0600 <file>: the sealed password is readable by root only.
@@ -49,8 +53,7 @@ check_exit 3 "T1 update through pkexec: not authorized (3)" \
   env PKEXEC_UID="$BP_UID" "$KEYRING" update "$BP_USER"
 check_exit 4 "T1 wrong password: wrong password (4)" kr "not-$BP_PW" seal
 check_exit 6 "T1 empty stdin: bad input (6)" kr "" seal
-check_exit 0 "T1 update with nothing saved: ok (0)" sh -c 'printf %s "$1" | "$2" update "$3"' \
-  _ "$BP_PW" "$KEYRING" "$BP_USER"
+check_exit 0 "T1 update with nothing saved: ok (0)" update_as_pam "$BP_PW"
 if tpm_present; then
   skip "T1 no TPM: no TPM (7)" "this guest has a TPM"
 else
@@ -70,9 +73,9 @@ if [ "${BIOPASS_GUEST:-}" = vm ] && [ -e /dev/tpmrm0 ]; then
   new_pw=Biopass-throwaway-2-Qv7
   echo "$BP_USER:$new_pw" | chpasswd
   check_exit 4 "T2 update with the old password: wrong password (4)" \
-    sh -c 'printf %s "$1" | "$2" update "$3"' _ "$BP_PW" "$KEYRING" "$BP_USER"
+    update_as_pam "$BP_PW"
   check_exit 0 "T2 update after a password change: ok (0)" \
-    sh -c 'printf %s "$1" | "$2" update "$3"' _ "$new_pw" "$KEYRING" "$BP_USER"
+    update_as_pam "$new_pw"
   if [ "$(sha256sum "$SEALED")" != "$before" ]; then
     ok "T2 update re-sealed the password"
   else

@@ -125,6 +125,13 @@ vm_ready() {
     fi
   done
   if [ ! -f "$STATE_DIR/id_ed25519" ]; then
+    # The VMs only accept the key they were provisioned with: a new one
+    # would lock every existing VM out.
+    if virsh -q -c "$uri" list --all --name | grep -q '^biopass-verify-'; then
+      warn "biopass-verify-* VMs exist, but their SSH key is not in $STATE_DIR"
+      warn "set BIOPASS_VM_DIR to the test/vms folder they were provisioned from, or run: make vm-destroy DISTRO=all"
+      return 1
+    fi
     log "creating the SSH key of the VMs' control account: $STATE_DIR/id_ed25519"
     ssh-keygen -q -t ed25519 -N "" -C biopass-verify -f "$STATE_DIR/id_ed25519" || return 1
   fi

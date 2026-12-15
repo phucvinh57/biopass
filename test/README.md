@@ -156,7 +156,10 @@ make vm-verify DISTRO=nixos                 # the NixOS VM test (below), no libv
 ```
 
 VM distros: `ubuntu-24.04`, `fedora-45`, `arch` (those with a `CLOUD_URL`
-in [distros/](distros/)); `DISTRO=all` runs each, the worst exit code wins.
+in [distros/](distros/)). `vm-provision`, `vm-verify` and `vm-destroy` need
+`DISTRO=` on the `make` command line (else they stop with exit code 2), so a
+bare `make vm-verify` never provisions every VM; `DISTRO=all` runs each, the
+worst exit code wins.
 `vm-verify` takes the same `PKG`, `PKG_DIR`, `PREV_PKG`, `SLOW` and `KEEP` as
 `verify-pkg`; its default `CHECKS` also has `upgrade` and `desktop`, which
 report themselves skipped when they do not apply.

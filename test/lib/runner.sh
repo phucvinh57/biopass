@@ -9,9 +9,17 @@ VM_KNOWN_HOSTS=$STATE_DIR/known_hosts
 
 virsh_() { virsh -q -c "$LIBVIRT_URI" "$@"; }
 
-# vm_ip <domain>: the guest's IPv4 address from the libvirt DHCP lease.
+# vm_ip <domain>: the guest's IPv4 address from its newest libvirt DHCP
+# lease. A desktop install hands the network to NetworkManager, which asks
+# with another client ID and gets a new address while the old lease is still
+# valid; that one goes stale first.
 vm_ip() {
-  virsh_ domifaddr "$1" 2>/dev/null | awk '$3 == "ipv4" { sub("/.*", "", $4); print $4; exit }'
+  local net mac
+  [ "$(virsh_ domstate "$1" 2>/dev/null)" = running ] || return 0
+  read -r net mac < <(virsh_ domiflist "$1" 2>/dev/null | awk '$2 == "network" { print $3, $5; exit }')
+  [ -n "${mac:-}" ] || return 0
+  virsh_ net-dhcp-leases "$net" --mac "$mac" 2>/dev/null |
+    awk '$4 == "ipv4" { sub("/.*", "", $5); print $1 " " $2 " " $5 }' | sort -r | awk 'NR == 1 { print $3 }'
 }
 
 # vm_ssh <domain> <ssh args...>: ssh as the control account. The host key is

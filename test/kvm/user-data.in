@@ -7,8 +7,9 @@
 # - The PAM checks target bpuser, which they create themselves.
 # - /var/lib/biopass-provisioned is written last: test/guest/guard.sh only
 #   lets the checks run where it exists.
-# The domain name without "biopass-verify-".
-hostname: @HOSTNAME@
+# The hostname is set by biopass-provision, once systemd is up: cloud-init's
+# set_hostname runs hostnamectl before D-Bus is up on Fedora and fails.
+preserve_hostname: true
 users:
   - name: tester
     shell: /bin/bash
@@ -28,6 +29,9 @@ write_files:
       profile=@PROFILE@
       pkgs="@PKGS@"
       dm=@DM_SERVICE@
+      # The domain name without "biopass-verify-", resolvable for sudo.
+      hostnamectl set-hostname @HOSTNAME@
+      getent hosts @HOSTNAME@ >/dev/null || echo "127.0.1.1 @HOSTNAME@" >>/etc/hosts
       # Headless gets the bare packages; a desktop needs what they recommend.
       deb_opts=--no-install-recommends rpm_opts=--setopt=install_weak_deps=False
       if [ "$profile" = desktop ]; then deb_opts="" rpm_opts=""; fi

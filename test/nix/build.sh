@@ -28,8 +28,9 @@ if [ "$mode" = pam-test ]; then
     warn "no /dev/kvm on this machine: the NixOS test needs KVM, skipped"
     exit "$EX_SKIP"
   fi
-  [ -r /dev/kvm ] && [ -w /dev/kvm ] ||
+  if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
     die "/dev/kvm is not usable by $(id -un): add yourself to the kvm group and log in again"
+  fi
   run_args+=(--device /dev/kvm)
 fi
 
@@ -44,7 +45,7 @@ cores = ${NIX_CORES:-8}"
 
 log_dir=$(new_log_dir nix "$mode")
 name=biopass-verify-nix-$$
-# shellcheck disable=SC2329  # called by the trap
+# shellcheck disable=SC2317,SC2329  # called by the trap
 cleanup() { "$engine" rm -f "$name" >/dev/null 2>&1; }
 trap cleanup EXIT
 

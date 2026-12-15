@@ -60,7 +60,7 @@ image=$(build_image "$distro") || exit "$EX_USAGE"
 log_dir=$(new_log_dir container "$distro")
 name=biopass-verify-$distro-$$
 tmp=$(mktemp -d)
-# shellcheck disable=SC2329  # called by the trap
+# shellcheck disable=SC2317,SC2329  # called by the trap
 cleanup() {
   rm -rf "$tmp"
   if [ "${KEEP:-}" = 1 ]; then

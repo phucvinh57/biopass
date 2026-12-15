@@ -52,8 +52,9 @@ ours() {
 load_vm_distro() {
   CLOUD_URL="" CLOUD_SHA256="" OSINFO=""
   load_distro "$1"
-  [ -n "$CLOUD_URL" ] && [ -n "$CLOUD_SHA256" ] && [ -n "$OSINFO" ] ||
+  if [ -z "$CLOUD_URL" ] || [ -z "$CLOUD_SHA256" ] || [ -z "$OSINFO" ]; then
     die "$1 has no VM image pinned (CLOUD_URL, CLOUD_SHA256, OSINFO in test/distros/$1.env); VM distros: $(vm_distros | tr '\n' ' ')"
+  fi
 }
 
 domain_exists() { virsh_ dominfo "$1" >/dev/null 2>&1; }
@@ -157,6 +158,15 @@ power_off() {
   [ "$(domain_state "$domain")" = "shut off" ]
 }
 
+# lock_domain <domain>: one vm.sh run per domain; a second one would revert or
+# power off the VM under the first. Held until this process exits.
+lock_domain() {
+  [ "${BIOPASS_VM_LOCKED:-}" = "$1" ] && return 0
+  exec 9>"$STATE_DIR/$1.lock" || die "cannot create $STATE_DIR/$1.lock"
+  flock -n 9 || die "$1 is in use by another vm.sh run"
+  export BIOPASS_VM_LOCKED=$1
+}
+
 # take_snapshot <domain> <name>: internal snapshot of the shut-off domain.
 take_snapshot() {
   local xml
@@ -174,6 +184,7 @@ provision() {
   load_vm_distro "$distro"
   domain=$(domain_of "$distro")
   ours "$domain" || die "refusing to touch '$domain'"
+  lock_domain "$domain"
   if domain_exists "$domain"; then
     if has_snapshot "$domain" clean; then
       log "[$distro] $domain is already provisioned (vm.sh destroy $distro to start over)"
@@ -196,10 +207,10 @@ provision() {
   seed=$STATE_DIR/$domain.user-data
   render_user_data "$distro" "$domain" "$seed"
   if [ "$PROFILE" = desktop ]; then
-    memory=${VM_MEMORY:-4096} cpus=${VM_CPUS:-4}
+    memory=${VM_MEMORY:-8192} cpus=${VM_CPUS:-8}
     graphics=(--graphics spice --video virtio)
   else
-    memory=${VM_MEMORY:-2048} cpus=${VM_CPUS:-2}
+    memory=${VM_MEMORY:-4096} cpus=${VM_CPUS:-4}
     graphics=(--graphics none)
   fi
   log_dir=$(new_log_dir vm-provision "$distro")
@@ -260,6 +271,7 @@ verify() {
   load_vm_distro "$distro"
   domain=$(domain_of "$distro")
   ours "$domain" || die "refusing to touch '$domain'"
+  lock_domain "$domain"
   fmt=$PKG_FMT
   case "$fmt" in
     aur) pkg=$(find_package deb) ;;
@@ -282,7 +294,7 @@ verify() {
   virsh_ start "$domain" >/dev/null || die "cannot start $domain"
   # Globals: the trap runs after verify's locals are gone.
   STOP_DISTRO=$distro STOP_DOMAIN=$domain
-  # shellcheck disable=SC2329  # called by the trap
+  # shellcheck disable=SC2317,SC2329  # called by the trap
   stop_vm() {
     if [ "${KEEP:-}" = 1 ]; then
       log "[$STOP_DISTRO] kept $STOP_DOMAIN running (make vm-ssh DISTRO=$STOP_DISTRO)"
@@ -436,7 +448,7 @@ case "$cmd" in
     for_each provision "$1"
     ;;
   verify)
-    [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: vm.sh verify <distro|all|nixos> [checks]"
+    case $# in 1 | 2) ;; *) die "usage: vm.sh verify <distro|all|nixos> [checks]" ;; esac
     [ "$1" = nixos ] || preflight
     for_each verify "$1" "${2:-$DEFAULT_CHECKS}"
     ;;
@@ -455,7 +467,7 @@ case "$cmd" in
     ;;
   status) status "${1:-}" ;;
   snapshot)
-    [ $# -ge 1 ] && [ $# -le 2 ] || die "usage: vm.sh snapshot <distro> [name]"
+    case $# in 1 | 2) ;; *) die "usage: vm.sh snapshot <distro> [name]" ;; esac
     snapshot "$@"
     ;;
   destroy)

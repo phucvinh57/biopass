@@ -117,7 +117,7 @@ fi
 '
 
 name=biopass-verify-build-$distro-$$
-# shellcheck disable=SC2329  # called by the trap
+# shellcheck disable=SC2317,SC2329  # called by the trap
 cleanup() { "$engine" rm -f "$name" >/dev/null 2>&1; }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
