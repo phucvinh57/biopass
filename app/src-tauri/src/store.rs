@@ -222,9 +222,34 @@ pub struct Pending {
     pub models: Option<CustomModels>,
 }
 
+/// What one save sent to biopass-store.
+struct Sent {
+    faces: Vec<String>,
+    removed: BTreeSet<String>,
+    models: Option<CustomModels>,
+}
+
 impl Pending {
     fn is_empty(&self) -> bool {
         self.added.is_empty() && self.removed.is_empty() && self.models.is_none()
+    }
+
+    fn sent(&self) -> Sent {
+        Sent {
+            faces: self.added.iter().map(|(name, _)| name.clone()).collect(),
+            removed: self.removed.clone(),
+            models: self.models.clone(),
+        }
+    }
+
+    /// Drops what was saved. Anything changed while the password prompt was
+    /// open stays.
+    fn forget(&mut self, sent: &Sent) {
+        self.added.retain(|(name, _)| !sent.faces.contains(name));
+        self.removed.retain(|name| !sent.removed.contains(name));
+        if self.models == sent.models {
+            self.models = None;
+        }
     }
 }
 
@@ -380,7 +405,7 @@ pub async fn save_store(
         return Err(SAVE_CONFLICT.to_string());
     }
 
-    let (request, saved_faces, saved_removals, saved_models) = {
+    let (request, sent) = {
         let p = pending.lock();
         let models_yaml = p.models.as_ref().map(models::models_yaml).transpose()?;
         let request = encode_request(&Change {
@@ -391,19 +416,12 @@ pub async fn save_store(
             add_faces: &p.added,
             remove_faces: p.removed.iter().map(String::as_str).collect(),
         });
-        let faces: Vec<String> = p.added.iter().map(|(name, _)| name.clone()).collect();
-        (request, faces, p.removed.clone(), p.models.clone())
+        (request, p.sent())
     };
 
     run_blocking(TASK, move || apply(&request)).await?;
 
-    // Drop what was saved. Keep anything changed while the prompt was open.
-    let mut p = pending.lock();
-    p.added.retain(|(name, _)| !saved_faces.contains(name));
-    p.removed.retain(|name| !saved_removals.contains(name));
-    if p.models == saved_models {
-        p.models = None;
-    }
+    pending.lock().forget(&sent);
     Ok(())
 }
 
@@ -548,6 +566,39 @@ mod tests {
         ] {
             assert!(!is_face_name(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn changes_made_during_a_save_survive_it() {
+        let models = |id: &str| {
+            CustomModels::from([(
+                id.to_string(),
+                models::CustomModel {
+                    name: "X".to_string(),
+                    task: models::ModelTask::Detection,
+                    architecture: None,
+                    sha256: "a".repeat(64),
+                },
+            )])
+        };
+        let mut pending = Pending::default();
+        pending.added.push(("one.jpg".to_string(), vec![1]));
+        pending.removed.insert("old.jpg".to_string());
+        pending.models = Some(models("first"));
+        let sent = pending.sent();
+
+        pending.added.push(("two.jpg".to_string(), vec![2]));
+        pending.removed.insert("older.jpg".to_string());
+        pending.models = Some(models("second"));
+        pending.forget(&sent);
+
+        assert_eq!(pending.added, [("two.jpg".to_string(), vec![2])]);
+        assert_eq!(pending.removed, BTreeSet::from(["older.jpg".to_string()]));
+        assert_eq!(pending.models, Some(models("second")));
+
+        let sent = pending.sent();
+        pending.forget(&sent);
+        assert!(pending.is_empty());
     }
 
     #[test]
