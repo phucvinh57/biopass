@@ -68,7 +68,7 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
 
-      # For the C++ face tests.
+      # For the onnx_scan ctest.
       - name: Fetch the models
         run: auth/face/fetch-models.sh
 

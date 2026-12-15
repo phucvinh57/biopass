@@ -1266,6 +1266,21 @@ mod tests {
         assert!(require_https(&url).is_ok(), "{url}");
     }
 
+    #[test]
+    fn fetch_script_lists_every_builtin() {
+        let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../auth/face/fetch-models.sh");
+        let script = std::fs::read_to_string(script).unwrap();
+        let listed: Vec<&str> = script
+            .lines()
+            .filter(|line| line.starts_with("fetch "))
+            .collect();
+        let expected: Vec<String> = KNOWN_MODELS
+            .iter()
+            .map(|m| format!("fetch {} {}", m.filename, m.sha256))
+            .collect();
+        assert_eq!(listed, expected);
+    }
+
     /// auth/face/fetch-models.sh downloads auth/face/models/*.onnx. When the
     /// files are there, the pins must match them.
     #[test]

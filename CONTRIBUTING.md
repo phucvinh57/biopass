@@ -7,7 +7,7 @@
 ```bash
 git clone https://github.com/phucvinh57/biopass.git
 cd biopass
-auth/face/fetch-models.sh   # the ONNX models, for the C++ face tests
+auth/face/fetch-models.sh   # the ONNX models, for tests and the face CLIs
 ```
 
 The built-in models are not in the repository. Each is stored once at `https://packages.phucvinh57.dev/biopass/models/<sha256>.onnx`; the script downloads them into `auth/face/models/` (git-ignored) and the app downloads them from the same URLs. To change or add a built-in model, upload the file under its SHA-256, then update `KNOWN_MODELS` in `app/src-tauri/src/models.rs`, `auth/core/builtin_models.h` and the list in `auth/face/fetch-models.sh`.
@@ -216,7 +216,7 @@ biopass/
 
 - `app/src/bindings.ts`: TypeScript types, typed commands and `CONFIG_LIMITS` (specta, tauri-specta). Don't edit it by hand.
 - `auth/test/config/defaults.yaml` and `limits.yaml`: the `config_golden` ctest checks the helper reads the same defaults and ranges (`auth/core/auth_config.h`). The C++ structs are hand-written, so change both sides.
-- `auth/test/config/builtin_models.yaml`: the built-in models and their SHA-256 pins (`KNOWN_MODELS` in `app/src-tauri/src/models.rs`). The `builtin_models` ctest checks `auth/core/builtin_models.h` against it. `auth/face/fetch-models.sh` has the same pins; the `builtin_pins_match_repo_models` Rust test checks the files it downloaded.
+- `auth/test/config/builtin_models.yaml`: the built-in models and their SHA-256 pins (`KNOWN_MODELS` in `app/src-tauri/src/models.rs`). The `builtin_models` ctest checks `auth/core/builtin_models.h` against it. `auth/face/fetch-models.sh` has the same pins; the `fetch_script_lists_every_builtin` Rust test checks its list and `builtin_pins_match_repo_models` the files it downloaded.
 
 ### Where data lives
 

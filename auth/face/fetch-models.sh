@@ -5,8 +5,8 @@
 # downloads them from too. A file that is already there with the right hash
 # is kept.
 #
-# The pins must match KNOWN_MODELS in app/src-tauri/src/models.rs: its
-# builtin_pins_match_repo_models test checks the downloaded files.
+# The list must match KNOWN_MODELS in app/src-tauri/src/models.rs: its
+# fetch_script_lists_every_builtin test checks these lines.
 set -eu
 
 BASE_URL="https://packages.phucvinh57.dev/biopass/models"

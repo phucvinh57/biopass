@@ -163,7 +163,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      # For the C++ face tests, and the Rust test pinning their hashes.
+      # For the onnx_scan ctest and the Rust test pinning their hashes.
       - name: Fetch the models
         run: auth/face/fetch-models.sh
 
