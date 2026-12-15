@@ -137,7 +137,7 @@ function ModelsRouteComponent() {
   }
 
   return (
-    <div className="flex flex-col gap-6 w-full max-width-4xl mx-auto p-6">
+    <div className="flex flex-col gap-6 w-full max-w-4xl mx-auto p-6">
       <PageHeader
         title="AI Model Management"
         subtitle="View, add, rename, and remove AI models used for authentication."

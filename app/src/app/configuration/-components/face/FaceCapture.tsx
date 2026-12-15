@@ -188,12 +188,6 @@ export function FaceCapture({ videoDevices }: Props) {
           )}
         </div>
 
-        {capturing && (
-          <p className="text-[10px] text-muted-foreground">
-            Native preview via openpnp-capture (works cross-distro).
-          </p>
-        )}
-
         {faceImages.length > 0 && (
           <div>
             <p className="text-sm text-muted-foreground mb-2">
