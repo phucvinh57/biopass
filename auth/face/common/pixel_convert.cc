@@ -91,10 +91,9 @@ bool yuyvToRgb(const uint8_t* src, size_t size, int width, int height, int strid
   if (!src || ImageRGB::byteSize(width, height) == 0) {
     return false;
   }
-  const size_t min_stride = static_cast<size_t>(width) * 2;
-  const size_t row_stride = static_cast<size_t>(std::max(stride, static_cast<int>(min_stride)));
-  const size_t required = row_stride * static_cast<size_t>(height - 1) + min_stride;
-  if (size < required) {
+  const size_t row_stride =
+      planeStride(size, stride, static_cast<size_t>(width) * 2, static_cast<size_t>(height));
+  if (row_stride == 0) {
     return false;
   }
 
@@ -120,9 +119,9 @@ bool greyToRgb(const uint8_t* src, size_t size, int width, int height, int strid
   if (!src || ImageRGB::byteSize(width, height) == 0) {
     return false;
   }
-  const size_t row_stride = static_cast<size_t>(std::max(stride, width));
-  const size_t required = row_stride * static_cast<size_t>(height - 1) + static_cast<size_t>(width);
-  if (size < required) {
+  const size_t row_stride =
+      planeStride(size, stride, static_cast<size_t>(width), static_cast<size_t>(height));
+  if (row_stride == 0) {
     return false;
   }
 
@@ -149,9 +148,8 @@ bool packedRgbToRgb(const uint8_t* src, size_t size, int width, int height, int 
   const bool red_first = layout == PackedRgbLayout::kRgb24 || layout == PackedRgbLayout::kRgbx32;
   const size_t bpp = four_bytes ? 4 : 3;
   const size_t min_stride = static_cast<size_t>(width) * bpp;
-  const size_t row_stride = static_cast<size_t>(std::max(stride, static_cast<int>(min_stride)));
-  const size_t required = row_stride * static_cast<size_t>(height - 1) + min_stride;
-  if (size < required) {
+  const size_t row_stride = planeStride(size, stride, min_stride, static_cast<size_t>(height));
+  if (row_stride == 0) {
     return false;
   }
 
