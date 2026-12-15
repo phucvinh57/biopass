@@ -2,15 +2,17 @@
 
 Checks that a built Biopass package installs, never lets anyone in when
 something is wrong, keeps password login working, seals the keyring password
-with a TPM 1.2 and uninstalls cleanly on each supported distro. They run in throwaway podman
-containers and KVM VMs, never on your machine.
+with a TPM (1.2 in containers, 2.0 in VMs) and uninstalls cleanly on each
+supported distro, and that the auth code builds and passes its unit tests
+there. They run in throwaway podman containers and KVM VMs, never on your
+machine.
 
 ## Run
 
 ```sh
 make verify-setup                           # once: host tools, guest images
 make verify-images                          # only rebuild the guest images
-make package CMAKE_ARGS=-DBIOPASS_TPM12=ON  # the packages to test, built as the release builds them
+make package CMAKE_ARGS=-DBIOPASS_TPM12=ON  # the packages to test (see below)
 make verify-pkg                             # every distro
 make verify-pkg DISTRO=fedora-45            # one distro
 make verify-pkg DISTRO=fedora-45 SLOW=1     # also wait out the helper timeout
@@ -27,49 +29,35 @@ make verify-pkg DISTRO=fedora-45 SLOW=1     # also wait out the helper timeout
 | `KEEP=1` | Leave the container running afterwards, to look around |
 | `CONTAINER_ENGINE` | `podman` (default when installed) or `docker` |
 
+Test packages built the way the release builds them: with
+`-DBIOPASS_TPM12=ON` (else the TPM 1.2 check is skipped),
+`CFLAGS`/`CXXFLAGS=-march=x86-64 -mtune=generic`, and binaries that need
+glibc 2.39 at most (`python3 .github/scripts/check_glibc.py 2.39`). A host
+with a newer glibc than 2.39 can build binaries that fail the install check on
+Ubuntu 24.04 and Debian 13 for reasons that are not in the change. Then test
+the `packages` artifact CI builds for a pull request instead
+(`gh run download <run-id> -n packages -D pkgs`, then `PKG_DIR=pkgs`), or a
+release's assets.
+
 Output is [TAP](https://testanything.org): one `ok` / `not ok` line per
 assertion (`# SKIP` with a reason when it can't run here, `# TODO` for a known
 product bug that does not fail the run), also saved to `build/verify/<time>-container-<distro>/summary.tap`.
 
 Exit code: `0` all passed, `1` a check failed, `2` missing tool or bad usage,
-`77` nothing ran. With `DISTRO=all` the worst result wins. These are the
+`77` every check was skipped. With `DISTRO=all` the worst result wins. These are the
 codes of `test/container/run.sh`, printed on its last line (`exit 1, log: …`);
 `make` itself exits `2` for any of them but `0`.
 
-## Build and unit tests per distro
-
-```sh
-make verify-build DISTRO=arch   # one distro
-make verify-build               # debian-13, fedora-45 and arch
-```
-
-Builds the `build` stage of `container/<family>.Containerfile`, then runs
-`make test-auth BUILD_TYPE=Release CMAKE_ARGS=-DBIOPASS_TPM12=ON` in it as an
-unprivileged user (as CI does) and `fs_user_test` as root.
-
-- The source is mounted read-only at `/src`; `test/vms/` is hidden behind an
-  empty tmpfs, so the SSH key never reaches the container.
-- The build dir is the podman volume `biopass-verify-build-<distro>`. It keeps
-  libcamera, ONNX Runtime and the FetchContent sources: the first run takes
-  15–25 minutes, later ones a few. `podman volume rm biopass-verify-build-<distro>`
-  starts cold again.
-- `JOBS=<n>` caps the compile jobs (default 8).
-- On Arch `trousers` (TPM 1.2) is only in the AUR. The image tries to build it;
-  if that fails, the run builds without `-DBIOPASS_TPM12=ON`, prints
-  `TPM 1.2: OFF` and the end of the trousers build log.
-
-Log: `build/verify/<time>-build-<distro>/build.log` (and `image.log`). Exit
-code: `0` passed, `1` build or test failed, `2` missing tool or bad usage.
-
 ## Distros
 
-| Name | Package tested | Why |
-| --- | --- | --- |
-| `ubuntu-24.04` | deb | Oldest supported glibc (2.39) |
-| `ubuntu-26.04` | deb | What the release is built on |
-| `debian-13` | deb | Debian's own PAM and package set |
-| `fedora-45` | rpm | |
-| `arch` | [aur/PKGBUILD](../aur/PKGBUILD), built from the local deb | Rolling, so breaks show up here first |
+| Name | Package tested | `verify-build` | VM | Why |
+| --- | --- | --- | --- | --- |
+| `ubuntu-24.04` | deb | | yes | Oldest supported glibc (2.39) |
+| `ubuntu-26.04` | deb | | | What the release is built on (CI `native` builds there) |
+| `debian-13` | deb | yes | | Debian's own PAM and package set |
+| `fedora-45` | rpm | yes | yes | SELinux in the VM |
+| `arch` | [aur/PKGBUILD](../aur/PKGBUILD), built from the local deb | yes | yes | Rolling, so breaks show up here first |
+| `nix` / `nixos` | [nix/package.nix](../nix/package.nix), built from the local deb | | NixOS test | [Nix and NixOS](#nix-and-nixos) |
 
 The Arch check builds `aur/PKGBUILD` with only its version, source and checksum
 lines changed to point at the local deb. Dependencies that exist only in the
@@ -135,6 +123,31 @@ SELinux is off in containers, so the SELinux assertions are reported as
 skipped there; the Fedora VM runs them (`semodule -l` lists `biopass` after
 install and not after removal).
 
+## Build and unit tests per distro
+
+```sh
+make verify-build DISTRO=arch   # one distro
+make verify-build               # debian-13, fedora-45 and arch
+```
+
+Builds the `build` stage of `container/<family>.Containerfile`, then runs
+`make test-auth BUILD_TYPE=Release CMAKE_ARGS=-DBIOPASS_TPM12=ON` in it as an
+unprivileged user (as CI does) and `fs_user_test` as root.
+
+- The source is mounted read-only at `/src`; `test/vms/` is hidden behind an
+  empty tmpfs, so the SSH key never reaches the container.
+- The build dir is the podman volume `biopass-verify-build-<distro>`. It keeps
+  libcamera, ONNX Runtime and the FetchContent sources: the first run takes
+  15–25 minutes, later ones a few. `podman volume rm biopass-verify-build-<distro>`
+  starts cold again.
+- `JOBS=<n>` caps the compile jobs (default 8).
+- On Arch `trousers` (TPM 1.2) is only in the AUR. The image tries to build it;
+  if that fails, the run builds without `-DBIOPASS_TPM12=ON`, prints
+  `TPM 1.2: OFF` and the end of the trousers build log.
+
+Log: `build/verify/<time>-build-<distro>/build.log` (and `image.log`). Exit
+code: `0` passed, `1` build or test failed, `2` missing tool or bad usage.
+
 ## KVM VMs
 
 What needs a real boot runs in VMs: TPM 2.0 (T2), SELinux on Fedora, the
@@ -198,7 +211,7 @@ A run (`vm-verify`) reverts to `clean`, boots, copies the checks and the
 package to `/opt/biopass-check`, runs them as root with `BIOPASS_GUEST=vm`
 (the PAM checks target the throwaway `bpuser`), saves `summary.tap`, the
 boot's journal (`journal.txt`), `/etc/pam.d` (`pam.d.tar.gz`) and
-`/var/log/biopass` to `build/verify/<time>-vm-<distro>/`, and shuts the VM
+`/var/log/biopass` (`biopass-log.tar.gz`) to `build/verify/<time>-vm-<distro>/`, and shuts the VM
 down unless `KEEP=1`. The SSH host key is learnt when the VM is provisioned
 and checked on every run (`test/vms/known_hosts`).
 
@@ -303,3 +316,20 @@ Add `distros/<name>.env` with `FAMILY` (which `container/<family>.Containerfile`
 to use), `BASE_IMAGE` and `PKG_FMT` (`deb`, `rpm` or `aur`). For a VM also
 `CLOUD_URL`, `CLOUD_SHA256`, `OSINFO`, `HEADLESS_PKGS`, `DESKTOP_PKGS`,
 `DM_SERVICE` (the display manager's unit) and `DM_PAM` (its PAM service).
+`TPM12=optional` lets `verify-build` build without `-DBIOPASS_TPM12=ON` when
+the image has no libtspi (Arch); it is required everywhere else.
+For `make verify-build DISTRO=all`, add it to `BUILD_DISTROS` in
+[container/build.sh](container/build.sh).
+
+## CI
+
+[verify-install.yaml](../.github/workflows/verify-install.yaml) runs
+`make verify-pkg` per distro on pull requests that touch PAM, keyring,
+packaging, `aur/`, `nix/`, `test/` or the `Makefile` (against the deb/rpm the
+`native` job builds), and in the release workflow before anything is
+published. [verify-build.yaml](../.github/workflows/verify-build.yaml) runs
+`make verify-build` on pull requests that touch `auth/` or the build
+containers. Nothing runs on push to `main` or on a schedule, and the VM
+checks are local only. Both workflows can be run by hand for one distro; a
+`verify-install` job's summary shows the command that reproduces it locally
+(`gh run download <run-id> -n packages -D pkgs && make verify-pkg DISTRO=<d> PKG_DIR=pkgs`).

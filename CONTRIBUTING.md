@@ -11,12 +11,12 @@ cd biopass
 
 ### Install Dependencies
 
-**C++ backend** (CMake, PAM headers, CLI11, libjpeg-turbo, tpm2-tss and libxcrypt for keyring unlock, and libcamera's build tools):
+**C++ backend** (CMake, PAM headers, CLI11, libjpeg-turbo, tpm2-tss and libxcrypt for keyring unlock, glib/gio for fprintd and logind (D-Bus), and libcamera's build tools):
 
 ```bash
 sudo apt update
 sudo apt install cmake make g++ pkg-config libpam0g-dev libcli11-dev libturbojpeg0-dev \
-  libtss2-dev libcrypt-dev meson ninja-build python3-jinja2 python3-yaml python3-ply \
+  libtss2-dev libcrypt-dev libglib2.0-dev meson ninja-build python3-jinja2 python3-yaml python3-ply \
   libudev-dev libdrm-dev libegl-dev libgles-dev
 # Optional: swtpm, for the TPM seal/unseal test in `make test-auth`.
 sudo apt install swtpm
@@ -25,6 +25,8 @@ sudo apt install swtpm
 # libtspi.so.1 at run time and reach the TPM through the trousers daemon (tcsd).
 sudo apt install libtspi-dev
 ```
+
+Fedora and Arch package names (`glib2-devel` / `glib2` for glib, and so on) are in the `build` stage of [test/container/fedora.Containerfile](test/container/fedora.Containerfile) and [test/container/arch.Containerfile](test/container/arch.Containerfile).
 
 **Tauri app** ([Bun](https://bun.sh/), Rust, and system UI libraries):
 
@@ -54,6 +56,8 @@ cd app
 bun install
 bun run tauri dev
 ```
+
+**Distro checks** (optional, [test/README.md](test/README.md)): podman (or docker) for the container checks; for the VM checks also libvirt (`virsh`), `virt-install`, QEMU, `xorriso`, `swtpm`, `ssh-keygen`, `curl` and a usable `/dev/kvm`. `make verify-setup` (containers) and `make verify-setup MODE=vm` list what is missing and install it after asking.
 
 Do not test PAM changes on your real `/etc/pam.d`: read "System Lockout Warnings" in section 4 first.
 
@@ -229,3 +233,16 @@ Editing your distro PAM include file (typically `/etc/pam.d/common-auth` on Debi
 - **Edit PAM files as root with `sudoedit`** (e.g. `sudoedit /etc/pam.d/common-auth`) and keep them owned by root. Never `chown` them to your user: whoever can write a PAM file can make `sudo` let them in without a password.
 - **Open a root shell before you edit** (`sudo -i` in another terminal; `sudo` itself goes through PAM) and keep it open while you test, so you can revert a broken change without authenticating again.
 - **Keep a rescue USB** to mount the filesystem and fix the config if you reboot into a locked system.
+
+### Testing in containers and VMs
+
+The repo tests packages without touching your own PAM setup. Throwaway podman containers check install, PAM fail-closed, the TPM 1.2 keyring and uninstall on every supported distro; test VMs made from the distros' cloud images add TPM 2.0, SELinux, real `sudo` and the login screen, and reset to a clean snapshot before each run.
+
+```bash
+make package CMAKE_ARGS=-DBIOPASS_TPM12=ON   # the packages under test
+make verify-pkg DISTRO=all                   # containers, every distro
+make verify-build DISTRO=arch                # build + unit tests on another distro
+make vm-verify DISTRO=fedora-45              # in the VM (created on first use)
+```
+
+CI runs the container checks on pull requests that touch PAM, keyring or packaging, and before each release. VM checks run only locally. Distros, variables, exit codes and the manual webcam steps: [test/README.md](test/README.md). In Claude Code, `/verify-distros` picks the checks for your change, and `/pre-pr` calls it for high-risk changes.
