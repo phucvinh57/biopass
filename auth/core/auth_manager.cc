@@ -88,7 +88,7 @@ class DeadlineWatch {
 
 AuthResult runAttempts(IAuthMethod& method, const std::string& username, const AuthConfig& config,
                        std::atomic<bool>& cancel) {
-  RetryStrategy retry_strategy(method.getRetries());
+  const uint32_t max_attempts = method.getRetries();
   uint32_t attempts = 0;
   AuthResult result = AuthResult::Failure;
 
@@ -107,7 +107,7 @@ AuthResult runAttempts(IAuthMethod& method, const std::string& username, const A
 
     result = method.authenticate(username, config, &cancel);
     attempts++;
-  } while (retry_strategy.shouldRetry(result, attempts) && !cancel.load());
+  } while (result == AuthResult::Retry && attempts < max_attempts && !cancel.load());
 
   return finalResult(result, attempts);
 }
