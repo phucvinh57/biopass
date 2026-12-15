@@ -190,7 +190,6 @@ function IgnoredServicesField({
   const [ignoredServicesInput, setIgnoredServicesInput] = useState("");
 
   useEffect(() => {
-    if (!ignoreServices) return;
     setIgnoredServicesInput(ignoreServices.join(", "));
   }, [ignoreServices]);
 

@@ -7,7 +7,7 @@ import { defineConfig } from "vite";
 
 const host = process.env.TAURI_DEV_HOST;
 
-export default defineConfig(async () => ({
+export default defineConfig(() => ({
   plugins: [
     tanstackRouter({
       target: "react",
@@ -29,7 +29,7 @@ export default defineConfig(async () => ({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: (id: string | string[]) => {
+        manualChunks: (id: string) => {
           if (id.includes("node_modules")) {
             if (id.includes("@tauri-apps")) {
               return "vendor-tauri";
@@ -68,9 +68,6 @@ export default defineConfig(async () => ({
               return "vendor-forms";
             }
             return "vendor";
-          }
-          if (id.includes("src/components/config")) {
-            return "config-ui";
           }
         },
       },
