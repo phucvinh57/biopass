@@ -199,6 +199,127 @@ bool modelsResolve(const BiopassConfig& config, const UserModels& models) {
   return true;
 }
 
+// The face names a change adds and removes.
+struct FaceEdits {
+  std::set<std::string> added;
+  std::set<std::string> removed;
+};
+
+// Nothing when the request itself is malformed, whatever the store holds.
+std::optional<FaceEdits> checkChange(const StoreUser& user, const StoreChange& change) {
+  FaceEdits edits;
+  for (const auto& [name, bytes] : change.add_faces) {
+    if (!isFaceName(name) || bytes.empty() || bytes.size() > kMaxFaceBytes ||
+        !edits.added.insert(name).second) {
+      return std::nullopt;
+    }
+  }
+  edits.removed.insert(change.remove_faces.begin(), change.remove_faces.end());
+  for (const std::string& name : edits.removed) {
+    if (!isFaceName(name) || edits.added.count(name) != 0) {
+      return std::nullopt;
+    }
+  }
+  if (user.username.empty() || (change.config && change.config->size() > kMaxStoreConfigBytes) ||
+      (change.models && change.models->size() > kMaxModelsYamlBytes)) {
+    return std::nullopt;
+  }
+  return edits;
+}
+
+// What the next store holds besides the added faces.
+struct NewContent {
+  std::string config;
+  std::optional<std::string> models;
+  // Faces carried over from the old store, and the directory they are in.
+  std::vector<std::string> kept_faces;
+  UniqueFd old_faces;
+};
+
+// Fills in what the change leaves out from the old store (old_dir, or -1 for
+// none), then checks the result as a whole.
+ApplyResult mergeWithOld(int old_dir, uid_t owner, const StoreChange& change,
+                         const FaceEdits& edits, NewContent& out) {
+  std::optional<std::string> config = change.config;
+  out.models = change.models;
+  if (old_dir >= 0) {
+    if (!config) {
+      config = readOwned(old_dir, kConfigFile, owner, kMaxStoreConfigBytes);
+    }
+    if (!out.models) {
+      out.models = readOwned(old_dir, kModelsFile, owner, kMaxModelsYamlBytes);
+    }
+    out.old_faces.reset(openDirAt(old_dir, kFacesDir, /*create=*/false, 0750, owner));
+    std::vector<std::string> names;
+    if (out.old_faces.ok() && !listFaces(out.old_faces.get(), names)) {
+      return ApplyResult::StorageError;
+    }
+    for (const std::string& name : names) {
+      if (edits.removed.count(name) == 0 && edits.added.count(name) == 0) {
+        out.kept_faces.push_back(name);
+      }
+    }
+  }
+  if (!config) {
+    return ApplyResult::BadInput;
+  }
+  const std::optional<BiopassConfig> parsed_config = parseConfig(*config);
+  const std::optional<UserModels> parsed_models = UserModels::parse(out.models.value_or(""));
+  if (!parsed_config || !parsed_models || !modelsResolve(*parsed_config, *parsed_models) ||
+      out.kept_faces.size() + edits.added.size() > kMaxFaces) {
+    return ApplyResult::BadInput;
+  }
+  out.config = std::move(*config);
+  return ApplyResult::Ok;
+}
+
+// Writes the whole next store as users/<name>. The caller removes it on failure.
+bool writeNewStore(int users, const std::string& name, uid_t owner, const StoreMeta& meta,
+                   const NewContent& content,
+                   const std::vector<std::pair<std::string, std::string>>& add_faces) {
+  UniqueFd new_dir(makeDir(users, name, owner, meta.uid));
+  if (!new_dir.ok()) {
+    return false;
+  }
+  UniqueFd new_faces(makeDir(new_dir.get(), kFacesDir, owner, meta.uid));
+  if (!new_faces.ok()) {
+    return false;
+  }
+  for (const std::string& face_name : content.kept_faces) {
+    // Check the old file before linking it: it must be a file of ours.
+    UniqueFd face(openOwnedFile(content.old_faces.get(), face_name, owner, kNoGroupOtherWrite,
+                                kMaxFaceBytes));
+    if (!face.ok() || linkat(content.old_faces.get(), face_name.c_str(), new_faces.get(),
+                             face_name.c_str(), 0) != 0) {
+      return false;
+    }
+  }
+  for (const auto& [face_name, bytes] : add_faces) {
+    if (!writeNew(new_faces.get(), face_name, bytes, owner, meta.uid)) {
+      return false;
+    }
+  }
+  return writeNew(new_dir.get(), kConfigFile, content.config, owner, meta.uid) &&
+         (!content.models || content.models->empty() ||
+          writeNew(new_dir.get(), kModelsFile, *content.models, owner, meta.uid)) &&
+         writeNew(new_dir.get(), kMetaFile, emitMeta(meta), owner, meta.uid) &&
+         fsync(new_faces.get()) == 0 && fsync(new_dir.get()) == 0;
+}
+
+// Puts users/<new_name> in place of users/<uid_name>. An exchange keeps the
+// uid present for readers; the old store is then deleted.
+bool swapIn(int users, const std::string& new_name, const std::string& uid_name, bool exists) {
+  if (!exists) {
+    return renameat(users, new_name.c_str(), users, uid_name.c_str()) == 0;
+  }
+  if (syscall(SYS_renameat2, users, new_name.c_str(), users, uid_name.c_str(), RENAME_EXCHANGE) !=
+      0) {
+    return false;
+  }
+  removeTree(users, new_name);
+  return true;
+}
+
 }  // namespace
 
 bool isFaceName(const std::string& name) {
@@ -264,21 +385,8 @@ std::optional<std::string> UserStore::readFace(const std::string& name) const {
 
 ApplyResult applyStoreChange(const StoreRoot& root, const StoreUser& user,
                              const StoreChange& change) {
-  std::set<std::string> added;
-  for (const auto& [name, bytes] : change.add_faces) {
-    if (!isFaceName(name) || bytes.empty() || bytes.size() > kMaxFaceBytes ||
-        !added.insert(name).second) {
-      return ApplyResult::BadInput;
-    }
-  }
-  const std::set<std::string> removed(change.remove_faces.begin(), change.remove_faces.end());
-  for (const std::string& name : removed) {
-    if (!isFaceName(name) || added.count(name) != 0) {
-      return ApplyResult::BadInput;
-    }
-  }
-  if (user.username.empty() || (change.config && change.config->size() > kMaxStoreConfigBytes) ||
-      (change.models && change.models->size() > kMaxModelsYamlBytes)) {
+  const std::optional<FaceEdits> edits = checkChange(user, change);
+  if (!edits) {
     return ApplyResult::BadInput;
   }
 
@@ -311,36 +419,11 @@ ApplyResult applyStoreChange(const StoreRoot& root, const StoreUser& user,
     return ApplyResult::Conflict;
   }
 
-  std::optional<std::string> config = change.config;
-  std::optional<std::string> models = change.models;
-  std::vector<std::string> kept_faces;
-  UniqueFd old_faces;
-  if (have_old) {
-    if (!config) {
-      config = readOwned(old_dir.get(), kConfigFile, root.owner, kMaxStoreConfigBytes);
-    }
-    if (!models) {
-      models = readOwned(old_dir.get(), kModelsFile, root.owner, kMaxModelsYamlBytes);
-    }
-    old_faces.reset(openDirAt(old_dir.get(), kFacesDir, /*create=*/false, 0750, root.owner));
-    std::vector<std::string> names;
-    if (old_faces.ok() && !listFaces(old_faces.get(), names)) {
-      return ApplyResult::StorageError;
-    }
-    for (const std::string& name : names) {
-      if (removed.count(name) == 0 && added.count(name) == 0) {
-        kept_faces.push_back(name);
-      }
-    }
-  }
-  if (!config) {
-    return ApplyResult::BadInput;
-  }
-  const std::optional<BiopassConfig> parsed_config = parseConfig(*config);
-  const std::optional<UserModels> parsed_models = UserModels::parse(models.value_or(""));
-  if (!parsed_config || !parsed_models || !modelsResolve(*parsed_config, *parsed_models) ||
-      kept_faces.size() + added.size() > kMaxFaces) {
-    return ApplyResult::BadInput;
+  NewContent content;
+  const ApplyResult merged =
+      mergeWithOld(have_old ? old_dir.get() : -1, root.owner, change, *edits, content);
+  if (merged != ApplyResult::Ok) {
+    return merged;
   }
 
   const std::string uid_name = std::to_string(user.uid);
@@ -348,55 +431,14 @@ ApplyResult applyStoreChange(const StoreRoot& root, const StoreUser& user,
   if (!removeTree(users.get(), new_name)) {
     return ApplyResult::StorageError;
   }
-  const auto fail = [&] {
-    removeTree(users.get(), new_name);
-    return ApplyResult::StorageError;
-  };
-  UniqueFd new_dir(makeDir(users.get(), new_name, root.owner, user.uid));
-  if (!new_dir.ok()) {
-    return fail();
-  }
-  UniqueFd new_faces(makeDir(new_dir.get(), kFacesDir, root.owner, user.uid));
-  if (!new_faces.ok()) {
-    return fail();
-  }
-  for (const std::string& name : kept_faces) {
-    // Check the old file before linking it: it must be a file of ours.
-    UniqueFd face(
-        openOwnedFile(old_faces.get(), name, root.owner, kNoGroupOtherWrite, kMaxFaceBytes));
-    if (!face.ok() ||
-        linkat(old_faces.get(), name.c_str(), new_faces.get(), name.c_str(), 0) != 0) {
-      return fail();
-    }
-  }
-  for (const auto& [name, bytes] : change.add_faces) {
-    if (!writeNew(new_faces.get(), name, bytes, root.owner, user.uid)) {
-      return fail();
-    }
-  }
   StoreMeta meta;
   meta.uid = user.uid;
   meta.username = user.username;
   meta.generation = generation + 1;
-  if (!writeNew(new_dir.get(), kConfigFile, *config, root.owner, user.uid) ||
-      (models && !models->empty() &&
-       !writeNew(new_dir.get(), kModelsFile, *models, root.owner, user.uid)) ||
-      !writeNew(new_dir.get(), kMetaFile, emitMeta(meta), root.owner, user.uid) ||
-      fsync(new_faces.get()) != 0 || fsync(new_dir.get()) != 0) {
-    return fail();
-  }
-
-  // Swap it in. An exchange keeps the uid present for readers.
-  if (state == StoreState::Absent) {
-    if (renameat(users.get(), new_name.c_str(), users.get(), uid_name.c_str()) != 0) {
-      return fail();
-    }
-  } else {
-    if (syscall(SYS_renameat2, users.get(), new_name.c_str(), users.get(), uid_name.c_str(),
-                RENAME_EXCHANGE) != 0) {
-      return fail();
-    }
+  if (!writeNewStore(users.get(), new_name, root.owner, meta, content, change.add_faces) ||
+      !swapIn(users.get(), new_name, uid_name, /*exists=*/state != StoreState::Absent)) {
     removeTree(users.get(), new_name);
+    return ApplyResult::StorageError;
   }
   fsync(users.get());
   return ApplyResult::Ok;
