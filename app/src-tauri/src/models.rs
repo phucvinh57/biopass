@@ -191,7 +191,7 @@ fn check_custom_model(id: &str, model: &CustomModel) -> Result<(), String> {
         return Err(format!("'{id}' is not a valid custom model id"));
     }
     validate_name(&model.name)?;
-    validate_task(model.task.as_str(), model.architecture.as_deref())?;
+    check_architecture(model.task, model.architecture.as_deref())?;
     if !is_sha256_hex(&model.sha256) {
         return Err(format!("model '{id}' has an invalid sha256"));
     }
@@ -331,23 +331,35 @@ pub struct DownloadProgress {
     total: Option<u64>,
 }
 
-/// Only anti-spoofing models take an architecture (auth picks preprocessing).
-fn validate_task(task: &str, architecture: Option<&str>) -> Result<ModelTask, String> {
-    let parsed = ModelTask::parse(task).ok_or_else(|| {
+fn parse_task(task: &str) -> Result<ModelTask, String> {
+    ModelTask::parse(task).ok_or_else(|| {
         let names: Vec<&str> = ModelTask::ALL.iter().map(|t| t.as_str()).collect();
         format!("Invalid model task '{}'; expected one of {:?}", task, names)
-    })?;
-    match (parsed, architecture) {
+    })
+}
+
+/// Only anti-spoofing models take an architecture (auth picks preprocessing).
+fn check_architecture(task: ModelTask, architecture: Option<&str>) -> Result<(), String> {
+    match (task, architecture) {
         (ModelTask::AntiSpoofing, Some(arch)) if ANTI_SPOOFING_ARCHITECTURES.contains(&arch) => {
-            Ok(parsed)
+            Ok(())
         }
         (ModelTask::AntiSpoofing, _) => Err(format!(
             "Anti-spoofing models need an architecture; expected one of {:?}",
             ANTI_SPOOFING_ARCHITECTURES
         )),
-        (_, None) => Ok(parsed),
-        (_, Some(_)) => Err(format!("{} models do not take an architecture", task)),
+        (_, None) => Ok(()),
+        (_, Some(_)) => Err(format!(
+            "{} models do not take an architecture",
+            task.as_str()
+        )),
     }
+}
+
+fn validate_task(task: &str, architecture: Option<&str>) -> Result<ModelTask, String> {
+    let task = parse_task(task)?;
+    check_architecture(task, architecture)?;
+    Ok(task)
 }
 
 /// 1-128 bytes without control characters, as models.yaml allows.

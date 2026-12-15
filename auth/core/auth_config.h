@@ -106,7 +106,7 @@ std::optional<BiopassConfig> parseConfig(const std::string& text);
 class UserStore;
 std::optional<BiopassConfig> readConfig(const UserStore& store);
 
-// Must match has_image_extension in the app's face.rs (see
+// Must match has_image_extension in the app's store.rs (see
 // auth/test/face_image_name/cases.txt).
 bool hasImageExtension(const std::string& name);
 
