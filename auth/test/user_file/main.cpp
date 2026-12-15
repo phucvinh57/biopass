@@ -1,6 +1,3 @@
-// The extra checks for the root helper run when started with sudo or inside `unshare
-// --map-root-user --map-auto`.
-
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -77,25 +74,6 @@ void checkImages(const std::string& dir) {
   expect(decodeImage("not an image").empty(), "garbage bytes decode to an empty image");
 }
 
-void checkReadUserFileAsRoot(const std::string& dir) {
-  const std::string user = "nobody";
-  chmod(dir.c_str(), 0755);
-
-  const std::string shared = dir + "/shared";
-  writeFile(shared, "public");
-  chmod(shared.c_str(), 0644);
-  const auto data = biopass::readUserFile(user, shared, 1024);
-  expect(data && *data == "public", "root reads a file the user can read");
-
-  const std::string secret = dir + "/secret";
-  writeFile(secret, "secret");
-  chmod(secret.c_str(), 0600);
-  expect(!biopass::readUserFile(user, secret, 1024), "root can't read what the user can't");
-  expect(biopass::readRegularFile(secret, 1024).has_value(), "root still reads it without guard");
-
-  expect(!biopass::readUserFile("biopass-no-such-user", shared, 1024), "unknown user is refused");
-}
-
 }  // namespace
 
 int main() {
@@ -104,11 +82,6 @@ int main() {
 
   checkReadRegularFile(dir);
   checkImages(dir);
-  if (geteuid() == 0) {
-    checkReadUserFileAsRoot(dir);
-  } else {
-    std::printf("SKIP root checks (run with sudo or unshare --map-root-user --map-auto)\n");
-  }
 
   std::printf("%s\n", g_failures == 0 ? "ALL PASS" : "FAILURES");
   return g_failures == 0 ? 0 : 1;

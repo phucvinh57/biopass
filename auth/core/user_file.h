@@ -12,9 +12,4 @@ namespace biopass {
 // followed.
 std::optional<std::string> readRegularFile(const std::string& path, size_t max_bytes);
 
-// Use in the root helper for any path the user controls, so a symlink can only
-// lead to files the user could read anyway.
-std::optional<std::string> readUserFile(const std::string& username, const std::string& path,
-                                        size_t max_bytes);
-
 }  // namespace biopass
