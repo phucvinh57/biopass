@@ -1,0 +1,3 @@
+# Sourced files are resolved next to the script that sources them.
+external-sources=true
+source-path=SCRIPTDIR

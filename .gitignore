@@ -3,3 +3,5 @@ dist
 .vscode
 /result
 **/__pycache__/*
+# Local state of the container/VM checks: SSH key, cloud images (test/README.md)
+/test/vms/

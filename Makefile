@@ -2,6 +2,7 @@
 
 .PHONY: all build build-auth build-app test-auth \
         package package-app \
+        verify-setup verify-images verify-pkg \
         clean clean-auth clean-app help
 
 BUILD_TYPE   ?= Release
@@ -77,6 +78,19 @@ clean-app:
 
 clean: clean-auth clean-app
 
+# Container checks of the built packages: test/README.md.
+DISTRO ?= all
+CHECKS ?= install,uninstall
+
+verify-setup:
+	@test/setup.sh
+
+verify-images:
+	@test/setup.sh --images
+
+verify-pkg:
+	@test/container/run.sh $(DISTRO) $(CHECKS)
+
 help:
 	@echo ""
 	@echo "  Usage: make [target] [VAR=value …]"
@@ -88,6 +102,9 @@ help:
 	@echo "    build-app      Install JS deps + build the Tauri app only"
 	@echo "    package        Build + package everything into combined Linux bundles"
 	@echo "    package-app    Show Tauri combined bundle output paths"
+	@echo "    verify-setup   First-run setup of the container checks (test/README.md)"
+	@echo "    verify-images  (Re)build the container guest images only"
+	@echo "    verify-pkg     Install, check and remove the built packages in containers"
 	@echo "    clean          Remove all build output"
 	@echo "    clean-auth     Remove auth/build/"
 	@echo "    clean-app      Remove app build artifacts"
@@ -96,4 +113,7 @@ help:
 	@echo "    BUILD_TYPE     CMake build type (default: Release)"
 	@echo "    VERSION        Package version (default: git tag or 0.1.0)"
 	@echo "    CMAKE_ARGS     Extra CMake flags, e.g. -DBIOPASS_TPM12=ON"
+	@echo "    DISTRO         verify-pkg: a name from test/distros/, or all (default)"
+	@echo "    CHECKS         verify-pkg: comma list (default: install,uninstall)"
+	@echo "    PKG, PKG_DIR   verify-pkg: package file or folder to test"
 	@echo ""
