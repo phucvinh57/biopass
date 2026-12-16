@@ -5,6 +5,7 @@ import { cmd } from "@/commands";
 import { Button } from "@/components/ui/button";
 import type { BiopassConfig } from "@/types/config";
 import { describeTestLogin, type TestLoginMessage } from "./testLoginMessage";
+import { stopAllPreviews } from "./usePreviewSession";
 
 const TONE_CLASS: Record<TestLoginMessage["tone"], string> = {
   success: "text-green-600 dark:text-green-400",
@@ -24,6 +25,8 @@ export function TestLoginButton() {
     setRunning(true);
     setMessage(null);
     try {
+      // The test needs the camera: close the preview here so its page state follows.
+      await stopAllPreviews();
       setMessage(describeTestLogin(await cmd.face.testLogin()));
     } catch (err) {
       console.error("Test login failed:", err);

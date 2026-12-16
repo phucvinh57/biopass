@@ -10,6 +10,15 @@ function enqueue(op: () => Promise<void>) {
   return next;
 }
 
+// Mounted sessions, so another camera user (Test login) can end them first.
+const stoppers = new Set<() => void>();
+
+/** Ends every open preview and resolves once the backend slot is free. */
+export function stopAllPreviews(): Promise<void> {
+  for (const stop of stoppers) stop();
+  return enqueue(() => cmd.face.stopPreview());
+}
+
 /** One start per (active, camera) state and one stop on leaving it, in order through the shared queue. */
 export function usePreviewSession(
   camera: string | null | undefined,
@@ -19,6 +28,14 @@ export function usePreviewSession(
   const [active, setActive] = useState(false);
   const callbacks = useRef({ onStartError, onLeave });
   callbacks.current = { onStartError, onLeave };
+
+  useEffect(() => {
+    const stop = () => setActive(false);
+    stoppers.add(stop);
+    return () => {
+      stoppers.delete(stop);
+    };
+  }, []);
 
   useEffect(() => {
     if (!active) return;
