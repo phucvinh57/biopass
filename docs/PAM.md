@@ -83,6 +83,10 @@ Face login is skipped (the module returns `PAM_IGNORE`, the password prompt foll
 
 Otherwise the person at the desk could unlock a session opened from elsewhere. Known limits: a `tmux` or `screen` attached over SSH to a server started locally still belongs to the local session, and a process started outside the session (for example `systemd-run --user`) has no remote session to detect.
 
+## Failed tries and `PAM_IGNORE`
+
+When face login could not even try (no face seen in any frame, too dark, camera busy or unplugged), the module returns `PAM_IGNORE`, not `PAM_AUTH_ERR`, so the run is not counted as a failed login. A face that was seen but not recognized, a face rejected by anti-spoofing, and running out of time still return `PAM_AUTH_ERR`.
+
 ## Login screen and keyring
 
 If Biopass is enabled for your login screen (GDM, SDDM, LightDM, ...), the login keyring (GNOME Keyring or oo7) or KWallet stays locked because no password is typed. Save your password in the app to unlock it. See [Keyring.md](Keyring.md).
