@@ -407,6 +407,14 @@ biopass::HelperExit authenticate(const std::string& username, const std::string&
 
   setupBiopassLogger(username, config.strategy.debug);
 
+  // sudo over ssh sets no remote PAM_RHOST, but the caller's logind session is
+  // remote. The camera here says nothing about who is typing there.
+  if (biopass::callerSessionIsRemote(getppid(), kSessionQueryTimeout)) {
+    spdlog::info("Remote session, skipping face login");
+    biopass::reportInfo("Face login is off in remote sessions");
+    return HelperExit::Ignore;
+  }
+
   biopass::AuthConfig runtime_config;
   runtime_config.debug = config.strategy.debug;
 
