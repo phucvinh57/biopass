@@ -1,5 +1,6 @@
 // Uses fake cameras and a tiny constant ONNX model. No hardware or user data is needed.
 
+#include <fcntl.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -17,6 +18,7 @@
 #include "face_auth.h"
 #include "model_store.h"
 #include "sha256.h"
+#include "status_reporter.h"
 #include "user_data.h"
 #include "user_paths.h"
 #include "user_store.h"
@@ -140,6 +142,60 @@ void checkAttemptOpenFailsTwice() {
   const auto result = face.authenticate(kUser, biopass::AuthConfig{});
   expect(result == biopass::AuthResult::Unavailable, "both opens fail: Unavailable");
   expect(log.opens == 2, "both opens fail: two open attempts");
+}
+
+void checkCameraFailureReason() {
+  using biopass::FaceFailReason;
+  CameraLog log;
+  log.results = {Open::Fail, Open::Fail, Open::Fail};
+  biopass::FaceAuth face(biopass::FaceMethodConfig{}, kUser, biopass::UserData{}, fakeOpener(log));
+  int fds[2];
+  if (pipe(fds) != 0) {
+    expect(false, "camera failure reason: pipe");
+    return;
+  }
+  fcntl(fds[0], F_SETFL, O_NONBLOCK);
+  biopass::setStatusFd(fds[1]);
+
+  face.beginAuthenticationSession();
+  const auto result = face.authenticate(kUser, biopass::AuthConfig{});
+  expect(result == biopass::AuthResult::Unavailable, "no camera: Unavailable");
+  expect(!face.attemptedMatch(), "no camera: no match was attempted");
+  face.endAuthenticationSession();
+  expect(!face.attemptedMatch(), "no camera: still not attempted after the session ends");
+  expect(face.lastFailReason() == FaceFailReason::CameraUnavailable,
+         "no camera: reason is CameraUnavailable");
+  expect(face.failReason() == "camera_unavailable", "no camera: reason code");
+
+  biopass::setStatusFd(-1);
+  std::string out;
+  char buf[256];
+  ssize_t n;
+  while ((n = read(fds[0], buf, sizeof(buf))) > 0) {
+    out.append(buf, static_cast<size_t>(n));
+  }
+  close(fds[0]);
+  expect(out == "ERROR Camera is busy or unplugged.\n",
+         "no camera: one specific message (got '" + out + "')");
+
+  // A new session starts clean.
+  face.beginAuthenticationSession();
+  expect(face.lastFailReason() == FaceFailReason::None, "a new session forgets the old reason");
+  face.endAuthenticationSession();
+
+  expect(std::string(biopass::faceFailReasonCode(FaceFailReason::None)).empty(), "code: none");
+  expect(std::string(biopass::faceFailReasonCode(FaceFailReason::TooDark)) == "too_dark",
+         "code: too_dark");
+  expect(std::string(biopass::faceFailReasonCode(FaceFailReason::NoFace)) == "no_face",
+         "code: no_face");
+  expect(
+      std::string(biopass::faceFailReasonCode(FaceFailReason::SpoofRejected)) == "spoof_rejected",
+      "code: spoof_rejected");
+  expect(
+      std::string(biopass::faceFailReasonCode(FaceFailReason::NotRecognized)) == "not_recognized",
+      "code: not_recognized");
+  expect(std::string(biopass::faceFailReasonCode(FaceFailReason::Timeout)) == "timeout",
+         "code: timeout");
 }
 
 void checkAttemptOpenRecovers() {
@@ -408,6 +464,7 @@ int main() {
   checkAvailabilitySessionIsReused();
   checkMissingCamera();
   checkAttemptOpenFailsTwice();
+  checkCameraFailureReason();
   checkAttemptOpenRecovers();
   checkDeadSessionFreedBeforeReopen();
   checkNoIrCamera();

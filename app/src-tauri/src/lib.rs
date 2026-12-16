@@ -13,6 +13,7 @@ pub mod paths;
 pub mod pkexec;
 pub mod store;
 pub mod system;
+pub mod test_login;
 
 use face_session::PreviewState;
 use store::PendingState;

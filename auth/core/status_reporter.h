@@ -13,6 +13,9 @@ namespace biopass {
 
 // One-way status channel from biopass-helper to pam.cc. stdout/stderr must
 // stay silent (see helper.cc). Format: "<KIND> <text>\n" with INFO or ERROR.
+// pam.cc relays only those two. RESULT <code> is the machine-readable end of
+// the run (success, ignored, failed or a method's reason code), for callers
+// that read the channel themselves.
 //
 // Header-only: the Tauri app links libbiopass_fingerprint.a alone, so methods
 // must not depend on biopass_core to report status.
@@ -24,6 +27,7 @@ struct State {
   std::mutex mutex;
   int fd = -1;
   std::atomic<bool> scan_announced{false};
+  std::atomic<bool> error_reported{false};
 };
 
 inline State& state() {
@@ -86,7 +90,18 @@ inline void setStatusFd(int fd) {
 
 inline void reportInfo(const std::string& message) { status_detail::writeLine("INFO", message); }
 
-inline void reportError(const std::string& message) { status_detail::writeLine("ERROR", message); }
+inline void reportError(const std::string& message) {
+  status_detail::state().error_reported.store(true);
+  status_detail::writeLine("ERROR", message);
+}
+
+inline void reportResult(const std::string& code) { status_detail::writeLine("RESULT", code); }
+
+// True once any ERROR line was requested since resetErrorReported(), so the
+// helper doesn't add a generic message after a specific one.
+inline bool errorReported() { return status_detail::state().error_reported.load(); }
+
+inline void resetErrorReported() { status_detail::state().error_reported.store(false); }
 
 // Sends only the first prompt until resetScanStart(). GNOME shows each
 // message for 2 s before it unlocks, so parallel methods share one.

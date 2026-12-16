@@ -74,6 +74,19 @@ password optional libbiopass_pam.so
 
 It always returns `PAM_IGNORE`, so it can't block a password change. It replaces the saved password only if the new one matches `/etc/shadow`. With a `required` `pam_unix.so` (Arch) it also runs after a failed change, finds no match and prints that it could not update the saved password. Where `pam_unix.so` is `sufficient` (Fedora's `system-auth`), a rule after it never runs.
 
+## Remote sessions
+
+Face login is skipped (the module returns `PAM_IGNORE`, the password prompt follows, no camera is opened) when:
+
+- `PAM_RHOST` names another host (not empty, `localhost`, `127.0.0.1`, `::1` or this machine's hostname), or
+- the logind session of the process that asked for authentication is remote. This catches `sudo` over SSH, which sets no remote `PAM_RHOST`.
+
+Otherwise the person at the desk could unlock a session opened from elsewhere. Known limits: a `tmux` or `screen` attached over SSH to a server started locally still belongs to the local session, and a process started outside the session (for example `systemd-run --user`) has no remote session to detect.
+
+## Failed tries and `PAM_IGNORE`
+
+When face login could not even try (no face seen in any frame, too dark, camera busy or unplugged), the module returns `PAM_IGNORE`, not `PAM_AUTH_ERR`, so the run is not counted as a failed login. A face that was seen but not recognized, a face rejected by anti-spoofing, and running out of time still return `PAM_AUTH_ERR`.
+
 ## Login screen and keyring
 
 If Biopass is enabled for your login screen (GDM, SDDM, LightDM, ...), the login keyring (GNOME Keyring or oo7) or KWallet stays locked because no password is typed. Save your password in the app to unlock it. See [Keyring.md](Keyring.md).

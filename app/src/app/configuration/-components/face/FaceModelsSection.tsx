@@ -2,7 +2,6 @@ import { useFormContext, useWatch } from "react-hook-form";
 import type { BiopassConfig, Model } from "@/types/config";
 import { FIELD_UPDATE } from "../fieldUpdate";
 import { ModelSelect } from "../methods/shared/ModelSelect";
-import { Threshold } from "../methods/shared/Threshold";
 import { AntiSpoofingSection } from "./AntiSpoofingSection";
 
 interface Props {
@@ -40,19 +39,6 @@ export function FaceModelsSection({
             }
           />
         </div>
-        <div className="w-48 shrink-0">
-          <Threshold
-            label="Threshold"
-            value={config.detection.threshold}
-            onChange={(threshold) =>
-              setValue(
-                "methods.face.detection.threshold",
-                threshold,
-                FIELD_UPDATE,
-              )
-            }
-          />
-        </div>
       </div>
       <h4 className="font-medium my-3 text-sm">Recognition</h4>
       <div className="flex gap-6 items-end">
@@ -69,19 +55,6 @@ export function FaceModelsSection({
               setValue(
                 "methods.face.recognition.model_id",
                 modelId,
-                FIELD_UPDATE,
-              )
-            }
-          />
-        </div>
-        <div className="w-48 shrink-0">
-          <Threshold
-            label="Threshold"
-            value={config.recognition.threshold}
-            onChange={(threshold) =>
-              setValue(
-                "methods.face.recognition.threshold",
-                threshold,
                 FIELD_UPDATE,
               )
             }

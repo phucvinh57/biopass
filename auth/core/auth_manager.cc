@@ -43,13 +43,19 @@ class MethodSessionGuard {
 };
 
 // Unavailable after the first attempt (camera unplugged mid-scan) is a
-// failure, not "nothing ran".
-AuthResult finalResult(AuthResult last, uint32_t attempts) {
-  if (last == AuthResult::Unavailable && attempts > 1) {
+// failure, not "nothing ran", but only when a credential was compared. A
+// method that never got to match (no face seen) stays "couldn't try".
+AuthResult finalResult(AuthResult last, uint32_t attempts, bool attempted_match) {
+  if (last == AuthResult::Unavailable && attempts > 1 && attempted_match) {
     return AuthResult::Failure;
   }
   return last;
 }
+
+struct MethodRun {
+  AuthResult result = AuthResult::Failure;
+  std::string reason;
+};
 
 class DeadlineWatch {
  public:
@@ -109,7 +115,7 @@ AuthResult runAttempts(IAuthMethod& method, const std::string& username, const A
     attempts++;
   } while (result == AuthResult::Retry && attempts < max_attempts && !cancel.load());
 
-  return finalResult(result, attempts);
+  return finalResult(result, attempts, method.attemptedMatch());
 }
 
 bool isAvailableNoThrow(const IAuthMethod& method) {
@@ -124,25 +130,35 @@ bool isAvailableNoThrow(const IAuthMethod& method) {
 }
 
 // Any exception ends as a Failure, never Success, and must not escape to a
-// std::async future or main.
-AuthResult runMethod(IAuthMethod& method, const std::string& username, const AuthConfig& config,
-                     std::atomic<bool>& cancel) {
+// std::async future or main. `won` is set when a method succeeds, so a cancel
+// without it was the time budget.
+MethodRun runMethod(IAuthMethod& method, const std::string& username, const AuthConfig& config,
+                    std::atomic<bool>& cancel, std::atomic<bool>& won) {
   try {
     MethodSessionGuard session_guard(method);
     method.beginAuthenticationSession();
-    const AuthResult result = runAttempts(method, username, config, cancel);
+    AuthResult result = runAttempts(method, username, config, cancel);
+    // Sampled once: a later cancel is not the reason the run stopped.
+    const bool cancelled = cancel.load();
     if (result == AuthResult::Success) {
       // Stop parallel siblings now. fprintd teardown can take seconds.
+      won.store(true);
       cancel.store(true);
+    } else if (cancelled && !won.load()) {
+      method.onDeadline();
+    } else if (!cancelled && result != AuthResult::Unavailable && !method.attemptedMatch()) {
+      // Never got as far as a match (no face, camera busy) and nobody cut the
+      // run short: the user wasn't tried, so this is not a failed login.
+      result = AuthResult::Unavailable;
     }
     session_guard.end();
-    return result;
+    return {result, result == AuthResult::Success ? std::string{} : method.failReason()};
   } catch (const std::exception& e) {
     spdlog::error("AuthManager: {} threw, counting it as a failure: {}", method.name(), e.what());
   } catch (...) {
     spdlog::error("AuthManager: {} threw, counting it as a failure", method.name());
   }
-  return AuthResult::Failure;
+  return {};
 }
 
 }  // namespace
@@ -169,20 +185,23 @@ AuthOutcome AuthManager::authenticate(const std::string& username) {
     spdlog::set_level(spdlog::level::off);
   }
 
+  this->fail_reason_.clear();
   std::atomic<bool> cancel{false};
+  std::atomic<bool> won{false};
   DeadlineWatch watch(this->deadline_, cancel);
 
   switch (this->mode_) {
     case ExecutionMode::Sequential:
-      return this->runSequential(username, cancel);
+      return this->runSequential(username, cancel, won);
     case ExecutionMode::Parallel:
-      return this->runParallel(username, cancel);
+      return this->runParallel(username, cancel, won);
     default:
       return AuthOutcome::Failure;
   }
 }
 
-AuthOutcome AuthManager::runSequential(const std::string& username, std::atomic<bool>& cancel) {
+AuthOutcome AuthManager::runSequential(const std::string& username, std::atomic<bool>& cancel,
+                                       std::atomic<bool>& won) {
   bool any_attempted = false;
 
   for (auto& method : this->methods_) {
@@ -196,9 +215,12 @@ AuthOutcome AuthManager::runSequential(const std::string& username, std::atomic<
     }
 
     resetScanStart();
-    const AuthResult result = runMethod(*method, username, this->config_, cancel);
+    const MethodRun run = runMethod(*method, username, this->config_, cancel, won);
+    if (this->fail_reason_.empty()) {
+      this->fail_reason_ = run.reason;
+    }
 
-    switch (result) {
+    switch (run.result) {
       case AuthResult::Success:
         spdlog::debug("AuthManager: {} authentication succeeded", method->name());
         return AuthOutcome::Success;
@@ -225,8 +247,9 @@ AuthOutcome AuthManager::runSequential(const std::string& username, std::atomic<
   return AuthOutcome::Failure;
 }
 
-AuthOutcome AuthManager::runParallel(const std::string& username, std::atomic<bool>& cancel) {
-  std::vector<std::future<AuthResult>> futures;
+AuthOutcome AuthManager::runParallel(const std::string& username, std::atomic<bool>& cancel,
+                                     std::atomic<bool>& won) {
+  std::vector<std::future<MethodRun>> futures;
 
   for (auto& method : this->methods_) {
     if (!isAvailableNoThrow(*method)) {
@@ -234,20 +257,24 @@ AuthOutcome AuthManager::runParallel(const std::string& username, std::atomic<bo
       continue;
     }
 
-    futures.push_back(
-        std::async(std::launch::async, [&method, &username, &config = this->config_, &cancel]() {
-          const AuthResult result = runMethod(*method, username, config, cancel);
-          if (result == AuthResult::Success) {
+    futures.push_back(std::async(
+        std::launch::async, [&method, &username, &config = this->config_, &cancel, &won]() {
+          const MethodRun run = runMethod(*method, username, config, cancel, won);
+          if (run.result == AuthResult::Success) {
             spdlog::debug("AuthManager: {} authentication succeeded (parallel)", method->name());
           }
-          return result;
+          return run;
         }));
   }
 
   bool any_success = false;
   bool any_attempted = false;
   for (auto& future : futures) {
-    AuthResult result = future.get();
+    const MethodRun run = future.get();
+    const AuthResult result = run.result;
+    if (this->fail_reason_.empty()) {
+      this->fail_reason_ = run.reason;
+    }
     if (result == AuthResult::Success) {
       any_success = true;
     } else if (result != AuthResult::Unavailable) {

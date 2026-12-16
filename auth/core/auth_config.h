@@ -43,8 +43,9 @@ struct AntiSpoofingConfig {
   bool enable = false;
   AntiSpoofingModelConfig model;
   std::optional<std::string> ir_camera = std::nullopt;
-  // The IR check is face presence, not liveness. A printed photo the detector
-  // finds in IR still passes.
+  // The IR check is face presence and position, not liveness: an IR face must sit at
+  // roughly the same place and size as the matched RGB face. A printed photo held in
+  // that spot, that the detector finds in IR, still passes.
   int ir_warmup_delay_ms = 300;
   // The emitter blinks, so single frames can be all white or all dark.
   int ir_presence_timeout_ms = 1500;

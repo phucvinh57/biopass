@@ -77,6 +77,17 @@ struct Query {
     return value;
   }
 
+  bool sessionBool(const char* path, const char* name) const {
+    GVariant* value = property(path, "org.freedesktop.login1.Session", name);
+    if (value == nullptr) {
+      return false;
+    }
+    const bool out =
+        g_variant_is_of_type(value, G_VARIANT_TYPE_BOOLEAN) && g_variant_get_boolean(value);
+    g_variant_unref(value);
+    return out;
+  }
+
   std::string sessionString(const char* path, const char* name) const {
     GVariant* value = property(path, "org.freedesktop.login1.Session", name);
     if (value == nullptr) {
@@ -118,6 +129,40 @@ bool queryLogind(const Query& q, uid_t uid) {
   return found;
 }
 
+// True only when logind knows the session of `pid` and flags it remote.
+bool queryCallerRemote(const Query& q, pid_t pid) {
+  GVariant* reply =
+      q.call("/org/freedesktop/login1", "org.freedesktop.login1.Manager", "GetSessionByPID",
+             g_variant_new("(u)", static_cast<guint32>(pid)), G_VARIANT_TYPE("(o)"));
+  if (reply == nullptr) {
+    return false;
+  }
+  const char* session_path = nullptr;
+  g_variant_get(reply, "(&o)", &session_path);
+  const bool remote = q.sessionBool(session_path, "Remote");
+  g_variant_unref(reply);
+  return remote;
+}
+
+// Connects to the system bus and runs `fn(Query)` before `timeout` ends.
+// False when anything fails.
+template <typename Fn>
+bool withLogind(std::chrono::milliseconds timeout, Fn fn) {
+  const Clock::time_point deadline = Clock::now() + timeout;
+  GCancellable* cancellable = g_cancellable_new();
+  bool result = false;
+  {
+    const CancelAt cancel_at(cancellable, deadline);
+    GDBusConnection* bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, cancellable, nullptr);
+    if (bus != nullptr) {
+      result = fn(Query{bus, cancellable, deadline});
+      g_object_unref(bus);
+    }
+  }
+  g_object_unref(cancellable);
+  return result;
+}
+
 }  // namespace
 
 bool isRunningGraphicalSession(std::string_view type, std::string_view state) {
@@ -127,19 +172,11 @@ bool isRunningGraphicalSession(std::string_view type, std::string_view state) {
 }
 
 bool hasGraphicalSession(uid_t uid, std::chrono::milliseconds timeout) {
-  const Clock::time_point deadline = Clock::now() + timeout;
-  GCancellable* cancellable = g_cancellable_new();
-  bool found = false;
-  {
-    const CancelAt cancel_at(cancellable, deadline);
-    GDBusConnection* bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, cancellable, nullptr);
-    if (bus != nullptr) {
-      found = queryLogind(Query{bus, cancellable, deadline}, uid);
-      g_object_unref(bus);
-    }
-  }
-  g_object_unref(cancellable);
-  return found;
+  return withLogind(timeout, [uid](const Query& q) { return queryLogind(q, uid); });
+}
+
+bool callerSessionIsRemote(pid_t pid, std::chrono::milliseconds timeout) {
+  return withLogind(timeout, [pid](const Query& q) { return queryCallerRemote(q, pid); });
 }
 
 }  // namespace biopass

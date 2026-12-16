@@ -1,5 +1,6 @@
 #include <fcntl.h>
 #include <grp.h>
+#include <limits.h>
 #include <security/pam_appl.h>
 #include <security/pam_modules.h>
 #include <stdio.h>
@@ -16,6 +17,7 @@
 #include "helper_argv.h"
 #include "helper_status.h"
 #include "helper_wait.h"
+#include "remote_host.h"
 
 namespace {
 
@@ -223,8 +225,22 @@ PAM_EXTERN int pam_sm_authenticate(pam_handle_t* pamh, int flags, int argc, cons
     return retval;
   }
 
+  // Login from another machine: the camera here proves nothing. Ignore, so the
+  // next module (password) decides.
+  const char* rhost = nullptr;
+  if (pam_get_item(pamh, PAM_RHOST, (const void**)&rhost) != PAM_SUCCESS) {
+    rhost = nullptr;
+  }
+  char hostname[HOST_NAME_MAX + 1] = {};
+  if (gethostname(hostname, sizeof(hostname) - 1) != 0) {
+    hostname[0] = '\0';
+  }
+
   // C caller: no exception may cross this boundary.
   try {
+    if (biopass::isRemoteHost(rhost, hostname)) {
+      return PAM_IGNORE;
+    }
     return runHelperWithDeadline(pamh, username, service, quiet, want_authtok);
   } catch (...) {
     return PAM_AUTH_ERR;

@@ -1,9 +1,10 @@
 import { useMemo } from "react";
-import { CONFIG_LIMITS } from "@/bindings";
-import { NumberField } from "../NumberField";
+import { AdvancedSection } from "./AdvancedSection";
 import { CameraProfilesSection } from "./CameraProfilesSection";
 import { FaceCapture } from "./FaceCapture";
 import { FaceModelsSection } from "./FaceModelsSection";
+import { SecurityPreset } from "./SecurityPreset";
+import { TestLoginButton } from "./TestLoginButton";
 import { useModels } from "./useModels";
 import { useVideoDevices } from "./useVideoDevices";
 
@@ -22,22 +23,9 @@ export function FaceSetting() {
 
   return (
     <div className="grid gap-4">
-      <div className="grid grid-cols-2 gap-6 p-4 rounded-lg bg-muted/50 border border-border/50">
-        <NumberField
-          name="methods.face.retries"
-          id="face-max-retries"
-          label="Max Retries"
-          min={CONFIG_LIMITS.face_retries.min}
-          max={CONFIG_LIMITS.face_retries.max}
-        />
-        <NumberField
-          name="methods.face.retry_delay"
-          id="face-retry-delay"
-          label="Retry Delay (ms)"
-          min={CONFIG_LIMITS.retry_delay_ms.min}
-          max={CONFIG_LIMITS.retry_delay_ms.max}
-        />
-      </div>
+      <SecurityPreset />
+
+      <TestLoginButton />
 
       <CameraProfilesSection videoDevices={videoDevices} />
 
@@ -48,6 +36,8 @@ export function FaceSetting() {
         recognitionModels={modelsByTask.recognition}
         antiSpoofModels={modelsByTask.anti_spoofing}
       />
+
+      <AdvancedSection />
     </div>
   );
 }

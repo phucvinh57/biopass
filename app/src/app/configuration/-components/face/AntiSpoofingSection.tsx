@@ -1,3 +1,4 @@
+import { AlertTriangle, Info } from "lucide-react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { Label } from "@/components/ui/label";
 import {
@@ -10,7 +11,7 @@ import {
 import type { BiopassConfig, Model } from "@/types/config";
 import { FIELD_UPDATE } from "../fieldUpdate";
 import { ModelOptionLabel } from "../methods/shared/ModelSelect";
-import { Threshold } from "../methods/shared/Threshold";
+import { antiSpoofingNotice } from "./antiSpoofingNotice";
 import { DISABLED_OPTION, selectValueFor } from "./selectValue";
 
 const UNAVAILABLE_AI_MODEL_OPTION = "__unavailable_ai_model__";
@@ -27,6 +28,10 @@ export function AntiSpoofingSection({ antiSpoofModels }: Props) {
   const antiSpoofing = useWatch<BiopassConfig, "methods.face.anti_spoofing">({
     name: "methods.face.anti_spoofing",
   });
+  const face = useWatch<BiopassConfig, "methods.face">({
+    name: "methods.face",
+  });
+  const notice = antiSpoofingNotice(face);
   const aiModelValue = selectValueFor(
     antiSpoofing.enable ? antiSpoofing.model.model_id : null,
     antiSpoofModels.map((model) => model.id),
@@ -93,23 +98,23 @@ export function AntiSpoofingSection({ antiSpoofModels }: Props) {
             </p>
           )}
         </div>
-
-        {antiSpoofing.enable && (
-          <div className="w-48 shrink-0">
-            <Threshold
-              label="Threshold"
-              value={antiSpoofing.model.threshold}
-              onChange={(threshold) =>
-                setValue(
-                  "methods.face.anti_spoofing.model.threshold",
-                  threshold,
-                  FIELD_UPDATE,
-                )
-              }
-            />
-          </div>
-        )}
       </div>
+      {notice === "photo-risk" && (
+        <p
+          role="alert"
+          className="mt-3 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs"
+        >
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          Anti-spoofing is off: a photo of you may unlock this account.
+        </p>
+      )}
+      {notice === "ir-only" && (
+        <p className="mt-3 flex items-start gap-2 text-xs text-muted-foreground">
+          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          The IR camera checks that a face is in the same place, not that it's
+          alive.
+        </p>
+      )}
     </>
   );
 }

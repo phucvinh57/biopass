@@ -122,12 +122,17 @@ bool checkAntiSpoof(const FaceMethodConfig& face_config, const std::string& user
     const auto warmup_delay_ms = face_config.anti_spoofing.ir_warmup_delay_ms;
     const auto presence_timeout_ms = face_config.anti_spoofing.ir_presence_timeout_ms;
     auto* ir_camera_session_ptr = ir_camera_session;
+    const Box rgb_box = face_box;
+    const int rgb_w = frame.width;
+    const int rgb_h = frame.height;
     tasks.push_back(make_task(
         "IR", std::async(std::launch::async, [ir_camera_path, shared_detector, username_copy,
-                                              debug_enabled, warmup_delay_ms, presence_timeout_ms,
-                                              ir_camera_session_ptr, cancel, require_monochrome]() {
+                                              debug_enabled, rgb_box, rgb_w, rgb_h, warmup_delay_ms,
+                                              presence_timeout_ms, ir_camera_session_ptr, cancel,
+                                              require_monochrome]() {
           return checkAntispoofByIRCamera(ir_camera_path, shared_detector, username_copy,
-                                          debug_enabled, ir_camera_session_ptr, warmup_delay_ms,
+                                          debug_enabled, rgb_box, rgb_w, rgb_h,
+                                          ir_camera_session_ptr, warmup_delay_ms,
                                           presence_timeout_ms, cancel, require_monochrome);
         })));
   }

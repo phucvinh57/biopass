@@ -27,6 +27,11 @@ function image(name: string) {
   return commands.getFaceImage(name);
 }
 
+// Tries the saved face login once. Stops a running preview first.
+function testLogin() {
+  return commands.testFaceLogin();
+}
+
 function listVideoDevices() {
   return commands.listVideoDevices();
 }
@@ -51,6 +56,7 @@ export const face = {
   startPreview,
   stopPreview,
   captureInSession,
+  testLogin,
   deleteImage,
   image,
   listVideoDevices,
