@@ -171,6 +171,11 @@ fn run_status_command(mut cmd: Command, timeout: Duration) -> Result<TestLoginRe
 // One test at a time: two helpers would fight over the camera.
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
+/// True while a login test owns the camera.
+pub(crate) fn is_running() -> bool {
+    RUNNING.load(Ordering::Acquire)
+}
+
 struct RunningGuard;
 
 impl RunningGuard {

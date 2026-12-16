@@ -432,6 +432,11 @@ fn start(
     camera: Option<String>,
 ) -> Result<(), String> {
     let mut guard = lock_slot(slot)?;
+    // Checked under the slot lock: a test sets its flag before it takes this lock to stop the
+    // preview, so a preview can't start between the two and fight it for the camera.
+    if crate::test_login::is_running() {
+        return Err("The camera is busy with a login test".to_string());
+    }
     if guard.as_ref().is_some_and(PreviewSession::is_alive) {
         return Ok(());
     }
