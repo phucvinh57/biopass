@@ -1,23 +1,59 @@
 #pragma once
 
 #include <atomic>
+#include <functional>
 #include <string>
+#include <vector>
+
+#include "face_detection.h"
 
 namespace biopass {
 
 class ICameraCaptureSession;
-class FaceDetection;
 
-// NOT a liveness detector: a printed photo can pass. Treat it as a blank-frame guard.
+// An IR face must sit where the matched RGB face sits. Both boxes are compared in
+// normalised frame coordinates (x / width, y / height), so the two cameras may run at
+// different resolutions. The cameras are not calibrated against each other, so the
+// limits are loose.
+inline constexpr float kIrMaxCentreOffset = 0.20f;  // Euclidean, in normalised units
+inline constexpr float kIrMinAreaRatio = 0.5f;      // IR area / RGB area, normalised
+inline constexpr float kIrMaxAreaRatio = 2.0f;
+
+struct IrBoxComparison {
+  bool valid = false;  // false for degenerate boxes or frame sizes
+  float centre_offset = 0.0f;
+  float area_ratio = 0.0f;
+};
+
+IrBoxComparison compareIrBox(const Box& rgb, int rgb_w, int rgb_h, const Box& ir, int ir_w,
+                             int ir_h);
+
+// True when the IR box is roughly the same place and size as the RGB box. Degenerate
+// boxes or zero frame sizes never match.
+bool irBoxMatchesRgb(const Box& rgb, int rgb_w, int rgb_h, const Box& ir, int ir_w, int ir_h);
+
+// NOT a liveness detector: a printed photo held at the right spot can pass. It checks
+// that a face is present in the IR frame at the same position and size as the matched RGB
+// face, which rejects a blank frame or a face that only exists in the RGB stream.
+// rgb_box / rgb_w / rgb_h: the matched RGB face and the RGB frame size. Required: with a
+// degenerate box the check always fails.
 // presence_timeout_ms: retry budget, since a blinking emitter can yield all-white or
-// all-dark frames. 0 = single attempt.
+// all-dark frames, and a frame can show no face or one in another place. 0 = single attempt.
 // require_monochrome: reject colour frames at once (prevents an RGB stream from
 // passing when the IR node is shared with or identical to the main camera).
 bool checkAntispoofByIRCamera(const std::string& ir_camera_path, FaceDetection* detector,
-                              const std::string& username, bool debug,
-                              ICameraCaptureSession* session = nullptr, int warmup_delay_ms = 300,
-                              int presence_timeout_ms = 1500,
+                              const std::string& username, bool debug, const Box& rgb_box,
+                              int rgb_w, int rgb_h, ICameraCaptureSession* session = nullptr,
+                              int warmup_delay_ms = 300, int presence_timeout_ms = 1500,
                               const std::atomic<bool>* cancel = nullptr,
                               bool require_monochrome = false);
+
+// Same check with the face detector injected, so tests can fake it.
+using IrDetectFn = std::function<std::vector<Detection>(const ImageRGB&)>;
+bool checkIrPresenceAndPosition(const std::string& ir_camera_path, const IrDetectFn& detect,
+                                const std::string& username, bool debug, const Box& rgb_box,
+                                int rgb_w, int rgb_h, ICameraCaptureSession* session,
+                                int warmup_delay_ms, int presence_timeout_ms,
+                                const std::atomic<bool>* cancel, bool require_monochrome);
 
 }  // namespace biopass
