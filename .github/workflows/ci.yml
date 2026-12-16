@@ -68,7 +68,7 @@ jobs:
             fi
           }
           match frontend '^app/' '^app/src-tauri/'
-          match shell '^app/src-tauri/scripts/(deb|rpm)/|\.sh$'
+          match shell '^app/src-tauri/scripts/(deb|rpm)/|\.sh$|^\.github/scripts/'
           match cpp '^auth/|^Makefile$'
           match rust '^app/src-tauri/|^auth/|^Makefile$'
           # Container checks (test/README.md): pull requests only, never on
@@ -147,6 +147,10 @@ jobs:
           shellcheck --version
           git ls-files -z 'app/src-tauri/scripts/deb/*' 'app/src-tauri/scripts/rpm/*' '*.sh' \
             | xargs -0 shellcheck
+
+      # Covers the installer the release publishes (install.sh has no version).
+      - name: Release script tests
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
 
   native:
     name: Native (auth + Rust)

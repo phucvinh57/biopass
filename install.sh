@@ -3,7 +3,15 @@
   set -e
   # shellcheck source=/dev/null
   . /etc/os-release
-  version=2.1.1
+  # The release fills these in when it publishes this file
+  # (.github/scripts/publish-packages.py). Don't put a version here.
+  tag=@TAG@
+  version=@VERSION@
+  if [[ "$version" == @* ]]; then
+    echo "This copy has no version. Run the published installer:" >&2
+    echo "  curl -fsSL https://packages.phucvinh57.dev/biopass/install.sh | bash" >&2
+    exit 1
+  fi
 
   case "$ID" in
     debian|ubuntu)
@@ -23,7 +31,7 @@
   temp_dir=$(mktemp -d)
   trap 'rm -rf -- "$temp_dir"' EXIT
   chmod 755 "$temp_dir"
-  curl -fsSL "https://github.com/phucvinh57/biopass/releases/download/$version/$package" -o "$temp_dir/$package"
+  curl -fsSL "https://github.com/phucvinh57/biopass/releases/download/$tag/$package" -o "$temp_dir/$package"
 
   if [[ ! -t 0 && -t 2 ]]; then
     exec </dev/tty

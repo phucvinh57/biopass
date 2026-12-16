@@ -132,6 +132,8 @@ If an agent wrote your PR, you are still its author: you answer review comments 
 
 Pushing a stable tag (`X.Y.Z`) runs `.github/workflows/release.yaml`. It builds the `.deb`/`.rpm` packages on Ubuntu 26.04 runners (`.github/workflows/build-packages.yaml`, the same build CI runs for packaging pull requests and on `main`), creates the GitHub release and publishes the apt/rpm repositories. The built binaries must keep glibc 2.39 as their floor (Ubuntu 24.04; Debian 13 has 2.41): the runners have 2.43, and a newer symbol version makes the package install but fail to start with ``version `GLIBC_2.43' not found``. `.github/scripts/check_glibc.py` fails that build and the `native` CI job when a shipped binary goes over the floor. The floor moves with the build environment, not with the source: glibc 2.43 moved `sqrtf` and other float math to new symbols, which is why `auth/` builds with `-fno-math-errno`. Lower the requirement instead of raising the floor.
 
+`install.sh` has no version: publishing fills in the release tag (`render_installer` in `.github/scripts/publish-packages.py`), so the one-line installer follows each stable release without a commit.
+
 Then, from a tag or `main` and only for the latest stable release:
 
 - `update-aur` (`.github/workflows/aur.yaml`) renders `aur/` with the new version and `.deb` hashes and pushes it to `aur.archlinux.org/biopass-bin.git`. It needs the `aur` environment with the `AUR_SSH_PRIVATE_KEY` secret (a key registered on the AUR account that maintains `biopass-bin`). Restrict that environment's deployment branches to tags and `main`. The AUR host keys are pinned in `.github/aur_known_hosts`.

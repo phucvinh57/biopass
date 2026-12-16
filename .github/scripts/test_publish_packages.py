@@ -16,6 +16,7 @@ PACKAGE = "apt/pool/main/b/biopass/example/biopass.deb"
 CANONICAL_INDEX = "apt/dists/stable/main/binary-amd64/Packages.gz"
 HASH_INDEX = "apt/dists/stable/main/binary-amd64/by-hash/SHA256/example"
 RPM_METADATA = "rpm/snapshots/2.0.0/x86_64/example/repodata/repomd.xml"
+INSTALLER = publisher["SOURCE_ROOT"] / publisher["INSTALLER"]
 
 
 class Bucket:
@@ -93,6 +94,48 @@ class PublishTest(unittest.TestCase):
         head.stdout = head.stdout.replace(b"wrong", digest.encode())
         with patch("subprocess.run", side_effect=(precondition_failed, head)):
             r2.put(source, PACKAGE, immutable=True)
+
+
+class InstallerTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.target = Path(temp.name) / "install.sh"
+
+    def render(self, tag, source=INSTALLER):
+        publisher["render_installer"](source, self.target, tag)
+        return self.target.read_text(encoding="utf-8")
+
+    def test_fills_in_the_release(self):
+        text = self.render("2.1.1")
+        self.assertIn("\n  tag=2.1.1\n", text)
+        self.assertIn("\n  version=2.1.1\n", text)
+        self.assertIsNone(publisher["INSTALLER_PLACEHOLDER"].search(text))
+        subprocess.run(["bash", "-n", self.target], check=True)
+
+    def test_v_tag_keeps_the_tag_for_the_download(self):
+        text = self.render("v2.1.1")
+        self.assertIn("\n  tag=v2.1.1\n", text)
+        self.assertIn("\n  version=2.1.1\n", text)
+
+    def test_rejects_a_source_it_cannot_fill_in(self):
+        source = self.target.with_name("source.sh")
+        for text, message in (
+            ("version=2.1.1\n", "no @TAG@ placeholder"),
+            ("tag=@TAG@\n", "no @VERSION@ placeholder"),
+            ("tag=@TAG@\nversion=@VERSION@\narch=@ARCH@\n", "unknown placeholder: @ARCH@"),
+        ):
+            source.write_text(text, encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, message):
+                self.render("2.1.1", source)
+        with self.assertRaisesRegex(ValueError, "Expected a stable release tag"):
+            self.render("2.1.1-rc1")
+        self.assertFalse(self.target.exists())
+
+    def test_unfilled_installer_refuses_to_run(self):
+        result = subprocess.run(["bash", INSTALLER], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Run the published installer", result.stderr)
 
 
 if __name__ == "__main__":

@@ -26,6 +26,7 @@ APT_ARCHES = ("amd64", "arm64")
 RPM_ARCHES = ("x86_64", "aarch64")
 STABLE_TAG = re.compile(r"v?[0-9]+\.[0-9]+\.[0-9]+")
 ASSET_NAME = re.compile(r"[A-Za-z0-9._+-]+")
+INSTALLER_PLACEHOLDER = re.compile(r"@[A-Z_]+@")
 APT_RELEASE = Path("apt/dists/stable")
 APT_INDEX = APT_RELEASE / "InRelease"
 RPM_POINTERS = tuple(Path("rpm/stable", arch, "mirrorlist") for arch in RPM_ARCHES)
@@ -36,6 +37,21 @@ USER_AGENT = "biopass-package-publisher (+https://github.com/phucvinh57/biopass)
 def checksum(path, algorithm="sha256"):
     with path.open("rb") as source:
         return hashlib.file_digest(source, algorithm).hexdigest()
+
+
+def render_installer(source, target, tag):
+    """Write install.sh with the release it installs. The source has no version."""
+    if not STABLE_TAG.fullmatch(tag):
+        raise ValueError(f"Expected a stable release tag, got {tag!r}")
+    text = source.read_text(encoding="utf-8")
+    for placeholder, value in (("@TAG@", tag), ("@VERSION@", tag.removeprefix("v"))):
+        if placeholder not in text:
+            raise ValueError(f"{source.name} has no {placeholder} placeholder")
+        text = text.replace(placeholder, value)
+    left = INSTALLER_PLACEHOLDER.search(text)
+    if left:
+        raise ValueError(f"{source.name} has an unknown placeholder: {left.group()}")
+    target.write_text(text, encoding="utf-8")
 
 
 def release_packages(assets, tag):
@@ -242,7 +258,7 @@ def main():
         public_key.parent.mkdir(parents=True)
         public_key.write_bytes(armored_key)
         build_apt(root, packages, fingerprint)
-        shutil.copyfile(SOURCE_ROOT / INSTALLER, root / INSTALLER)
+        render_installer(SOURCE_ROOT / INSTALLER, root / INSTALLER, args.tag)
         build_rpm(root, packages, fingerprint, public_key, args.tag)
         r2 = R2(os.environ["R2_ENDPOINT"], os.environ["R2_BUCKET"])
         if publish(root, r2, lambda: is_latest_release(repository, args.tag)):
