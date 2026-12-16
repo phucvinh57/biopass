@@ -4,6 +4,7 @@ import { CameraProfilesSection } from "./CameraProfilesSection";
 import { FaceCapture } from "./FaceCapture";
 import { FaceModelsSection } from "./FaceModelsSection";
 import { SecurityPreset } from "./SecurityPreset";
+import { TestLoginButton } from "./TestLoginButton";
 import { useModels } from "./useModels";
 import { useVideoDevices } from "./useVideoDevices";
 
@@ -23,6 +24,8 @@ export function FaceSetting() {
   return (
     <div className="grid gap-4">
       <SecurityPreset />
+
+      <TestLoginButton />
 
       <CameraProfilesSection videoDevices={videoDevices} />
 

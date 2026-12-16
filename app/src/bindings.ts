@@ -19,6 +19,11 @@ export const commands = {
 	startFacePreview: (camera: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("start_face_preview", { camera }, options),
 	stopFacePreview: (options?: InvokeOptions) => __TAURI_INVOKE<null>("stop_face_preview", undefined, options),
 	captureFaceInSession: (options?: InvokeOptions) => __TAURI_INVOKE<string>("capture_face_in_session", undefined, options),
+	/**
+	 * Tries the saved face login once, as the user running the app. It reads the saved settings,
+	 * not the unsaved form.
+	 */
+	testFaceLogin: (options?: InvokeOptions) => __TAURI_INVOKE<TestLoginResult_Serialize>("test_face_login", undefined, options),
 	listFaces: (options?: InvokeOptions) => __TAURI_INVOKE<FaceEntry[]>("list_faces", undefined, options),
 	listVideoDevices: (options?: InvokeOptions) => __TAURI_INVOKE<VideoDeviceInfo[]>("list_video_devices", undefined, options),
 	deleteFace: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("delete_face", { name }, options),
@@ -383,6 +388,36 @@ export type StrategyConfig_Serialize = {
 	order: string[],
 	ignore_services: string[],
 };
+
+export type TestLoginResult = TestLoginResult_Serialize | TestLoginResult_Deserialize;
+
+export type TestLoginResult_Deserialize = {
+	outcome: TestOutcome,
+	/**
+	 *  The helper's reason code (`too_dark`, `no_face`, `not_set_up`, ...). None on success
+	 *  and when there is no result.
+	 */
+	reason?: string | null,
+	/**  Extra notes from the helper, e.g. that remote sessions skip face login. */
+	messages: string[],
+};
+
+export type TestLoginResult_Serialize = {
+	outcome: TestOutcome,
+	/**
+	 *  The helper's reason code (`too_dark`, `no_face`, `not_set_up`, ...). None on success
+	 *  and when there is no result.
+	 */
+	reason: string | null,
+	/**  Extra notes from the helper, e.g. that remote sessions skip face login. */
+	messages: string[],
+};
+
+export type TestOutcome = "success" | "failure" | 
+/**  Face login did not run (not set up, turned off, remote session). */
+"ignored" | 
+/**  The helper gave no usable result. */
+"unknown";
 
 export type VideoDeviceInfo = {
 	/**  Saved in config.yaml: a stable /dev/v4l link, else the node. */

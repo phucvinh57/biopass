@@ -116,7 +116,7 @@ impl<W: Write> ChildIO<W> {
 }
 
 /// Kills and reaps the helper on drop, so no early return leaks it.
-struct ChildGuard(Mutex<Option<Child>>);
+pub(crate) struct ChildGuard(Mutex<Option<Child>>);
 
 // An error from `try_wait` counts as gone.
 fn exited_within(mut try_wait: impl FnMut() -> io::Result<bool>, limit: Duration) -> bool {
@@ -131,18 +131,18 @@ fn exited_within(mut try_wait: impl FnMut() -> io::Result<bool>, limit: Duration
 }
 
 impl ChildGuard {
-    fn new(child: Child) -> Self {
+    pub(crate) fn new(child: Child) -> Self {
         Self(Mutex::new(Some(child)))
     }
 
-    fn child(&self) -> MutexGuard<'_, Option<Child>> {
+    pub(crate) fn child(&self) -> MutexGuard<'_, Option<Child>> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     // SIGKILL, then wait at most KILL_WAIT. A helper stuck in the kernel (D
     // state) only dies when its syscall returns. It is then reaped on a
     // detached thread so the caller (and any lock it holds) is not blocked.
-    fn kill(&self) {
+    pub(crate) fn kill(&self) {
         let mut slot = self.child();
         let Some(c) = slot.as_mut() else { return };
         let _ = c.kill();
@@ -206,10 +206,19 @@ impl Drop for PreviewSession {
 
 type Slot = Arc<Mutex<Option<PreviewSession>>>;
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct PreviewState(Slot);
 
-fn helper_path() -> String {
+impl PreviewState {
+    /// Ends the running preview, if any, which frees the camera.
+    pub(crate) fn stop(&self) -> Result<(), String> {
+        let sess = lock_slot(&self.0)?.take();
+        drop(sess);
+        Ok(())
+    }
+}
+
+pub(crate) fn helper_path() -> String {
     pick_helper(|p| Path::new(p).exists())
 }
 
@@ -506,13 +515,8 @@ pub async fn start_face_preview(
 
 #[tauri::command]
 pub async fn stop_face_preview(state: State<'_, PreviewState>) -> Result<(), String> {
-    let slot = state.0.clone();
-    run_blocking(TASK, move || {
-        let sess = lock_slot(&slot)?.take();
-        drop(sess);
-        Ok(())
-    })
-    .await
+    let state = state.inner().clone();
+    run_blocking(TASK, move || state.stop()).await
 }
 
 #[tauri::command]

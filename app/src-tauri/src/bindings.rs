@@ -1,7 +1,7 @@
 use tauri_specta::{collect_commands, Builder, ErrorHandlingMode};
 
 use crate::config::{self, CONFIG_LIMITS};
-use crate::{face, face_session, fingerprint, keyring, models, store, system};
+use crate::{face, face_session, fingerprint, keyring, models, store, system, test_login};
 
 pub fn builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
@@ -13,6 +13,7 @@ pub fn builder() -> Builder<tauri::Wry> {
             face_session::start_face_preview,
             face_session::stop_face_preview,
             face_session::capture_face_in_session,
+            test_login::test_face_login,
             face::list_faces,
             system::list_video_devices,
             face::delete_face,
