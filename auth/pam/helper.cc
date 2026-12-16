@@ -35,6 +35,7 @@
 #include "helper_exit.h"
 #include "image_io.h"
 #include "keyring_services.h"
+#include "passwd_entry.h"
 #include "sealed_file.h"
 #include "sealed_store.h"
 #include "secret_buffer.h"
@@ -383,7 +384,25 @@ int previewSession(const std::string& cameraPath, const std::string& modelSha256
   return 0;
 }
 
-biopass::HelperExit authenticate(const std::string& username, const std::string& service) {
+// What test-login runs under, so a user's ignored-services list can't hide it
+// by accident and the logs say where a run came from.
+constexpr const char* kTestService = "biopass-test";
+
+// Ends a run that stops before any method tries. `test_mode` runs always end
+// with a RESULT line saying why (the app reads it). The auth path stays silent
+// here: pam.cc has nothing to show for a skipped run.
+biopass::HelperExit ignored(bool test_mode, const char* code) {
+  if (test_mode) {
+    biopass::reportResult(code);
+  }
+  return biopass::HelperExit::Ignore;
+}
+
+// `test_mode` is test-login: the calling user's own saved settings, face only
+// (a fingerprint prompt would wait for a touch the test can't ask for), no
+// greeting, and a RESULT line on every path.
+biopass::HelperExit authenticate(const std::string& username, const std::string& service,
+                                 bool test_mode = false) {
   using biopass::HelperExit;
   const auto deadline = std::chrono::steady_clock::now() + biopass::kAuthBudget;
 
@@ -391,18 +410,18 @@ biopass::HelperExit authenticate(const std::string& username, const std::string&
   // user, so step aside.
   const biopass::UserData data = biopass::UserData::load(username);
   if (!data.store) {
-    return HelperExit::Ignore;
+    return ignored(test_mode, "not_set_up");
   }
   const std::optional<biopass::BiopassConfig> loaded = biopass::readConfig(*data.store);
   if (!loaded) {
-    return HelperExit::Ignore;
+    return ignored(test_mode, "not_set_up");
   }
   const biopass::BiopassConfig& config = *loaded;
 
   if (!service.empty() &&
       std::find(config.strategy.ignore_services.begin(), config.strategy.ignore_services.end(),
                 service) != config.strategy.ignore_services.end()) {
-    return HelperExit::Ignore;
+    return ignored(test_mode, "ignored");
   }
 
   setupBiopassLogger(username, config.strategy.debug);
@@ -412,7 +431,7 @@ biopass::HelperExit authenticate(const std::string& username, const std::string&
   if (biopass::callerSessionIsRemote(getppid(), kSessionQueryTimeout)) {
     spdlog::info("Remote session, skipping face login");
     biopass::reportInfo("Face login is off in remote sessions");
-    return HelperExit::Ignore;
+    return ignored(test_mode, "ignored");
   }
 
   biopass::AuthConfig runtime_config;
@@ -434,7 +453,7 @@ biopass::HelperExit authenticate(const std::string& username, const std::string&
         }
         break;
       case biopass::MethodKind::Fingerprint:
-        if (config.methods.fingerprint.enable) {
+        if (config.methods.fingerprint.enable && !test_mode) {
           manager.addMethod(std::make_unique<biopass::FingerprintAuth>(config.methods.fingerprint));
           numOfMethods++;
         }
@@ -443,13 +462,13 @@ biopass::HelperExit authenticate(const std::string& username, const std::string&
   }
 
   if (numOfMethods == 0) {
-    return HelperExit::Ignore;
+    return ignored(test_mode, "no_methods");
   }
 
   const biopass::AuthOutcome outcome = manager.authenticate(username);
   if (outcome == biopass::AuthOutcome::Success) {
     const std::optional<biopass::UserPaths> user = biopass::resolveUser(username);
-    if (!user || !biopass::hasGraphicalSession(user->uid, kSessionQueryTimeout)) {
+    if (!test_mode && (!user || !biopass::hasGraphicalSession(user->uid, kSessionQueryTimeout))) {
       biopass::reportInfo("Hello, " + username + "!");
     }
   } else if (outcome == biopass::AuthOutcome::Failure && !biopass::errorReported()) {
@@ -468,6 +487,52 @@ biopass::HelperExit authenticate(const std::string& username, const std::string&
   }
   biopass::reportResult(result_code);
   return biopass::toHelperExit(outcome);
+}
+
+// Runs the face login for the account that started this process, for the
+// settings page's "Test login". Status lines go to stdout, nothing else does.
+// It never touches the keyring password, and never runs for root or another
+// account: the username comes from the real uid, not from the command line.
+int testLogin() {
+  const uid_t uid = getuid();
+  if (geteuid() == 0 || geteuid() != uid) {
+    std::cerr << "test-login only runs as the calling, non-root user\n";
+    return biopass::exitCode(biopass::HelperExit::AuthErr);
+  }
+  const std::optional<biopass::PasswdEntry> entry = biopass::passwdByUid(uid);
+  if (!entry || entry->name.empty()) {
+    std::cerr << "test-login: cannot resolve the calling user\n";
+    return biopass::exitCode(biopass::HelperExit::AuthErr);
+  }
+
+  spdlog::set_default_logger(std::make_shared<spdlog::logger>("biopass"));
+  spdlog::set_level(spdlog::level::off);
+  setenv("TSS2_LOG", "all+NONE", 1);
+
+  // Keep a private copy of stdout for the status lines, then point stdout and
+  // stderr at /dev/null so a library can't write into the protocol.
+  const int status_fd = fcntl(STDOUT_FILENO, F_DUPFD_CLOEXEC, STDERR_FILENO + 1);
+  const int devnull = open("/dev/null", O_RDWR | O_CLOEXEC);
+  if (status_fd < 0 || devnull < 0) {
+    std::cerr << "test-login: cannot set up the status channel\n";
+    return biopass::exitCode(biopass::HelperExit::AuthErr);
+  }
+  dup2(devnull, STDOUT_FILENO);
+  dup2(devnull, STDERR_FILENO);
+  if (devnull > STDERR_FILENO) {
+    close(devnull);
+  }
+  biopass::setStatusFd(status_fd);
+
+  try {
+    return biopass::exitCode(authenticate(entry->name, kTestService, /*test_mode=*/true));
+  } catch (const std::exception& e) {
+    spdlog::error("Biopass: test login threw: {}", e.what());
+  } catch (...) {
+    spdlog::error("Biopass: test login threw");
+  }
+  biopass::reportResult("failed");
+  return biopass::exitCode(biopass::HelperExit::AuthErr);
 }
 
 int main(int argc, char** argv) {
@@ -490,6 +555,9 @@ int main(int argc, char** argv) {
                           "(required for the CAPTURE command)");
   preview_cmd->add_option("--quality,-q", previewQuality,
                           "JPEG encoding quality 1-100 (default 70)");
+
+  auto test_login_cmd = app.add_subcommand(
+      "test-login", "Try the calling user's saved face login once; status lines go to stdout");
 
   std::string username;
   std::string pamService;
@@ -518,6 +586,10 @@ int main(int argc, char** argv) {
 
   if (app.got_subcommand(preview_cmd)) {
     return previewSession(previewCameraPath, previewModelSha256, previewQuality);
+  }
+
+  if (app.got_subcommand(test_login_cmd)) {
+    return testLogin();
   }
 
   if (app.got_subcommand(auth_cmd)) {
