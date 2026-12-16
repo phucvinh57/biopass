@@ -27,9 +27,9 @@ prepare() {
     *) printf 'Unsupported architecture: %s\n' "${CARCH}" >&2; return 1 ;;
   esac
 
-  # Extract data.tar.gz from the debian package
-  ar x "${deb_file}" data.tar.gz
-  tar -xzf data.tar.gz
+  # The data member is data.tar.gz or data.tar.zst, depending on the dpkg that
+  # packed the deb. bsdtar reads the deb and finds the compression itself.
+  bsdtar -xOf "${deb_file}" 'data.tar.*' | bsdtar -xf -
 }
 
 package() {
