@@ -93,20 +93,6 @@ pub fn get_face_image(pending: State<'_, PendingState>, name: String) -> Result<
     Ok(data_url(&name, &bytes))
 }
 
-/// Must match auth's biopass::hasImageExtension (core/auth_config.h).
-pub(crate) fn has_image_extension(name: &[u8]) -> bool {
-    let Some(dot) = name.iter().rposition(|&b| b == b'.') else {
-        return false;
-    };
-    if dot == 0 {
-        return false;
-    }
-    let ext = &name[dot + 1..];
-    [&b"jpg"[..], b"jpeg", b"png"]
-        .iter()
-        .any(|want| ext.eq_ignore_ascii_case(want))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,25 +166,5 @@ mod tests {
     fn data_url_mime_follows_the_extension() {
         assert_eq!(data_url("a.jpg", b"abc"), "data:image/jpeg;base64,YWJj");
         assert!(data_url("a.PNG", b"abc").starts_with("data:image/png;base64,"));
-    }
-
-    #[test]
-    fn image_names_match_auth_table() {
-        let table = include_str!("../../../auth/test/face_image_name/cases.txt");
-        let mut cases = 0;
-        for line in table.lines() {
-            if line.is_empty() || line.starts_with('#') {
-                continue;
-            }
-            let (name, want) = line.split_once(' ').expect("<name> <1|0>");
-            let want = match want {
-                "1" => true,
-                "0" => false,
-                _ => panic!("bad line: {line}"),
-            };
-            assert_eq!(has_image_extension(name.as_bytes()), want, "{name}");
-            cases += 1;
-        }
-        assert!(cases > 0);
     }
 }

@@ -19,6 +19,19 @@
 
 namespace {
 
+// The whole environment of the programs this module starts.
+constexpr char kChildPath[] = "PATH=/usr/sbin:/usr/bin:/sbin:/bin";
+
+// Whether the module was given this option in the PAM config line.
+bool hasArg(int argc, const char** argv, const char* name) {
+  for (int i = 0; i < argc; ++i) {
+    if (argv[i] != nullptr && strcmp(argv[i], name) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Status text must never change the authentication result.
 void sendMessage(pam_handle_t* pamh, int style, const std::string& text) {
   const void* item = nullptr;
@@ -118,7 +131,7 @@ int runHelperWithDeadline(pam_handle_t* pamh, const char* username, const char* 
     // The helper runs with the caller's privileges (often root), so it gets a
     // fixed environment. LD_*, LIBCAMERA_IPA_*, HOME and XDG_CONFIG_HOME would
     // let the invoking user pick code or config it loads.
-    char* const helper_env[] = {const_cast<char*>("PATH=/usr/sbin:/usr/bin:/sbin:/bin"), nullptr};
+    char* const helper_env[] = {const_cast<char*>(kChildPath), nullptr};
 
     execve("/usr/bin/biopass-helper", args.data(), helper_env);
 
@@ -178,7 +191,7 @@ bool updateSavedPassword(const char* username, const char* password) {
         setresuid(0, 0, 0) != 0) {
       _exit(1);
     }
-    char* const env[] = {const_cast<char*>("PATH=/usr/sbin:/usr/bin:/sbin:/bin"), nullptr};
+    char* const env[] = {const_cast<char*>(kChildPath), nullptr};
     execve("/usr/libexec/biopass/biopass-keyring", args, env);
     _exit(1);
   }
@@ -193,21 +206,11 @@ bool updateSavedPassword(const char* username, const char* password) {
 }  // namespace
 
 PAM_EXTERN int pam_sm_authenticate(pam_handle_t* pamh, int flags, int argc, const char** argv) {
-  bool quiet = (flags & PAM_SILENT) != 0;
+  const bool quiet = (flags & PAM_SILENT) != 0 || hasArg(argc, argv, "quiet");
   // "authtok": after a match, hand the saved password to the modules below
   // (pam_gnome_keyring, pam_kwallet). Opt-in, because pam_unix with
   // try_first_pass after this module would take it as a typed password.
-  bool want_authtok = false;
-  for (int i = 0; i < argc; ++i) {
-    if (argv[i] == nullptr) {
-      continue;
-    }
-    if (strcmp(argv[i], "quiet") == 0) {
-      quiet = true;
-    } else if (strcmp(argv[i], "authtok") == 0) {
-      want_authtok = geteuid() == 0;
-    }
-  }
+  const bool want_authtok = hasArg(argc, argv, "authtok") && geteuid() == 0;
 
   const char* service = nullptr;
   if (pam_get_item(pamh, PAM_SERVICE, (const void**)&service) != PAM_SUCCESS) {
@@ -228,29 +231,11 @@ PAM_EXTERN int pam_sm_authenticate(pam_handle_t* pamh, int flags, int argc, cons
   }
 }
 
-PAM_EXTERN int pam_sm_open_session(pam_handle_t* pamh, int flags, int argc, const char** argv) {
-  (void)pamh;
-  (void)flags;
-  (void)argc;
-  (void)argv;
-  return PAM_IGNORE;
-}
+PAM_EXTERN int pam_sm_open_session(pam_handle_t*, int, int, const char**) { return PAM_IGNORE; }
 
-PAM_EXTERN int pam_sm_acct_mgmt(pam_handle_t* pamh, int flags, int argc, const char** argv) {
-  (void)pamh;
-  (void)flags;
-  (void)argc;
-  (void)argv;
-  return PAM_IGNORE;
-}
+PAM_EXTERN int pam_sm_acct_mgmt(pam_handle_t*, int, int, const char**) { return PAM_IGNORE; }
 
-PAM_EXTERN int pam_sm_close_session(pam_handle_t* pamh, int flags, int argc, const char** argv) {
-  (void)pamh;
-  (void)flags;
-  (void)argc;
-  (void)argv;
-  return PAM_IGNORE;
-}
+PAM_EXTERN int pam_sm_close_session(pam_handle_t*, int, int, const char**) { return PAM_IGNORE; }
 
 // Must run after the rule that changes the password and only when it
 // succeeded (the Debian/Ubuntu "Additional" block). Always PAM_IGNORE.
@@ -260,12 +245,7 @@ PAM_EXTERN int pam_sm_chauthtok(pam_handle_t* pamh, int flags, int argc, const c
   if ((flags & PAM_UPDATE_AUTHTOK) == 0 || geteuid() != 0) {
     return PAM_IGNORE;
   }
-  bool quiet = (flags & PAM_SILENT) != 0;
-  for (int i = 0; i < argc; ++i) {
-    if (argv[i] != nullptr && strcmp(argv[i], "quiet") == 0) {
-      quiet = true;
-    }
-  }
+  const bool quiet = (flags & PAM_SILENT) != 0 || hasArg(argc, argv, "quiet");
 
   const void* username = nullptr;
   const void* password = nullptr;
@@ -288,10 +268,4 @@ PAM_EXTERN int pam_sm_chauthtok(pam_handle_t* pamh, int flags, int argc, const c
   return PAM_IGNORE;
 }
 
-PAM_EXTERN int pam_sm_setcred(pam_handle_t* pamh, int flags, int argc, const char** argv) {
-  (void)pamh;
-  (void)flags;
-  (void)argc;
-  (void)argv;
-  return PAM_IGNORE;
-}
+PAM_EXTERN int pam_sm_setcred(pam_handle_t*, int, int, const char**) { return PAM_IGNORE; }

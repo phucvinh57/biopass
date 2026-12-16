@@ -117,7 +117,8 @@ pub struct FingerprintMethodConfig {
     pub timeout: u32,
 }
 
-// Mirrors the defaults in auth/core/auth_config.h's AntiSpoofingConfig.
+// The defaults of AntiSpoofingConfig in auth/core/auth_config.h; the
+// config_golden ctest fails when the two differ.
 const DEFAULT_IR_WARMUP_DELAY_MS: i32 = 300;
 const DEFAULT_IR_PRESENCE_TIMEOUT_MS: i32 = 1500;
 
@@ -150,8 +151,7 @@ fn get_default_config() -> BiopassConfig {
                     threshold: 0.5,
                 },
                 anti_spoofing: AntiSpoofingConfig {
-                    // Off: the bundled checkpoints reject real faces. Keep in sync
-                    // with AntiSpoofingConfig::enable in auth_config.h.
+                    // Off: the bundled checkpoints reject real faces.
                     enable: false,
                     model: AntiSpoofingModelConfig {
                         model_id: "mobilenetv3-antispoof".to_string(),
@@ -171,7 +171,6 @@ fn get_default_config() -> BiopassConfig {
     }
 }
 
-// Unknown fields are ignored on load and dropped on save.
 impl Default for BiopassConfig {
     fn default() -> Self {
         get_default_config()
@@ -258,7 +257,7 @@ fn clamp_limits(methods: &mut MethodsConfig) {
 }
 
 /// An unreadable config is an error, never defaults: the UI must not save
-/// defaults over it.
+/// defaults over it. Unknown fields are ignored here and so dropped on save.
 ///
 /// - schema_version newer than ours is an error, so an older app can't
 ///   downgrade a config.

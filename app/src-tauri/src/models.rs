@@ -6,32 +6,26 @@
 
 use std::collections::BTreeMap;
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
-use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, State};
 
 use crate::blocking::run_blocking;
 use crate::config::BiopassConfig;
-use crate::paths::ensure_private_dir;
-use crate::pkexec;
 use crate::store::{self, Pending, PendingState, Snapshot, STORE_ROOT};
 
-const MODELS_TOOL: &str = "/usr/libexec/biopass/biopass-models";
+mod fetch;
+
+use fetch::{
+    builtin_model_url, download, download_dir, hash_model_file, http_client, install,
+    require_https, verify_sha256, ToInstall,
+};
+
 const TASK: &str = "Models";
 const ANTI_SPOOFING_ARCHITECTURES: [&str; 2] = ["mobilenetv3", "minifasv2"];
 const PROGRESS_EVENT: &str = "model-download-progress";
 const DEFAULT_MODELS_EVENT: &str = "default-models-updated";
-/// Each built-in model is stored once, under its hash, next to the package
-/// repositories. auth/face/fetch-models.sh downloads from the same place.
-const MODELS_URL: &str = "https://packages.phucvinh57.dev/biopass/models";
-const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-const READ_TIMEOUT: Duration = Duration::from_secs(30);
-const PROGRESS_THROTTLE_MS: u128 = 150;
 // Same bounds as auth/core/model_store.h and user_models.h.
 const MAX_MODEL_BYTES: u64 = 512 << 20;
 const MAX_NAME_LEN: usize = 128;
@@ -191,7 +185,7 @@ fn check_custom_model(id: &str, model: &CustomModel) -> Result<(), String> {
         return Err(format!("'{id}' is not a valid custom model id"));
     }
     validate_name(&model.name)?;
-    validate_task(model.task.as_str(), model.architecture.as_deref())?;
+    check_architecture(model.task, model.architecture.as_deref())?;
     if !is_sha256_hex(&model.sha256) {
         return Err(format!("model '{id}' has an invalid sha256"));
     }
@@ -242,7 +236,7 @@ fn is_installed_in(root: &Path, sha256: &str) -> bool {
             .is_ok_and(|m| m.file_type().is_file())
 }
 
-fn is_installed(sha256: &str) -> bool {
+pub(crate) fn is_installed(sha256: &str) -> bool {
     is_installed_in(Path::new(STORE_ROOT), sha256)
 }
 
@@ -305,10 +299,6 @@ pub fn resolve_sha256(
         .map(|m| m.sha256.clone()))
 }
 
-pub fn model_file_installed(sha256: &str) -> bool {
-    is_installed(sha256)
-}
-
 #[tauri::command]
 pub fn list_models(
     pending: State<'_, PendingState>,
@@ -335,23 +325,35 @@ pub struct DownloadProgress {
     total: Option<u64>,
 }
 
-/// Only anti-spoofing models take an architecture (auth picks preprocessing).
-fn validate_task(task: &str, architecture: Option<&str>) -> Result<ModelTask, String> {
-    let parsed = ModelTask::parse(task).ok_or_else(|| {
+fn parse_task(task: &str) -> Result<ModelTask, String> {
+    ModelTask::parse(task).ok_or_else(|| {
         let names: Vec<&str> = ModelTask::ALL.iter().map(|t| t.as_str()).collect();
         format!("Invalid model task '{}'; expected one of {:?}", task, names)
-    })?;
-    match (parsed, architecture) {
+    })
+}
+
+/// Only anti-spoofing models take an architecture (auth picks preprocessing).
+fn check_architecture(task: ModelTask, architecture: Option<&str>) -> Result<(), String> {
+    match (task, architecture) {
         (ModelTask::AntiSpoofing, Some(arch)) if ANTI_SPOOFING_ARCHITECTURES.contains(&arch) => {
-            Ok(parsed)
+            Ok(())
         }
         (ModelTask::AntiSpoofing, _) => Err(format!(
             "Anti-spoofing models need an architecture; expected one of {:?}",
             ANTI_SPOOFING_ARCHITECTURES
         )),
-        (_, None) => Ok(parsed),
-        (_, Some(_)) => Err(format!("{} models do not take an architecture", task)),
+        (_, None) => Ok(()),
+        (_, Some(_)) => Err(format!(
+            "{} models do not take an architecture",
+            task.as_str()
+        )),
     }
+}
+
+fn validate_task(task: &str, architecture: Option<&str>) -> Result<ModelTask, String> {
+    let task = parse_task(task)?;
+    check_architecture(task, architecture)?;
+    Ok(task)
 }
 
 /// 1-128 bytes without control characters, as models.yaml allows.
@@ -400,253 +402,46 @@ fn unique_id(name: &str, taken: impl Fn(&str) -> bool) -> String {
         .expect("an unbounded range")
 }
 
-/// Heuristic, not a parse: a serialized ModelProto starts with ir_version
-/// (field 1, varint), i.e. byte 0x08. Rejects HTML error pages, JSON, etc.
-/// biopass-models does the real check.
-fn looks_like_onnx(bytes: &[u8]) -> bool {
-    matches!(bytes.first(), Some(0x08))
+/// Changes the unsaved custom-model list, keeping the result only on success.
+fn edit_custom<T>(
+    pending: &mut Pending,
+    snap: &Snapshot,
+    change: impl FnOnce(&mut CustomModels) -> Result<T, String>,
+) -> Result<T, String> {
+    let mut models = current_custom(pending, snap)?;
+    let out = change(&mut models)?;
+    set_custom(pending, snap, models);
+    Ok(out)
 }
 
-fn hex_encode(bytes: impl AsRef<[u8]>) -> String {
-    bytes
-        .as_ref()
-        .iter()
-        .map(|b| format!("{:02x}", b))
-        .collect()
-}
-
-fn verify_sha256(actual_hex: &str, expected_hex: &str) -> Result<(), String> {
-    if actual_hex.eq_ignore_ascii_case(expected_hex) {
-        Ok(())
-    } else {
-        Err(format!(
-            "checksum mismatch: expected sha256 {}, got {}",
-            expected_hex, actual_hex
-        ))
-    }
-}
-
-fn check_size(bytes: u64, max_bytes: u64) -> Result<(), String> {
-    if bytes > max_bytes {
-        return Err(format!("Model is larger than the {} byte limit", max_bytes));
-    }
-    Ok(())
-}
-
-/// A download's file is already unlinked, so it is gone when this is dropped.
-#[derive(Debug)]
-struct ToInstall {
+fn add_custom_in(
+    pending: &mut Pending,
+    snap: &Snapshot,
+    name: String,
+    task: ModelTask,
+    architecture: Option<String>,
     sha256: String,
-    len: u64,
-    file: File,
-}
-
-fn hash_model_file(mut file: File, max_bytes: u64) -> Result<ToInstall, String> {
-    let fail = |e: io::Error| format!("Failed to read model file: {e}");
-    file.seek(SeekFrom::Start(0)).map_err(fail)?;
-    let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 64 * 1024];
-    let mut len: u64 = 0;
-    loop {
-        let n = file.read(&mut buf).map_err(fail)?;
-        if n == 0 {
-            break;
-        }
-        if len == 0 && !looks_like_onnx(&buf[..n]) {
-            return Err("File does not look like a valid ONNX model".to_string());
-        }
-        len += n as u64;
-        check_size(len, max_bytes)?;
-        hasher.update(&buf[..n]);
-    }
-    if len == 0 {
-        return Err("File does not look like a valid ONNX model".to_string());
-    }
-    Ok(ToInstall {
-        sha256: hex_encode(hasher.finalize()),
-        len,
-        file,
-    })
-}
-
-fn write_install_request(out: &mut impl Write, models: &mut [ToInstall]) -> io::Result<()> {
-    out.write_all(b"BIOPASS-MODELS 1\n")?;
-    for model in models {
-        out.write_all(format!("model {} {}\n", model.sha256, model.len).as_bytes())?;
-        model.file.seek(SeekFrom::Start(0))?;
-        let copied = io::copy(&mut (&mut model.file).take(model.len), out)?;
-        if copied != model.len {
-            return Err(io::Error::new(
-                io::ErrorKind::UnexpectedEof,
-                "model file changed while it was being installed",
+) -> Result<Model, String> {
+    edit_custom(pending, snap, |models| {
+        if models.len() >= MAX_CUSTOM_MODELS {
+            return Err(format!(
+                "You can have at most {MAX_CUSTOM_MODELS} custom models. Delete one first."
             ));
         }
-    }
-    out.write_all(b"end\n")
-}
-
-fn exit_message(code: Option<i32>) -> Option<String> {
-    let msg = match code {
-        Some(0) => return None,
-        Some(pkexec::EXIT_CANCELLED) => pkexec::CANCELLED,
-        Some(pkexec::EXIT_NOT_AUTHORIZED) => {
-            "Not authorized. Installing models needs an administrator's password."
-        }
-        Some(2) => "Internal error: biopass-models was called with bad arguments.",
-        Some(3) => "biopass-models must be started through pkexec.",
-        Some(4) => "The model could not be sent to biopass-models (too large, or it took too long).",
-        Some(5) => "The model file changed while it was being installed.",
-        Some(6) => "Not a usable ONNX model. Models that keep their weights in a separate file are not supported.",
-        Some(7) => "/var/lib/biopass/models has unsafe ownership or permissions.",
-        Some(8) => "Could not write to /var/lib/biopass/models.",
-        Some(other) => return Some(format!("biopass-models failed (exit code {other}).")),
-        None => "biopass-models was killed.",
-    };
-    Some(msg.to_string())
-}
-
-fn install(mut models: Vec<ToInstall>) -> Result<(), String> {
-    models.retain(|m| !is_installed(&m.sha256));
-    if models.is_empty() {
-        return Ok(());
-    }
-    let code = pkexec::run(MODELS_TOOL, &["install"], |stdin| {
-        write_install_request(stdin, &mut models)
-    })?;
-    match exit_message(code) {
-        None => Ok(()),
-        Some(msg) => Err(msg),
-    }
-}
-
-/// The user's runtime directory (tmpfs, 0700), never the home folder.
-fn download_dir() -> Result<PathBuf, String> {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute());
-    let Some(runtime) = runtime else {
-        // Files there are created 0600 with O_EXCL and unlinked at once.
-        return Ok(std::env::temp_dir());
-    };
-    let dir = runtime.join("biopass");
-    ensure_private_dir(&dir).map_err(|e| format!("Failed to create {}: {e}", dir.display()))?;
-    Ok(dir)
-}
-
-/// https only, redirects included, so an unpinned user model can't be
-/// downgraded to plain http by a redirect. No overall timeout (big models
-/// on slow links are fine), but a stalled connection fails.
-fn http_client() -> Result<reqwest::Client, String> {
-    // The models host's bot protection can refuse a request with no
-    // User-Agent, which is reqwest's default.
-    reqwest::Client::builder()
-        .user_agent(concat!(
-            "biopass/",
-            env!("CARGO_PKG_VERSION"),
-            " (+https://github.com/phucvinh57/biopass)"
-        ))
-        .https_only(true)
-        .connect_timeout(CONNECT_TIMEOUT)
-        .read_timeout(READ_TIMEOUT)
-        .build()
-        .map_err(|e| format!("Failed to create HTTP client: {}", e))
-}
-
-enum DownloadError {
-    NotFound,
-    Failed(String),
-}
-
-impl From<DownloadError> for String {
-    fn from(e: DownloadError) -> String {
-        match e {
-            DownloadError::NotFound => "Download failed with status 404 Not Found".to_string(),
-            DownloadError::Failed(e) => e,
-        }
-    }
-}
-
-async fn download(
-    client: &reqwest::Client,
-    url: &str,
-    dir: &Path,
-    max_bytes: u64,
-    mut on_progress: impl FnMut(u64, Option<u64>),
-) -> Result<ToInstall, DownloadError> {
-    let fail = DownloadError::Failed;
-    let response = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| fail(format!("Failed to start download: {}", e)))?;
-    if response.status() == reqwest::StatusCode::NOT_FOUND {
-        return Err(DownloadError::NotFound);
-    }
-    if !response.status().is_success() {
-        return Err(fail(format!(
-            "Download failed with status {}",
-            response.status()
-        )));
-    }
-    let total = response.content_length();
-    if let Some(total) = total {
-        check_size(total, max_bytes).map_err(fail)?;
-    }
-
-    let mut file =
-        tempfile::tempfile_in(dir).map_err(|e| fail(format!("Failed to create temp file: {e}")))?;
-    let mut hasher = Sha256::new();
-    let mut downloaded: u64 = 0;
-    let mut last_emit = Instant::now();
-    let mut header_checked = false;
-    let mut stream = response.bytes_stream();
-
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|e| fail(format!("Download error: {}", e)))?;
-        if !header_checked && !chunk.is_empty() {
-            header_checked = true;
-            if !looks_like_onnx(&chunk) {
-                return Err(fail(
-                    "Downloaded file does not look like a valid ONNX model".to_string(),
-                ));
-            }
-        }
-        downloaded += chunk.len() as u64;
-        check_size(downloaded, max_bytes).map_err(fail)?;
-        file.write_all(&chunk)
-            .map_err(|e| fail(format!("Failed to write model file: {}", e)))?;
-        hasher.update(&chunk);
-
-        if last_emit.elapsed().as_millis() >= PROGRESS_THROTTLE_MS {
-            on_progress(downloaded, total);
-            last_emit = Instant::now();
-        }
-    }
-    on_progress(downloaded, total);
-
-    if !header_checked {
-        return Err(fail("Downloaded file is empty".to_string()));
-    }
-    Ok(ToInstall {
-        sha256: hex_encode(hasher.finalize()),
-        len: downloaded,
-        file,
+        let id = unique_id(&name, |id| {
+            known_model(id).is_some() || models.contains_key(id)
+        });
+        let model = CustomModel {
+            name,
+            task,
+            architecture,
+            sha256,
+        };
+        check_custom_model(&id, &model)?;
+        let entry = custom_entry(&id, &model, is_installed(&model.sha256));
+        models.insert(id, model);
+        Ok(entry)
     })
-}
-
-/// The URL names the file by its pinned hash, so every app version gets the
-/// bytes its pins expect, whatever was released since.
-fn builtin_model_url(sha256: &str) -> String {
-    format!("{MODELS_URL}/{sha256}.onnx")
-}
-
-/// Plain http lets anyone on the path swap the model the PAM module will run.
-fn require_https(url: &str) -> Result<(), String> {
-    let parsed = reqwest::Url::parse(url).map_err(|e| format!("Invalid URL: {}", e))?;
-    if parsed.scheme() != "https" || !parsed.has_host() {
-        return Err("URL must start with https://".to_string());
-    }
-    Ok(())
 }
 
 fn add_custom(
@@ -657,27 +452,7 @@ fn add_custom(
     sha256: String,
 ) -> Result<Model, String> {
     let snap = store::snapshot()?;
-    let mut pending = pending.lock();
-    let mut models = current_custom(&pending, &snap)?;
-    if models.len() >= MAX_CUSTOM_MODELS {
-        return Err(format!(
-            "You can have at most {MAX_CUSTOM_MODELS} custom models. Delete one first."
-        ));
-    }
-    let id = unique_id(&name, |id| {
-        known_model(id).is_some() || models.contains_key(id)
-    });
-    let model = CustomModel {
-        name,
-        task,
-        architecture,
-        sha256,
-    };
-    check_custom_model(&id, &model)?;
-    let entry = custom_entry(&id, &model, is_installed(&model.sha256));
-    models.insert(id, model);
-    set_custom(&mut pending, &snap, models);
-    Ok(entry)
+    add_custom_in(&mut pending.lock(), &snap, name, task, architecture, sha256)
 }
 
 /// Installs the model for the computer (administrator prompt) and adds it to
@@ -761,7 +536,7 @@ async fn download_builtin(
     let url = builtin_model_url(known.sha256);
     let model = download(client, &url, dir, known.size, |_, _| {})
         .await
-        .map_err(|e| fail(e.into()))?;
+        .map_err(fail)?;
     verify_sha256(&model.sha256, known.sha256).map_err(fail)?;
     Ok(model)
 }
@@ -829,16 +604,19 @@ pub fn delete_model(pending: State<'_, PendingState>, id: String) -> Result<(), 
         return Err("Default models cannot be deleted".to_string());
     }
     let snap = store::snapshot()?;
-    let mut pending = pending.lock();
-    let mut models = current_custom(&pending, &snap)?;
-    if models.remove(&id).is_none() {
-        return Err(format!("Model '{}' not found", id));
-    }
-    if is_model_referenced(&snap.config()?, &id) {
-        return Err("Model is currently in use and cannot be deleted".to_string());
-    }
-    set_custom(&mut pending, &snap, models);
-    Ok(())
+    delete_custom_in(&mut pending.lock(), &snap, &id)
+}
+
+fn delete_custom_in(pending: &mut Pending, snap: &Snapshot, id: &str) -> Result<(), String> {
+    edit_custom(pending, snap, |models| {
+        if models.remove(id).is_none() {
+            return Err(format!("Model '{}' not found", id));
+        }
+        if is_model_referenced(&snap.config()?, id) {
+            return Err("Model is currently in use and cannot be deleted".to_string());
+        }
+        Ok(())
+    })
 }
 
 #[tauri::command]
@@ -852,15 +630,22 @@ pub fn rename_model(
         return Err("Default models cannot be renamed".to_string());
     }
     let snap = store::snapshot()?;
-    let mut pending = pending.lock();
-    let mut models = current_custom(&pending, &snap)?;
-    let model = models
-        .get_mut(&id)
-        .ok_or_else(|| format!("Model '{}' not found", id))?;
-    model.name = name;
-    let entry = custom_entry(&id, model, is_installed(&model.sha256));
-    set_custom(&mut pending, &snap, models);
-    Ok(entry)
+    rename_custom_in(&mut pending.lock(), &snap, &id, name)
+}
+
+fn rename_custom_in(
+    pending: &mut Pending,
+    snap: &Snapshot,
+    id: &str,
+    name: String,
+) -> Result<Model, String> {
+    edit_custom(pending, snap, |models| {
+        let model = models
+            .get_mut(id)
+            .ok_or_else(|| format!("Model '{}' not found", id))?;
+        model.name = name;
+        Ok(custom_entry(id, model, is_installed(&model.sha256)))
+    })
 }
 
 #[cfg(test)]
@@ -1159,63 +944,76 @@ mod tests {
         assert!(pending.models.is_none());
     }
 
-    fn temp_model(bytes: &[u8]) -> File {
-        let mut file = tempfile::tempfile().unwrap();
-        file.write_all(bytes).unwrap();
-        file
-    }
-
     #[test]
-    fn model_file_is_hashed_and_checked() {
-        let model = hash_model_file(temp_model(b"\x08abc"), 16).unwrap();
-        assert_eq!(model.len, 4);
-        assert_eq!(model.sha256, hex_encode(Sha256::digest(b"\x08abc")));
+    fn custom_list_edits_keep_only_what_succeeds() {
+        let root = tempfile::tempdir().unwrap();
+        let snap = store::read_store(root.path(), 1000, "alice");
+        let mut pending = Pending::default();
+        let add = |pending: &mut Pending, name: &str| {
+            add_custom_in(
+                pending,
+                &snap,
+                name.to_string(),
+                ModelTask::Detection,
+                None,
+                ABC_SHA256.to_string(),
+            )
+        };
 
-        assert!(hash_model_file(temp_model(b""), 16).is_err(), "empty");
-        assert!(hash_model_file(temp_model(b"<html>"), 16).is_err(), "html");
-        assert!(
-            hash_model_file(temp_model(b"\x08abc"), 3).is_err(),
-            "too large"
+        let first = add(&mut pending, "My Model").unwrap();
+        assert_eq!(
+            (first.id.as_str(), first.name.as_str()),
+            ("my-model", "My Model")
         );
+        let second = add(&mut pending, "My Model").unwrap();
+        assert_ne!(second.id, first.id);
+
+        let renamed = rename_custom_in(&mut pending, &snap, &first.id, "New".to_string()).unwrap();
+        assert_eq!(
+            (renamed.id.as_str(), renamed.name.as_str()),
+            ("my-model", "New")
+        );
+        assert_eq!(
+            rename_custom_in(&mut pending, &snap, "nope", "X".to_string()).err(),
+            Some("Model 'nope' not found".to_string())
+        );
+        assert_eq!(
+            delete_custom_in(&mut pending, &snap, "nope").err(),
+            Some("Model 'nope' not found".to_string())
+        );
+        // A failed edit leaves the list as it was.
+        assert_eq!(pending.models.as_ref().unwrap().len(), 2);
+        assert_eq!(pending.models.as_ref().unwrap()[&first.id].name, "New");
+
+        delete_custom_in(&mut pending, &snap, &second.id).unwrap();
+        delete_custom_in(&mut pending, &snap, &first.id).unwrap();
+        assert!(pending.models.is_none());
     }
 
     #[test]
-    fn install_request_frames_each_file() {
-        let mut models = vec![
-            hash_model_file(temp_model(b"\x08\n\0end\n"), 64).unwrap(),
-            hash_model_file(temp_model(b"\x08"), 64).unwrap(),
-        ];
-        let mut out = Vec::new();
-        write_install_request(&mut out, &mut models).unwrap();
-        let expected = [
-            b"BIOPASS-MODELS 1\n".to_vec(),
-            format!("model {} 7\n", models[0].sha256).into_bytes(),
-            b"\x08\n\0end\n".to_vec(),
-            format!("model {} 1\n", models[1].sha256).into_bytes(),
-            b"\x08".to_vec(),
-            b"end\n".to_vec(),
-        ]
-        .concat();
-        assert_eq!(out, expected);
-
-        models[0].file.set_len(2).unwrap();
-        assert!(write_install_request(&mut Vec::new(), &mut models).is_err());
-    }
-
-    #[test]
-    fn every_known_code_has_its_own_message() {
-        assert_eq!(exit_message(Some(0)), None);
-        let codes = [126, 127, 2, 3, 4, 5, 6, 7, 8];
-        let messages: Vec<String> = codes
-            .iter()
-            .map(|c| exit_message(Some(*c)).unwrap())
-            .collect();
-        for (i, m) in messages.iter().enumerate() {
-            assert!(!m.contains("exit code"), "code {} is unmapped", codes[i]);
-            assert_eq!(messages.iter().filter(|o| *o == m).count(), 1, "{m}");
+    fn custom_list_is_capped() {
+        let root = tempfile::tempdir().unwrap();
+        let snap = store::read_store(root.path(), 1000, "alice");
+        let mut pending = Pending::default();
+        let add = |pending: &mut Pending| {
+            add_custom_in(
+                pending,
+                &snap,
+                "M".to_string(),
+                ModelTask::Detection,
+                None,
+                ABC_SHA256.to_string(),
+            )
+        };
+        for _ in 0..MAX_CUSTOM_MODELS {
+            add(&mut pending).unwrap();
         }
-        assert!(exit_message(Some(42)).unwrap().contains("exit code 42"));
-        assert!(exit_message(None).is_some());
+        assert_eq!(
+            add(&mut pending).err(),
+            Some(format!(
+                "You can have at most {MAX_CUSTOM_MODELS} custom models. Delete one first."
+            ))
+        );
     }
 
     #[test]
@@ -1232,45 +1030,6 @@ mod tests {
         assert!(!is_model_referenced(&config, "other"));
         config.methods.face.anti_spoofing.model.model_id = String::new();
         assert!(!is_model_referenced(&config, ""));
-    }
-
-    #[test]
-    fn model_urls_must_be_https() {
-        assert!(require_https("https://example.com/m.onnx").is_ok());
-        assert!(require_https("HTTPS://example.com/m.onnx").is_ok());
-        assert!(require_https("http://example.com/m.onnx").is_err());
-        assert!(require_https("ftp://example.com/m.onnx").is_err());
-        assert!(require_https("file:///tmp/m.onnx").is_err());
-        assert!(require_https("example.com/m.onnx").is_err());
-        assert!(require_https("https://").is_err());
-    }
-
-    #[test]
-    fn sha256_must_match_pin() {
-        assert!(verify_sha256(ABC_SHA256, ABC_SHA256).is_ok());
-        assert!(verify_sha256(&ABC_SHA256.to_uppercase(), ABC_SHA256).is_ok());
-        assert!(verify_sha256(&"0".repeat(64), ABC_SHA256).is_err());
-        assert!(verify_sha256("", ABC_SHA256).is_err());
-    }
-
-    #[test]
-    fn size_cap_allows_up_to_the_limit() {
-        assert!(check_size(0, 3).is_ok());
-        assert!(check_size(3, 3).is_ok());
-        assert!(check_size(4, 3).is_err());
-        assert!(check_size(MAX_MODEL_BYTES, MAX_MODEL_BYTES).is_ok());
-        assert!(check_size(MAX_MODEL_BYTES + 1, MAX_MODEL_BYTES).is_err());
-    }
-
-    #[test]
-    fn builtin_model_url_is_named_by_hash() {
-        let known = known_model("minifas-v2").unwrap();
-        let url = builtin_model_url(known.sha256);
-        assert_eq!(
-            url,
-            "https://packages.phucvinh57.dev/biopass/models/af2381b88f38769222ed93379e12444e2a50814575de1c46170de570c55a42b6.onnx"
-        );
-        assert!(require_https(&url).is_ok(), "{url}");
     }
 
     #[test]
@@ -1344,11 +1103,5 @@ mod tests {
         ] {
             assert_eq!(slugify(name), slug, "{name:?}");
         }
-    }
-
-    #[test]
-    fn hex_is_lowercase_two_digits_per_byte() {
-        assert_eq!(hex_encode([]), "");
-        assert_eq!(hex_encode([0x00, 0x0f, 0xa0, 0xff]), "000fa0ff");
     }
 }

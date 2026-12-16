@@ -38,14 +38,14 @@ curl -fsSL https://packages.phucvinh57.dev/biopass/install.sh | bash
 
 The Debian, Ubuntu, and Fedora packages configure the signed Biopass repository for future updates.
 
+To disable the repository on Fedora across package upgrades, run `sudo dnf config-manager setopt biopass.enabled=0`. [DNF5 repository overrides](https://dnf5.readthedocs.io/en/stable/dnf5_plugins/config-manager.8.html#setopt)
+
 ### Reinstalling the original 2.0.0
 
 If you installed the original 2.0.0, download the rebuilt package for your architecture and reinstall it once. Both builds have version 2.0.0, so a regular upgrade skips the replacement. [Download Biopass 2.0.0](https://github.com/phucvinh57/biopass/releases/tag/2.0.0)
 
 - Debian or Ubuntu, from the download directory, run `sudo apt install --reinstall ./biopass_2.0.0_$(dpkg --print-architecture).deb` and then `sudo apt update`.
 - Fedora, from the download directory, run `sudo dnf reinstall ./biopass-2.0.0-1.$(uname -m).rpm` and then `sudo dnf makecache --refresh`. DNF may prompt you to import the repository key on the first refresh.
-
-To disable the repository on Fedora across package upgrades, run `sudo dnf config-manager setopt biopass.enabled=0`. [DNF5 repository overrides](https://dnf5.readthedocs.io/en/stable/dnf5_plugins/config-manager.8.html#setopt)
 
 ### Upgrading from 1.x.x
 
@@ -81,7 +81,7 @@ That is why I adopt AI to help maintain this project. If you do not want to use 
         - [x] With AI model
         - [x] With IR camera
     - [x] Fingerprint
-- [x] Local AI model management: download, update, and delete models.
+- [x] Local AI model management: add (from a URL or a file), rename, and delete models.
 - [x] GNOME Keyring/KWallet/oo7 unlock
 
 Bugs and feature requests: open an issue. To contribute, read [CONTRIBUTING.md](CONTRIBUTING.md).

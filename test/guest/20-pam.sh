@@ -120,8 +120,7 @@ esac
 p5_case() {
   local svc
   for svc in $p5_services; do
-    check "P5 $1: correct password is accepted ($svc)" pam_auth "$svc" "$BP_PW"
-    check_not "P5 $1: wrong password is rejected ($svc)" pam_auth "$svc" "not-$BP_PW"
+    check_password_login "P5 $1" "$svc"
     check_not "P5 $1: empty password is rejected ($svc)" pam_auth "$svc" ""
   done
 }

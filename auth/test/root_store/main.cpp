@@ -4,6 +4,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/xattr.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <string>
@@ -102,6 +103,20 @@ void modelStoreChecks(const std::string& tmp) {
   expect(biopass::storeHasModel(root, sha), "storeHasModel after install");
   expect(biopass::installStoreModel(root, sha, model) == StoreWrite::Ok,
          "installing the same model again is fine");
+  {
+    // A temp file left by an install that died is swept by the next install.
+    const std::string dead = models + "/.dead.tmp";
+    const std::string live = models + "/.live.tmp";
+    writeFile(dead, "x");
+    writeFile(live, "x");
+    const time_t hour_ago = time(nullptr) - 3600;
+    const struct timespec times[2] = {{hour_ago, 0}, {hour_ago, 0}};
+    expect(utimensat(AT_FDCWD, dead.c_str(), times, 0) == 0, "age the dead temp file");
+    expect(biopass::installStoreModel(root, sha, model) == StoreWrite::Ok && !exists(dead) &&
+               exists(live),
+           "an install sweeps old temp files and keeps recent ones");
+    unlink(live.c_str());
+  }
   expect(biopass::readStoreModel(root, "../../etc/passwd", out) == StoreRead::Invalid,
          "a path is not a hash");
 
@@ -379,6 +394,23 @@ void userStoreChecks(const std::string& tmp, const std::string& defaults_yaml) {
     biopass::StoreMeta meta;
     expect(biopass::openUserStoreDir(root, user.uid, fd, meta) == biopass::StoreState::Absent,
            "absent after reset");
+  }
+
+  {
+    // A store whose meta.yaml cannot be parsed is replaced only when asked.
+    biopass::StoreChange fresh;
+    fresh.config = config;
+    expect(biopass::applyStoreChange(root, user, fresh) == ApplyResult::Ok, "save after reset");
+    writeFile(dir + "/meta.yaml", "not: [valid");
+    biopass::StoreChange update = fresh;
+    update.expect_generation = 1;
+    expect(biopass::applyStoreChange(root, user, update) == ApplyResult::StaleOwner,
+           "a store with a broken meta.yaml is not updated");
+    fresh.replace_stale = true;
+    expect(biopass::applyStoreChange(root, user, fresh) == ApplyResult::Ok &&
+               biopass::UserStore::open(user.username, root).has_value(),
+           "replace-stale starts over from a broken store");
+    expect(biopass::resetUserStore(root, user.uid) == ApplyResult::Ok, "reset again");
   }
 
   using biopass::isFaceName;

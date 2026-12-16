@@ -1,5 +1,6 @@
 import { useFormContext, useWatch } from "react-hook-form";
 import type { BiopassConfig, Model } from "@/types/config";
+import { FIELD_UPDATE } from "../fieldUpdate";
 import { ModelSelect } from "../methods/shared/ModelSelect";
 import { Threshold } from "../methods/shared/Threshold";
 import { AntiSpoofingSection } from "./AntiSpoofingSection";
@@ -7,7 +8,6 @@ import { AntiSpoofingSection } from "./AntiSpoofingSection";
 interface Props {
   detectionModels: Model[];
   recognitionModels: Model[];
-  /** Memoized: useModelFileStatus rechecks files when its identity changes. */
   antiSpoofModels: Model[];
 }
 
@@ -36,10 +36,7 @@ export function FaceModelsSection({
             error={config.enable || !!errors.methods?.face?.detection?.model_id}
             errorMessage={errors.methods?.face?.detection?.model_id?.message}
             onChange={(modelId) =>
-              setValue("methods.face.detection.model_id", modelId, {
-                shouldDirty: true,
-                shouldValidate: true,
-              })
+              setValue("methods.face.detection.model_id", modelId, FIELD_UPDATE)
             }
           />
         </div>
@@ -48,10 +45,11 @@ export function FaceModelsSection({
             label="Threshold"
             value={config.detection.threshold}
             onChange={(threshold) =>
-              setValue("methods.face.detection.threshold", threshold, {
-                shouldDirty: true,
-                shouldValidate: true,
-              })
+              setValue(
+                "methods.face.detection.threshold",
+                threshold,
+                FIELD_UPDATE,
+              )
             }
           />
         </div>
@@ -68,10 +66,11 @@ export function FaceModelsSection({
             }
             errorMessage={errors.methods?.face?.recognition?.model_id?.message}
             onChange={(modelId) =>
-              setValue("methods.face.recognition.model_id", modelId, {
-                shouldDirty: true,
-                shouldValidate: true,
-              })
+              setValue(
+                "methods.face.recognition.model_id",
+                modelId,
+                FIELD_UPDATE,
+              )
             }
           />
         </div>
@@ -80,10 +79,11 @@ export function FaceModelsSection({
             label="Threshold"
             value={config.recognition.threshold}
             onChange={(threshold) =>
-              setValue("methods.face.recognition.threshold", threshold, {
-                shouldDirty: true,
-                shouldValidate: true,
-              })
+              setValue(
+                "methods.face.recognition.threshold",
+                threshold,
+                FIELD_UPDATE,
+              )
             }
           />
         </div>

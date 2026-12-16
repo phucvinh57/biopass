@@ -5,6 +5,7 @@ import { CONFIG_LIMITS } from "@/bindings";
 import type { BiopassConfig, MethodKind } from "@/types/config";
 import { FingerprintSetting } from "./FingerprintSetting";
 import { FaceSetting } from "./face/FaceSetting";
+import { FIELD_UPDATE } from "./fieldUpdate";
 import { MethodCard } from "./MethodCard";
 import { NumberField } from "./NumberField";
 
@@ -46,10 +47,7 @@ export function MethodConfig() {
           color={methodColors.face}
           enabled={faceConfig.enable}
           onToggle={(enable) =>
-            setValue("methods.face.enable", enable, {
-              shouldDirty: true,
-              shouldValidate: true,
-            })
+            setValue("methods.face.enable", enable, FIELD_UPDATE)
           }
           expanded={expandedMethod === "face"}
           onExpand={() =>
@@ -65,10 +63,7 @@ export function MethodConfig() {
           color={methodColors.fingerprint}
           enabled={fingerprintConfig.enable}
           onToggle={(enable) =>
-            setValue("methods.fingerprint.enable", enable, {
-              shouldDirty: true,
-              shouldValidate: true,
-            })
+            setValue("methods.fingerprint.enable", enable, FIELD_UPDATE)
           }
           expanded={expandedMethod === "fingerprint"}
           onExpand={() =>

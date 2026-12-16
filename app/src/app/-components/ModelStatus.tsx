@@ -1,10 +1,11 @@
 import { AlertCircle, Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 
 export type ModelStatusType = "checking" | "available" | "missing" | "inuse";
 
 interface ModelStatusProps {
-  status?: ModelStatusType | boolean;
+  status: ModelStatusType;
   className?: string;
   size?: "sm" | "default";
 }
@@ -19,9 +20,9 @@ export function ModelStatus({
   const iconSize = isSmall ? 12 : 14;
   const dotClass = isSmall ? "w-1 h-1" : "w-1.5 h-1.5";
 
-  if (status === "checking" || status === undefined) {
+  if (status === "checking") {
     return (
-      <Badge variant="secondary" className={`${badgeClass} ${className}`}>
+      <Badge variant="secondary" className={cn(badgeClass, className)}>
         <Loader2 size={iconSize} className="animate-spin" />
         {isSmall ? "Wait" : "Checking..."}
       </Badge>
@@ -31,7 +32,11 @@ export function ModelStatus({
   if (status === "inuse") {
     return (
       <Badge
-        className={`bg-blue-500/10 text-blue-600 hover:bg-blue-500/20 dark:text-blue-400 border-blue-200 dark:border-blue-800 ${badgeClass} ${className}`}
+        className={cn(
+          "bg-blue-500/10 text-blue-600 hover:bg-blue-500/20 dark:text-blue-400 border-blue-200 dark:border-blue-800",
+          badgeClass,
+          className,
+        )}
       >
         <div className={`${dotClass} rounded-full bg-blue-500 animate-pulse`} />
         In Use
@@ -39,10 +44,14 @@ export function ModelStatus({
     );
   }
 
-  if (status === "available" || status === true) {
+  if (status === "available") {
     return (
       <Badge
-        className={`bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800 ${badgeClass} ${className}`}
+        className={cn(
+          "bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/20 dark:text-emerald-400 border-emerald-200 dark:border-emerald-800",
+          badgeClass,
+          className,
+        )}
       >
         <div className={`${dotClass} rounded-full bg-emerald-500`} />
         {isSmall ? "Ready" : "Available"}
@@ -53,7 +62,11 @@ export function ModelStatus({
   return (
     <Badge
       variant="destructive"
-      className={`bg-red-500/10 text-red-600 hover:bg-red-500/20 border-red-200 dark:text-red-400 dark:border-red-900/50 dark:bg-red-500/10 ${badgeClass} ${className}`}
+      className={cn(
+        "bg-red-500/10 text-red-600 hover:bg-red-500/20 border-red-200 dark:text-red-400 dark:border-red-900/50 dark:bg-red-500/10",
+        badgeClass,
+        className,
+      )}
     >
       <AlertCircle size={iconSize} className="dark:text-red-400" />
       Missing

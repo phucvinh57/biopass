@@ -28,21 +28,21 @@ v4l2-ctl --list-devices
 
 Look for the device node that belongs to your IR sensor, for example `/dev/video2`.
 
-Biopass captures through libcamera, so `cam -l` (from `libcamera-tools`) or the bundled `camera_capture_test --list-devices` / `--list-formats /dev/videoN` debug tool also work.
+Biopass captures through libcamera, so `cam -l` (from `libcamera-tools`) or the `camera_capture_test --list-devices` / `--list-formats /dev/videoN` debug tool also work. That tool is not packaged: it is built from source with `make test-auth` (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
 
 A device that libcamera does not list (for example a custom DKMS driver or `v4l2loopback`) is opened directly through V4L2 when you select it by its `/dev/videoN` path. `camera_capture_test --list-formats /dev/videoN` works for it, but `--list-devices` does not show it.
 
 ## 2. Enable It In Biopass
 
-In the app's face settings, anti-spoofing section:
+In the app's face settings, under `Camera Profiles`:
 
-1. Enable face anti-spoofing if you also want the AI model.
-2. Set `IR Camera` to the correct `/dev/video*` device.
+1. Click `Add profile` if there is none yet, and choose the `Camera`.
+2. Set the profile's `IR Camera` to the IR device.
 3. Save your configuration.
 
-If you only want IR-based anti-spoofing, selecting the `IR Camera` device is enough.
+The IR check does not need the AI model. To use the model as well, pick one under `Anti-Spoofing` → `AI Model`.
 
-To use the IR sensor as the main camera too (enrol and sign in on IR), set both `Camera Device` and `IR Camera` to the same IR node explicitly. An unset camera that defaults to the IR node is not treated as the IR camera, and a main camera that delivers colour frames fails the IR check. That check only catches an RGB webcam picked by mistake. An RGB camera filming a greyscale scene can pass it, so use this setup only with a real IR node. If a real IR node is rejected, the debug log shows its `chroma` value. Please report it.
+To use the IR sensor as the main camera too (enrol and sign in on IR), set the profile's `Camera` and `IR Camera` to the same IR node. The app then shows "IR camera is also the main camera: enrol and sign in with IR only." A main camera that delivers colour frames fails the IR check. That check only catches an RGB webcam picked by mistake. An RGB camera filming a greyscale scene can pass it, so use this setup only with a real IR node. If a real IR node is rejected, the debug log shows its `chroma` value. Please report it.
 
 ### Shared RGB and IR webcams (Logitech BRIO `046d:085e`, Dell WB7022 `413c:c015`, etc.)
 
@@ -63,20 +63,22 @@ The app lists capture nodes using udev capabilities, hides metadata nodes and sh
 
 ### Camera profiles (docked / undocked)
 
-If your cameras change (a dock camera, a closed lid), add `Camera Profiles` under the face settings. They are ordered camera + IR camera pairs. The first profile you add starts from your current camera and IR camera, if a camera is set. While profiles exist, they override `Camera Device` and the anti-spoofing IR picker becomes the `Fallback IR Camera`.
+`Camera Profiles` are ordered camera + IR camera pairs. Face login needs at least one. If your cameras change (a dock camera, a closed lid), add one profile for each setup and order them with the arrow buttons.
 
-At each authentication Biopass uses the first profile whose camera is connected. A profile with `Auto-select` as its camera always matches.
+At each authentication Biopass uses the first profile whose camera is connected.
 
-- The profile's own IR camera is used if it has one.
-- Otherwise the **fallback IR camera** is used: `Fallback IR Camera` if set, else the first IR camera set in any profile.
-- If no profile's camera is connected, Biopass auto-selects the first camera, with the fallback IR camera.
+- Every profile needs a `Camera` and an `IR Camera` choice: a device, or `None`.
+- If no profile's camera is connected, Biopass auto-selects the first camera and checks with the first IR camera set in any profile.
 - If the IR camera is missing, the IR check fails and face authentication fails (PAM falls through to the next method). Connecting a device never turns the IR check off.
 
-Profiles below an `Auto-select` profile are never used.
+`None` as the `IR Camera` asks "Use this profile without IR?" and, once confirmed, runs that profile with no IR check (`allow_without_ir` in `config.yaml`). Use it with care. A profile matches whenever a device appears at its camera path, so anyone with physical access who plugs a USB camera or gadget into that port (or a device with the same ID) skips the IR check.
 
-`Allow without IR` (only for a profile without its own IR camera) runs that profile with no IR check. On an `Auto-select` profile that means no IR check whenever the profile is reached. Use it with care. A profile matches whenever a device appears at its camera path, so anyone with physical access who plugs a USB camera or gadget into that port (or a device with the same ID) skips the IR check.
+A `config.yaml` written before profiles existed (`camera` and `anti_spoofing.ir_camera`) still works for login. The app turns those two settings into a profile when it opens the configuration, and writes the profile on the next save.
 
-With no profiles, the `Camera Device` and `IR Camera` settings are used.
+A hand-edited `config.yaml` can also hold profiles that the app does not offer:
+
+- A profile with no `camera` auto-selects the first camera and always matches, so profiles below it are never used.
+- A profile with no `ir_camera` and without `allow_without_ir` uses `anti_spoofing.ir_camera` if set, else the first IR camera set in any profile.
 
 ## 3. If The IR Emitter Stays Off On Linux
 

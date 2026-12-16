@@ -7,7 +7,7 @@ target_link_libraries(${V4L2_CAPTURE_TEST} PRIVATE
 )
 
 target_link_options(${V4L2_CAPTURE_TEST} PRIVATE
-    -Wl,--wrap=open,--wrap=close,--wrap=fstat,--wrap=ioctl
+    -Wl,--wrap=open,--wrap=close,--wrap=fstat,--wrap=ioctl,--wrap=mmap,--wrap=munmap,--wrap=poll
 )
 
 add_test(NAME v4l2_capture COMMAND ${V4L2_CAPTURE_TEST})

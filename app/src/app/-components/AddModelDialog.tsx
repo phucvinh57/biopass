@@ -32,6 +32,7 @@ import type {
 import {
   type ModelSource,
   modelNameFromPath,
+  progressPercent,
   validateAddModelForm,
 } from "./addModelForm";
 
@@ -46,6 +47,69 @@ const ARCHITECTURE_OPTIONS: { value: AntiSpoofArchitecture; label: string }[] =
     { value: "mobilenetv3", label: "MobileNetV3" },
     { value: "minifasv2", label: "MiniFASNet V2" },
   ];
+
+function OptionSelect<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  value: T;
+  options: readonly { value: T; label: string }[];
+  onChange: (value: T) => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <Label>{label}</Label>
+      <Select
+        value={value}
+        onValueChange={(picked) => {
+          const option = options.find((opt) => opt.value === picked);
+          if (option) onChange(option.value);
+        }}
+        disabled={disabled}
+      >
+        <SelectTrigger>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map((opt) => (
+            <SelectItem key={opt.value} value={opt.value}>
+              {opt.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+/** A bar with the percent, or a full bar with the megabytes while the total is unknown. */
+export function DownloadProgress({
+  progress,
+}: {
+  progress: ModelDownloadProgress;
+}) {
+  const percent = progressPercent(progress.downloaded, progress.total);
+  return (
+    <div className="flex flex-col gap-1 mt-1">
+      <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+        <div
+          className="h-full bg-primary transition-all"
+          style={{ width: percent !== null ? `${percent}%` : "100%" }}
+        />
+      </div>
+      <p className="text-xs text-muted-foreground">
+        {percent !== null
+          ? `${percent}%`
+          : `${(progress.downloaded / 1_000_000).toFixed(1)} MB`}
+      </p>
+    </div>
+  );
+}
 
 interface AddModelDialogProps {
   onAdded: (model: Model) => void;
@@ -97,26 +161,20 @@ export function AddModelDialog({ onAdded }: AddModelDialogProps) {
     setSubmitting(true);
     let unlisten: (() => void) | undefined;
     try {
+      let model: Model;
       if (source === "url") {
         unlisten = await cmd.models.onDownloadProgress((p) => setProgress(p));
-        const model = await cmd.models.addFromUrl(
+        model = await cmd.models.addFromUrl(
           name.trim(),
           task,
           arch,
           url.trim(),
         );
-        toast.success("Model added. Save in Configuration to keep it.");
-        onAdded(model);
       } else {
-        const model = await cmd.models.addFromFile(
-          name.trim(),
-          task,
-          arch,
-          filePath,
-        );
-        toast.success("Model added. Save in Configuration to keep it.");
-        onAdded(model);
+        model = await cmd.models.addFromFile(name.trim(), task, arch, filePath);
       }
+      toast.success("Model added. Save in Configuration to keep it.");
+      onAdded(model);
       setOpen(false);
       reset();
     } catch (err) {
@@ -127,11 +185,6 @@ export function AddModelDialog({ onAdded }: AddModelDialogProps) {
       setProgress(null);
     }
   }
-
-  const progressPct =
-    progress?.total && progress.total > 0
-      ? Math.min(100, Math.round((progress.downloaded / progress.total) * 100))
-      : null;
 
   return (
     <Dialog
@@ -169,53 +222,29 @@ export function AddModelDialog({ onAdded }: AddModelDialogProps) {
             />
           </div>
 
-          <div className="flex flex-col gap-2">
-            <Label>Type</Label>
-            <Select
-              value={task}
-              onValueChange={(v) => setTask(v as ModelTask)}
-              disabled={submitting}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {TASK_OPTIONS.map((opt) => (
-                  <SelectItem key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          <OptionSelect
+            label="Type"
+            value={task}
+            options={TASK_OPTIONS}
+            onChange={setTask}
+            disabled={submitting}
+          />
 
           {task === "anti_spoofing" && (
-            <div className="flex flex-col gap-2">
-              <Label>Architecture</Label>
-              <Select
-                value={architecture}
-                onValueChange={(v) =>
-                  setArchitecture(v as AntiSpoofArchitecture)
-                }
-                disabled={submitting}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {ARCHITECTURE_OPTIONS.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            <OptionSelect
+              label="Architecture"
+              value={architecture}
+              options={ARCHITECTURE_OPTIONS}
+              onChange={setArchitecture}
+              disabled={submitting}
+            />
           )}
 
           <Tabs
             value={source}
-            onValueChange={(v) => setSource(v as ModelSource)}
+            onValueChange={(v) => {
+              if (v === "url" || v === "file") setSource(v);
+            }}
           >
             <TabsList className="w-full">
               <TabsTrigger value="url" className="flex-1" disabled={submitting}>
@@ -238,24 +267,7 @@ export function AddModelDialog({ onAdded }: AddModelDialogProps) {
                 placeholder="https://example.com/model.onnx"
                 disabled={submitting}
               />
-              {progress && (
-                <div className="flex flex-col gap-1 mt-1">
-                  <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
-                    <div
-                      className="h-full bg-primary transition-all"
-                      style={{
-                        width:
-                          progressPct !== null ? `${progressPct}%` : "100%",
-                      }}
-                    />
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {progressPct !== null
-                      ? `${progressPct}%`
-                      : `${(progress.downloaded / 1_000_000).toFixed(1)} MB`}
-                  </p>
-                </div>
-              )}
+              {progress && <DownloadProgress progress={progress} />}
             </TabsContent>
             <TabsContent value="file" className="flex flex-col gap-2">
               <Label>Local file</Label>

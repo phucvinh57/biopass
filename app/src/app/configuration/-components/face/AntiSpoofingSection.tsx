@@ -1,5 +1,4 @@
 import { useFormContext, useWatch } from "react-hook-form";
-import { ModelStatus } from "@/app/-components/ModelStatus";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -9,6 +8,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { BiopassConfig, Model } from "@/types/config";
+import { FIELD_UPDATE } from "../fieldUpdate";
+import { ModelOptionLabel } from "../methods/shared/ModelSelect";
 import { Threshold } from "../methods/shared/Threshold";
 import { DISABLED_OPTION, selectValueFor } from "./selectValue";
 
@@ -47,21 +48,20 @@ export function AntiSpoofingSection({ antiSpoofModels }: Props) {
             value={aiModelValue}
             onValueChange={(value) => {
               if (value === DISABLED_OPTION) {
-                setValue("methods.face.anti_spoofing.enable", false, {
-                  shouldDirty: true,
-                  shouldValidate: true,
-                });
+                setValue(
+                  "methods.face.anti_spoofing.enable",
+                  false,
+                  FIELD_UPDATE,
+                );
                 return;
               }
 
-              setValue("methods.face.anti_spoofing.enable", true, {
-                shouldDirty: true,
-                shouldValidate: true,
-              });
-              setValue("methods.face.anti_spoofing.model.model_id", value, {
-                shouldDirty: true,
-                shouldValidate: true,
-              });
+              setValue("methods.face.anti_spoofing.enable", true, FIELD_UPDATE);
+              setValue(
+                "methods.face.anti_spoofing.model.model_id",
+                value,
+                FIELD_UPDATE,
+              );
             }}
           >
             <SelectTrigger id="anti-spoofing-method" className="h-10 w-full">
@@ -77,14 +77,7 @@ export function AntiSpoofingSection({ antiSpoofModels }: Props) {
               {antiSpoofModels.length > 0 ? (
                 antiSpoofModels.map((model) => (
                   <SelectItem key={model.id} value={model.id}>
-                    <div className="flex items-center gap-3 pr-6">
-                      <span className="truncate">{model.name}</span>
-                      <ModelStatus
-                        status={model.installed}
-                        size="sm"
-                        className="h-4"
-                      />
-                    </div>
+                    <ModelOptionLabel model={model} />
                   </SelectItem>
                 ))
               ) : (
@@ -110,10 +103,7 @@ export function AntiSpoofingSection({ antiSpoofModels }: Props) {
                 setValue(
                   "methods.face.anti_spoofing.model.threshold",
                   threshold,
-                  {
-                    shouldDirty: true,
-                    shouldValidate: true,
-                  },
+                  FIELD_UPDATE,
                 )
               }
             />

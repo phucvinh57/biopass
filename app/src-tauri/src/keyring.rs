@@ -94,30 +94,22 @@ fn check_password(password: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn exit_message(code: Option<i32>) -> Option<String> {
-    let msg = match code {
-        Some(0) => return None,
-        Some(126) => "Authentication was cancelled.",
-        Some(127) => "Not authorized. Biopass needs a polkit authentication agent to save the password.",
-        Some(2) => "Internal error: biopass-keyring was called with bad arguments.",
-        Some(3) => "biopass-keyring must be started through pkexec.",
-        Some(4) => "Wrong password.",
-        Some(5) => "Your account has no local password (LDAP and SSSD accounts are not supported).",
-        Some(6) => "The password must be 1 to 128 bytes.",
-        Some(7) => {
-            "No usable TPM was found on this computer. A TPM 1.2 needs the tcsd daemon (package trousers) and a Biopass build with its support."
-        }
-        Some(8) => "The TPM owner hierarchy has a password, so Biopass can't use the TPM.",
-        Some(9) => {
-            "Biopass cannot bind the seal to PCR 7 on this TPM. Turn off \"Lock to Secure Boot settings\" and try again."
-        }
-        Some(10) => "The TPM could not seal the password.",
-        Some(11) => "Could not write to /var/lib/biopass/keyring.",
-        Some(other) => return Some(format!("biopass-keyring failed (exit code {other}).")),
-        None => "biopass-keyring was killed.",
-    };
-    Some(msg.to_string())
-}
+const TOOL: pkexec::Tool = pkexec::Tool {
+    path: KEYRING_TOOL,
+    not_authorized: "Not authorized. Biopass needs a polkit authentication agent to save the password.",
+    codes: &[
+        (2, "Internal error: biopass-keyring was called with bad arguments."),
+        (3, "biopass-keyring must be started through pkexec."),
+        (4, "Wrong password."),
+        (5, "Your account has no local password (LDAP and SSSD accounts are not supported)."),
+        (6, "The password must be 1 to 128 bytes."),
+        (7, "No usable TPM was found on this computer. A TPM 1.2 needs the tcsd daemon (package trousers) and a Biopass build with its support."),
+        (8, "The TPM owner hierarchy has a password, so Biopass can't use the TPM."),
+        (9, "Biopass cannot bind the seal to PCR 7 on this TPM. Turn off \"Lock to Secure Boot settings\" and try again."),
+        (10, "The TPM could not seal the password."),
+        (11, "Could not write to /var/lib/biopass/keyring."),
+    ],
+};
 
 fn wipe(bytes: &mut [u8]) {
     for b in bytes.iter_mut() {
@@ -128,21 +120,15 @@ fn wipe(bytes: &mut [u8]) {
 }
 
 fn run_tool(args: &[&str], stdin_data: Option<&[u8]>) -> Result<(), String> {
-    let code = pkexec::run(KEYRING_TOOL, args, |stdin| {
+    TOOL.run(args, |stdin| {
         stdin.write_all(stdin_data.unwrap_or_default())
-    })?;
-    match exit_message(code) {
-        None => Ok(()),
-        Some(msg) => Err(msg),
-    }
+    })
 }
 
 #[tauri::command]
 pub async fn save_keyring_password(password: String, bind_pcr7: bool) -> Result<(), String> {
+    let checked = check_password(&password);
     let mut bytes = password.into_bytes();
-    let checked = std::str::from_utf8(&bytes)
-        .map_err(|e| e.to_string())
-        .and_then(check_password);
     if let Err(e) = checked {
         wipe(&mut bytes);
         return Err(e);
@@ -179,31 +165,6 @@ mod tests {
     }
 
     #[test]
-    fn success_has_no_message() {
-        assert_eq!(exit_message(Some(0)), None);
-    }
-
-    #[test]
-    fn every_known_code_has_its_own_message() {
-        let codes = [126, 127, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
-        let messages: Vec<String> = codes
-            .iter()
-            .map(|c| exit_message(Some(*c)).unwrap())
-            .collect();
-        for (i, m) in messages.iter().enumerate() {
-            assert!(!m.contains("exit code"), "code {} is unmapped", codes[i]);
-            assert_eq!(messages.iter().filter(|o| *o == m).count(), 1, "{m}");
-        }
-        assert_eq!(exit_message(Some(4)).unwrap(), "Wrong password.");
-    }
-
-    #[test]
-    fn unknown_codes_and_signals_are_errors() {
-        assert!(exit_message(Some(42)).unwrap().contains("exit code 42"));
-        assert!(exit_message(None).is_some());
-    }
-
-    #[test]
     fn password_limits() {
         assert!(check_password("").is_err());
         assert!(check_password("a").is_ok());
@@ -227,6 +188,41 @@ mod tests {
         assert_eq!(
             sealed_path(1000),
             PathBuf::from("/var/lib/biopass/keyring/1000.sealed")
+        );
+    }
+
+    fn exit_message(code: Option<i32>) -> Option<String> {
+        TOOL.exit_message(code)
+    }
+
+    /// Every message is shown to the user as it is, so each one is pinned.
+    #[test]
+    fn exit_messages_are_pinned() {
+        let pinned = [
+            (2, "Internal error: biopass-keyring was called with bad arguments."),
+            (3, "biopass-keyring must be started through pkexec."),
+            (4, "Wrong password."),
+            (5, "Your account has no local password (LDAP and SSSD accounts are not supported)."),
+            (6, "The password must be 1 to 128 bytes."),
+            (7, "No usable TPM was found on this computer. A TPM 1.2 needs the tcsd daemon (package trousers) and a Biopass build with its support."),
+            (8, "The TPM owner hierarchy has a password, so Biopass can't use the TPM."),
+            (9, "Biopass cannot bind the seal to PCR 7 on this TPM. Turn off \"Lock to Secure Boot settings\" and try again."),
+            (10, "The TPM could not seal the password."),
+            (11, "Could not write to /var/lib/biopass/keyring."),
+            (126, "Authentication was cancelled."),
+            (127, "Not authorized. Biopass needs a polkit authentication agent to save the password."),
+        ];
+        for (code, message) in pinned {
+            assert_eq!(exit_message(Some(code)).as_deref(), Some(message));
+        }
+        assert_eq!(exit_message(Some(0)), None);
+        assert_eq!(
+            exit_message(Some(42)).as_deref(),
+            Some("biopass-keyring failed (exit code 42).")
+        );
+        assert_eq!(
+            exit_message(None).as_deref(),
+            Some("biopass-keyring was killed.")
         );
     }
 }

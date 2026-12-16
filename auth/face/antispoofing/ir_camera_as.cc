@@ -86,8 +86,6 @@ bool checkAntispoofByIRCamera(const std::string& device_path, FaceDetection* det
     try {
       std::vector<Detection> detections = detector->inference(frame);
 
-      // TODO: presence check only, not liveness (see header). Needs a real IR
-      // liveness model.
       if (detections.empty()) {
         spdlog::debug(
             "FaceAuth: IR presence check — attempt {} no face bounding box detected (device='{}')",

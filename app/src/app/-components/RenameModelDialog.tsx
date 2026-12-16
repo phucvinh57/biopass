@@ -15,6 +15,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { Model } from "@/types/config";
+import { validateModelName } from "./addModelForm";
 
 interface RenameModelDialogProps {
   model: Model;
@@ -30,8 +31,9 @@ export function RenameModelDialog({
   const [submitting, setSubmitting] = useState(false);
 
   async function handleSubmit() {
-    if (!name.trim()) {
-      toast.error("Please enter a model name");
+    const nameError = validateModelName(name);
+    if (nameError) {
+      toast.error(nameError);
       return;
     }
     setSubmitting(true);

@@ -19,7 +19,6 @@
 
 #include <errno.h>
 #include <poll.h>
-#include <pwd.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/prctl.h>
@@ -36,6 +35,7 @@
 #include <vector>
 
 #include "keyring_exit.h"
+#include "passwd_entry.h"
 #include "pkexec_uid.h"
 #include "sealed_file.h"
 #include "sealed_store.h"
@@ -57,25 +57,19 @@ int fail(KeyringExit code, const char* message) {
 }
 
 std::optional<std::string> usernameFor(uid_t uid) {
-  std::vector<char> buf(16384);
-  struct passwd pw{};
-  struct passwd* result = nullptr;
-  if (getpwuid_r(uid, &pw, buf.data(), buf.size(), &result) != 0 || result == nullptr ||
-      pw.pw_name == nullptr || pw.pw_name[0] == '\0') {
+  const std::optional<biopass::PasswdEntry> entry = biopass::passwdByUid(uid);
+  if (!entry || entry->name.empty()) {
     return std::nullopt;
   }
-  return std::string(pw.pw_name);
+  return entry->name;
 }
 
 std::optional<uid_t> uidFor(const std::string& username) {
-  std::vector<char> buf(16384);
-  struct passwd pw{};
-  struct passwd* result = nullptr;
-  if (username.empty() || getpwnam_r(username.c_str(), &pw, buf.data(), buf.size(), &result) != 0 ||
-      result == nullptr) {
+  if (username.empty()) {
     return std::nullopt;
   }
-  return pw.pw_uid;
+  const std::optional<biopass::PasswdEntry> entry = biopass::passwdByName(username.c_str());
+  return entry ? std::optional<uid_t>(entry->uid) : std::nullopt;
 }
 
 bool readPassword(biopass::SecretBuffer& out) {

@@ -4,13 +4,6 @@
 extern "C" {
 #endif
 
-typedef enum {
-  AUTH_SUCCESS = 0,
-  AUTH_FAILURE = 1,
-  AUTH_UNAVAILABLE = 2,
-  AUTH_RETRY = 3,
-} FingerprintAuthResult;
-
 typedef void (*EnrollProgressCallback)(bool done, const char* status, void* user_data);
 
 void* fingerprint_auth_new(void);

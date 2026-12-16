@@ -5,6 +5,7 @@
 
 #include <optional>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "auth_deadline.h"
@@ -37,8 +38,6 @@ struct AuthContext {
   GMainLoop* loop = nullptr;
   AuthResult result = AuthResult::Failure;
   bool finished = false;
-  std::string error_msg;
-  bool debug = false;
   std::atomic<bool>* cancel_signal = nullptr;
   int verify_timeout_ms = 0;
   bool verify_timeout_fired = false;
@@ -70,6 +69,64 @@ std::string resolveFprintdOwner(GDBusConnection* connection) {
   return result;
 }
 
+// Runs a function when the scope ends, whichever way it is left.
+template <typename F>
+class ScopeExit {
+ public:
+  explicit ScopeExit(F fn) : fn_(std::move(fn)) {}
+  ~ScopeExit() { fn_(); }
+  ScopeExit(const ScopeExit&) = delete;
+  ScopeExit& operator=(const ScopeExit&) = delete;
+
+ private:
+  F fn_;
+};
+
+// Reads a VerifyStatus or EnrollStatus signal. False (and a warning) unless
+// it comes from fprintd and has the right payload: GLib < 2.80.1
+// (CVE-2024-34397) can deliver signals from any sender. `status` points into
+// `parameters`.
+bool readStatusSignal(const char* signal, const gchar* sender, GVariant* parameters,
+                      const std::string& fprintd_owner, const gchar** status, gboolean* done) {
+  const bool type_ok =
+      parameters != nullptr && g_variant_is_of_type(parameters, G_VARIANT_TYPE("(sb)"));
+  if (!acceptVerifyStatus(sender, fprintd_owner, type_ok)) {
+    spdlog::warn("FingerprintAuth: Ignoring {} from {} (payload type ok: {})", signal,
+                 sender ? sender : "(none)", type_ok);
+    return false;
+  }
+  g_variant_get(parameters, "(&sb)", status, done);
+  return true;
+}
+
+// Whether a NameOwnerChanged signal says fprintd is no longer the process
+// that was asked to scan.
+bool fprintdLeft(const gchar* sender, GVariant* parameters, const std::string& fprintd_owner) {
+  if (g_strcmp0(sender, DBUS_SERVICE) != 0 || parameters == nullptr ||
+      !g_variant_is_of_type(parameters, G_VARIANT_TYPE("(sss)"))) {
+    return false;
+  }
+  const gchar* name = nullptr;
+  const gchar* old_owner = nullptr;
+  const gchar* new_owner = nullptr;
+  g_variant_get(parameters, "(&s&s&s)", &name, &old_owner, &new_owner);
+  return g_strcmp0(name, FPRINT_SERVICE) == 0 && fprintdOwnerLost(new_owner, fprintd_owner);
+}
+
+// The names in a ListEnrolledFingers reply. Takes the reply.
+std::vector<std::string> takeFingerNames(GVariant* reply) {
+  std::vector<std::string> names;
+  GVariantIter* iter;
+  gchar* finger_name;
+  g_variant_get(reply, "(as)", &iter);
+  while (g_variant_iter_loop(iter, "s", &finger_name)) {
+    names.push_back(finger_name);
+  }
+  g_variant_iter_free(iter);
+  g_variant_unref(reply);
+  return names;
+}
+
 void finish(AuthContext* ctx, AuthResult result) {
   if (ctx->finished) {
     return;
@@ -84,27 +141,18 @@ void on_verify_status(GDBusConnection* connection, const gchar* sender_name,
                       const gchar* signal_name, GVariant* parameters, gpointer user_data) {
   AuthContext* ctx = static_cast<AuthContext*>(user_data);
 
-  // GLib < 2.80.1 (CVE-2024-34397) can deliver signals from any sender, so
-  // check the sender and payload type here too.
-  bool type_ok = parameters != nullptr && g_variant_is_of_type(parameters, G_VARIANT_TYPE("(sb)"));
-  if (!acceptVerifyStatus(sender_name, ctx->fprintd_owner, type_ok)) {
-    spdlog::warn("FingerprintAuth: Ignoring VerifyStatus from {} (payload type ok: {})",
-                 sender_name ? sender_name : "(none)", type_ok);
-    return;
-  }
-
   const gchar* status = nullptr;
   gboolean done = FALSE;
-  g_variant_get(parameters, "(&sb)", &status, &done);
+  if (!readStatusSignal("VerifyStatus", sender_name, parameters, ctx->fprintd_owner, &status,
+                        &done)) {
+    return;
+  }
 
   spdlog::debug("Fingerprint status: {}, done: {}", status, done);
 
   std::optional<AuthResult> result = mapVerifyStatus(status, done);
   if (!result) {
     return;
-  }
-  if (*result == AuthResult::Unavailable) {
-    ctx->error_msg = status;
   }
   finish(ctx, *result);
 }
@@ -114,21 +162,11 @@ void on_fprintd_owner_changed(GDBusConnection* connection, const gchar* sender_n
                               const gchar* signal_name, GVariant* parameters, gpointer user_data) {
   AuthContext* ctx = static_cast<AuthContext*>(user_data);
 
-  if (g_strcmp0(sender_name, DBUS_SERVICE) != 0 || parameters == nullptr ||
-      !g_variant_is_of_type(parameters, G_VARIANT_TYPE("(sss)"))) {
-    return;
-  }
-
-  const gchar* name = nullptr;
-  const gchar* old_owner = nullptr;
-  const gchar* new_owner = nullptr;
-  g_variant_get(parameters, "(&s&s&s)", &name, &old_owner, &new_owner);
-  if (g_strcmp0(name, FPRINT_SERVICE) != 0 || !fprintdOwnerLost(new_owner, ctx->fprintd_owner)) {
+  if (!fprintdLeft(sender_name, parameters, ctx->fprintd_owner)) {
     return;
   }
 
   spdlog::error("FingerprintAuth: fprintd left the bus during verification");
-  ctx->error_msg = "fprintd vanished";
   finish(ctx, AuthResult::Unavailable);
 }
 
@@ -145,11 +183,7 @@ gboolean on_verify_timeout(gpointer user_data) {
   AuthContext* ctx = static_cast<AuthContext*>(user_data);
   ctx->verify_timeout_fired = true;
 
-  if (ctx->verify_timeout_ms > 0) {
-    spdlog::debug("FingerprintAuth: Verification timed out after {} ms", ctx->verify_timeout_ms);
-  } else {
-    spdlog::debug("FingerprintAuth: Verification timed out");
-  }
+  spdlog::debug("FingerprintAuth: Verification timed out after {} ms", ctx->verify_timeout_ms);
 
   finish(ctx, AuthResult::Retry);
   return G_SOURCE_REMOVE;
@@ -200,7 +234,9 @@ AuthResult FingerprintAuth::authenticate(const std::string& username, const Auth
   guint verify_timeout_source_id = 0;
   AuthContext ctx;
 
-  auto cleanup = [&]() {
+  // Runs on every return below: stops the scan and releases the reader if
+  // they were started and claimed, then frees the D-Bus objects.
+  const ScopeExit cleanup([&]() {
     if (cancel_poll_source_id != 0) {
       g_source_remove(cancel_poll_source_id);
       cancel_poll_source_id = 0;
@@ -258,7 +294,7 @@ AuthResult FingerprintAuth::authenticate(const std::string& username, const Auth
       g_object_unref(connection);
       connection = nullptr;
     }
-  };
+  });
 
   // Checked before every fprintd call, so a cancelled run is in at most one
   // call (see the static_assert at the top).
@@ -277,12 +313,10 @@ AuthResult FingerprintAuth::authenticate(const std::string& username, const Auth
   if (!manager) {
     spdlog::error("FingerprintAuth: Failed to get manager proxy: {}", error->message);
     g_error_free(error);
-    cleanup();
     return AuthResult::Unavailable;
   }
 
   if (cancelled()) {
-    cleanup();
     return AuthResult::Failure;
   }
   GVariant* dev_ret =
@@ -293,7 +327,6 @@ AuthResult FingerprintAuth::authenticate(const std::string& username, const Auth
                   (error ? error->message : "Unknown"));
     if (error)
       g_error_free(error);
-    cleanup();
     return AuthResult::Unavailable;
   }
 
@@ -309,12 +342,10 @@ AuthResult FingerprintAuth::authenticate(const std::string& username, const Auth
   if (!device) {
     spdlog::error("FingerprintAuth: Failed to get device proxy: {}", error->message);
     g_error_free(error);
-    cleanup();
     return AuthResult::Unavailable;
   }
 
   if (cancelled()) {
-    cleanup();
     return AuthResult::Failure;
   }
   GVariant* enrolled_ret =
@@ -328,28 +359,15 @@ AuthResult FingerprintAuth::authenticate(const std::string& username, const Auth
         (error ? error->message : ""));
     if (error)
       g_error_free(error);
-    cleanup();
     return AuthResult::Unavailable;
   }
 
-  GVariantIter* iter;
-  gchar* finger_name;
-  bool has_fingers = false;
-  g_variant_get(enrolled_ret, "(as)", &iter);
-  while (g_variant_iter_loop(iter, "s", &finger_name)) {
-    has_fingers = true;
-  }
-  g_variant_iter_free(iter);
-  g_variant_unref(enrolled_ret);
-
-  if (!has_fingers) {
+  if (takeFingerNames(enrolled_ret).empty()) {
     spdlog::error("FingerprintAuth: User {} has no enrolled fingerprints.", username);
-    cleanup();
     return AuthResult::Unavailable;
   }
 
   if (cancelled()) {
-    cleanup();
     return AuthResult::Failure;
   }
   GVariant* claim_ret =
@@ -360,14 +378,12 @@ AuthResult FingerprintAuth::authenticate(const std::string& username, const Auth
     spdlog::error("FingerprintAuth: Failed to claim device: {}", (error ? error->message : ""));
     if (error)
       g_error_free(error);
-    cleanup();
     return AuthResult::Unavailable;
   }
   g_variant_unref(claim_ret);
   device_claimed = true;
 
   ctx.loop = g_main_loop_new(nullptr, FALSE);
-  ctx.debug = config.debug;
   ctx.cancel_signal = cancel_signal;
   ctx.verify_timeout_ms = config_.timeout;
 
@@ -378,12 +394,10 @@ AuthResult FingerprintAuth::authenticate(const std::string& username, const Auth
       G_DBUS_SIGNAL_FLAGS_NONE, on_fprintd_owner_changed, &ctx, nullptr);
 
   if (cancelled()) {
-    cleanup();
     return AuthResult::Failure;
   }
   ctx.fprintd_owner = resolveFprintdOwner(connection);
   if (ctx.fprintd_owner.empty()) {
-    cleanup();
     return AuthResult::Unavailable;
   }
 
@@ -393,7 +407,6 @@ AuthResult FingerprintAuth::authenticate(const std::string& username, const Auth
       dev_path_str.c_str(), nullptr, G_DBUS_SIGNAL_FLAGS_NONE, on_verify_status, &ctx, nullptr);
 
   if (cancelled()) {
-    cleanup();
     return AuthResult::Failure;
   }
   GVariant* verify_ret =
@@ -405,7 +418,6 @@ AuthResult FingerprintAuth::authenticate(const std::string& username, const Auth
                   (error ? error->message : ""));
     if (error)
       g_error_free(error);
-    cleanup();
     return AuthResult::Failure;
   }
   g_variant_unref(verify_ret);
@@ -427,8 +439,6 @@ AuthResult FingerprintAuth::authenticate(const std::string& username, const Auth
   }
 
   g_main_loop_run(ctx.loop);
-
-  cleanup();
   return ctx.result;
 }
 
@@ -572,18 +582,14 @@ void on_enroll_status(GDBusConnection* connection, const gchar* sender_name,
                       const gchar* signal_name, GVariant* parameters, gpointer user_data) {
   EnrollContext* ctx = static_cast<EnrollContext*>(user_data);
 
-  bool type_ok = parameters != nullptr && g_variant_is_of_type(parameters, G_VARIANT_TYPE("(sb)"));
-  if (!acceptVerifyStatus(sender_name, ctx->fprintd_owner, type_ok)) {
-    spdlog::warn("FingerprintAuth: Ignoring EnrollStatus from {} (payload type ok: {})",
-                 sender_name ? sender_name : "(none)", type_ok);
+  const gchar* status = nullptr;
+  gboolean done = FALSE;
+  if (!readStatusSignal("EnrollStatus", sender_name, parameters, ctx->fprintd_owner, &status,
+                        &done)) {
     return;
   }
 
   ctx->last_status_at = EnrollContext::Clock::now();
-
-  const gchar* status = nullptr;
-  gboolean done = FALSE;
-  g_variant_get(parameters, "(&sb)", &status, &done);
 
   spdlog::info("Enrollment status: {}, done: {}", status, done);
 
@@ -602,16 +608,7 @@ void on_enroll_owner_changed(GDBusConnection* connection, const gchar* sender_na
                              const gchar* signal_name, GVariant* parameters, gpointer user_data) {
   EnrollContext* ctx = static_cast<EnrollContext*>(user_data);
 
-  if (g_strcmp0(sender_name, DBUS_SERVICE) != 0 || parameters == nullptr ||
-      !g_variant_is_of_type(parameters, G_VARIANT_TYPE("(sss)"))) {
-    return;
-  }
-
-  const gchar* name = nullptr;
-  const gchar* old_owner = nullptr;
-  const gchar* new_owner = nullptr;
-  g_variant_get(parameters, "(&s&s&s)", &name, &old_owner, &new_owner);
-  if (g_strcmp0(name, FPRINT_SERVICE) != 0 || !fprintdOwnerLost(new_owner, ctx->fprintd_owner)) {
+  if (!fprintdLeft(sender_name, parameters, ctx->fprintd_owner)) {
     return;
   }
 
@@ -697,7 +694,6 @@ bool runEnrollment(FprintdDevice& device, const std::string& finger_name, Enroll
 
 std::optional<std::vector<std::string>> FingerprintAuth::listEnrolledFingers(
     const std::string& username) {
-  std::vector<std::string> enrolled_fingers;
   FprintdDevice device;
   if (!device.open()) {
     return std::nullopt;
@@ -709,21 +705,11 @@ std::optional<std::vector<std::string>> FingerprintAuth::listEnrolledFingers(
                   G_VARIANT_TYPE("(as)"), kFprintdCallTimeoutMs, "list enrolled fingers", &err);
   if (!enrolled_ret) {
     if (isNoEnrolledPrints(err.remote_name)) {
-      return enrolled_fingers;
+      return std::vector<std::string>{};
     }
     return std::nullopt;
   }
-
-  GVariantIter* iter;
-  gchar* finger_name;
-  g_variant_get(enrolled_ret, "(as)", &iter);
-  while (g_variant_iter_loop(iter, "s", &finger_name)) {
-    enrolled_fingers.push_back(finger_name);
-  }
-  g_variant_iter_free(iter);
-  g_variant_unref(enrolled_ret);
-
-  return enrolled_fingers;
+  return takeFingerNames(enrolled_ret);
 }
 
 bool FingerprintAuth::enroll(const std::string& username, const std::string& finger_name,

@@ -2,7 +2,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useTheme } from "next-themes";
 import { useEffect } from "react";
 
-export const APPEARANCES = ["light", "dark", "system"] as const;
+const APPEARANCES = ["light", "dark", "system"] as const;
 export type Appearance = (typeof APPEARANCES)[number];
 
 /** The theme lives in the webview (localStorage), so it needs no password and writes no Biopass file. */
@@ -29,5 +29,5 @@ export function useThemeSync() {
   }, [theme]);
 
   const chooseTheme: (appearance: Appearance) => void = setTheme;
-  return { theme, chooseTheme };
+  return { chooseTheme };
 }

@@ -30,7 +30,9 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import type { BiopassConfig, ExecutionMode } from "@/types/config";
+import { FIELD_UPDATE } from "./fieldUpdate";
 import { areServicesEqual, parseIgnoredServicesInput } from "./ignoredServices";
+import { SectionTitle } from "./SectionTitle";
 
 const PAM_MANUAL_SETUP_GUIDE_URL =
   "https://github.com/phucvinh57/biopass/blob/main/docs/PAM.md";
@@ -41,12 +43,12 @@ export function StrategyConfig() {
 
   return (
     <div className="rounded-xl border border-border/50 bg-card/50 backdrop-blur-sm p-6 shadow-lg">
-      <h2 className="text-xl font-semibold mb-4 flex items-center gap-2">
-        <span className="w-8 h-8 rounded-lg bg-linear-to-br from-blue-500 to-cyan-500 flex items-center justify-center">
-          <Zap className="w-4 h-4 text-white" />
-        </span>
+      <SectionTitle
+        icon={<Zap className="w-4 h-4 text-white" />}
+        gradient="from-blue-500 to-cyan-500"
+      >
         Strategy Settings
-      </h2>
+      </SectionTitle>
 
       <div className="grid gap-6">
         <div className="p-4 rounded-lg border border-emerald-500/30 bg-emerald-500/5">
@@ -83,10 +85,7 @@ export function StrategyConfig() {
             id="debug-enabled"
             checked={strategy.debug}
             onCheckedChange={(checked) =>
-              setValue("strategy.debug", checked, {
-                shouldDirty: true,
-                shouldValidate: true,
-              })
+              setValue("strategy.debug", checked, FIELD_UPDATE)
             }
           />
         </div>
@@ -98,10 +97,11 @@ export function StrategyConfig() {
           <Select
             value={strategy.execution_mode}
             onValueChange={(value) =>
-              setValue("strategy.execution_mode", value as ExecutionMode, {
-                shouldDirty: true,
-                shouldValidate: true,
-              })
+              setValue(
+                "strategy.execution_mode",
+                value as ExecutionMode,
+                FIELD_UPDATE,
+              )
             }
           >
             <SelectTrigger className="w-full h-10 transition-all">
@@ -157,10 +157,7 @@ function MethodOrder({ order }: { order: string[] }) {
       const oldIndex = order.indexOf(active.id as string);
       const newIndex = order.indexOf(over.id as string);
       const newOrder = arrayMove(order, oldIndex, newIndex);
-      setValue("strategy.order", newOrder, {
-        shouldDirty: true,
-        shouldValidate: true,
-      });
+      setValue("strategy.order", newOrder, FIELD_UPDATE);
     }
   }
 
@@ -190,7 +187,6 @@ function IgnoredServicesField({
   const [ignoredServicesInput, setIgnoredServicesInput] = useState("");
 
   useEffect(() => {
-    if (!ignoreServices) return;
     setIgnoredServicesInput(ignoreServices.join(", "));
   }, [ignoreServices]);
 
@@ -214,10 +210,7 @@ function IgnoredServicesField({
             return;
           }
 
-          setValue("strategy.ignore_services", parsed, {
-            shouldDirty: true,
-            shouldValidate: true,
-          });
+          setValue("strategy.ignore_services", parsed, FIELD_UPDATE);
         }}
       />
       <p className="text-xs text-muted-foreground">

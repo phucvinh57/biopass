@@ -15,7 +15,6 @@
 // Exit codes: store_exit.h.
 
 #include <grp.h>
-#include <pwd.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -25,9 +24,9 @@
 #include <cstdio>
 #include <optional>
 #include <string>
-#include <vector>
 
 #include "legacy_import.h"
+#include "passwd_entry.h"
 #include "pkexec_uid.h"
 #include "store_exit.h"
 #include "store_request.h"
@@ -49,36 +48,26 @@ struct Account {
   std::string home;
 };
 
-std::optional<Account> accountFrom(const struct passwd* pw) {
-  if (pw == nullptr || pw->pw_name == nullptr || pw->pw_name[0] == '\0' || pw->pw_uid == 0) {
+// A named account that is not root.
+std::optional<Account> accountFrom(const std::optional<biopass::PasswdEntry>& entry) {
+  if (!entry || entry->name.empty() || entry->uid == 0) {
     return std::nullopt;
   }
   Account account;
-  account.user.uid = pw->pw_uid;
-  account.user.gid = pw->pw_gid;
-  account.user.username = pw->pw_name;
-  account.home = pw->pw_dir != nullptr ? pw->pw_dir : "";
+  account.user.uid = entry->uid;
+  account.user.gid = entry->gid;
+  account.user.username = entry->name;
+  account.home = entry->home;
   return account;
 }
 
-std::optional<Account> accountByUid(uid_t uid) {
-  std::vector<char> buf(16384);
-  struct passwd pw{};
-  struct passwd* found = nullptr;
-  if (getpwuid_r(uid, &pw, buf.data(), buf.size(), &found) != 0) {
-    return std::nullopt;
-  }
-  return accountFrom(found);
-}
+std::optional<Account> accountByUid(uid_t uid) { return accountFrom(biopass::passwdByUid(uid)); }
 
 std::optional<Account> accountByName(const char* name) {
-  std::vector<char> buf(16384);
-  struct passwd pw{};
-  struct passwd* found = nullptr;
-  if (name[0] == '\0' || getpwnam_r(name, &pw, buf.data(), buf.size(), &found) != 0) {
+  if (name[0] == '\0') {
     return std::nullopt;
   }
-  return accountFrom(found);
+  return accountFrom(biopass::passwdByName(name));
 }
 
 int exitFor(biopass::ApplyResult result) {

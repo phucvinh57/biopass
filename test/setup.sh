@@ -16,6 +16,8 @@ set -u
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=lib/common.sh
 . "$here/lib/common.sh"
+# shellcheck source=lib/runner.sh
+. "$here/lib/runner.sh"
 
 check_only=0
 images_only=0
@@ -93,7 +95,7 @@ install_command() {
 # SSH key of the control account. Starts the network and pool if they are
 # down; prints what only root can fix and fails.
 vm_ready() {
-  local uri=${BIOPASS_LIBVIRT_URI:-qemu:///system} groups g missing_groups="" obj
+  local groups g missing_groups="" obj
   if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
     warn "/dev/kvm is missing or not usable by $(id -un): enable virtualisation in the firmware, load kvm_intel/kvm_amd"
     return 1
@@ -106,36 +108,36 @@ vm_ready() {
   if [ -n "$missing_groups" ]; then
     warn "$(id -un) is not in: $missing_groups. Run: sudo usermod -aG $missing_groups $(id -un), then log in again"
   fi
-  if ! virsh -q -c "$uri" uri >/dev/null 2>&1; then
-    warn "cannot connect to $uri (is libvirtd running? are you in the libvirt group?)"
+  if ! virsh_ uri >/dev/null 2>&1; then
+    warn "cannot connect to $LIBVIRT_URI (is libvirtd running? are you in the libvirt group?)"
     return 1
   fi
   for obj in net pool; do
-    if ! virsh -q -c "$uri" "$obj-info" default >/dev/null 2>&1; then
+    if ! virsh_ "$obj-info" default >/dev/null 2>&1; then
       warn "libvirt has no '$obj' named default: create it (virt-manager, or see the libvirt docs), then re-run"
       return 1
     fi
     # Without --all, *-list shows active ones only.
-    if ! virsh -q -c "$uri" "$obj-list" --name | grep -qx default; then
+    if ! virsh_ "$obj-list" --name | grep -qx default; then
       log "starting the libvirt $obj 'default'"
-      virsh -q -c "$uri" "$obj-start" default >/dev/null || {
+      virsh_ "$obj-start" default >/dev/null || {
         warn "cannot start the libvirt $obj 'default'"
         return 1
       }
     fi
   done
-  if [ ! -f "$STATE_DIR/id_ed25519" ]; then
+  if [ ! -f "$VM_KEY" ]; then
     # The VMs only accept the key they were provisioned with: a new one
     # would lock every existing VM out.
-    if virsh -q -c "$uri" list --all --name | grep -q '^biopass-verify-'; then
+    if virsh_ list --all --name | grep -q '^biopass-verify-'; then
       warn "biopass-verify-* VMs exist, but their SSH key is not in $STATE_DIR"
       warn "set BIOPASS_VM_DIR to the test/vms folder they were provisioned from, or run: make vm-destroy DISTRO=all"
       return 1
     fi
-    log "creating the SSH key of the VMs' control account: $STATE_DIR/id_ed25519"
-    ssh-keygen -q -t ed25519 -N "" -C biopass-verify -f "$STATE_DIR/id_ed25519" || return 1
+    log "creating the SSH key of the VMs' control account: $VM_KEY"
+    ssh-keygen -q -t ed25519 -N "" -C biopass-verify -f "$VM_KEY" || return 1
   fi
-  chmod 600 "$STATE_DIR/id_ed25519"
+  chmod 600 "$VM_KEY"
 }
 
 manager=$(host_manager)

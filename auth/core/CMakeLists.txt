@@ -8,6 +8,7 @@ add_library(biopass_core STATIC
     secure_dir.cc
     sha256.cc
     onnx_scan.cc
+    passwd_entry.cc
     model_store.cc
     user_models.cc
     user_store.cc

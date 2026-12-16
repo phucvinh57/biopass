@@ -6,6 +6,14 @@ use tauri::AppHandle;
 // isn't Send, so each closure creates its own.
 const TASK: &str = "Fingerprint";
 
+fn available_device() -> Result<FingerprintAuth, String> {
+    let auth = FingerprintAuth::new();
+    if !auth.is_available() {
+        return Err("Fingerprint device not available".to_string());
+    }
+    Ok(auth)
+}
+
 #[tauri::command]
 pub async fn list_enrolled_fingerprints(username: String) -> Result<Vec<String>, String> {
     run_blocking(TASK, move || {
@@ -21,11 +29,7 @@ pub async fn enroll_fingerprint(
     finger_name: String,
 ) -> Result<(), String> {
     run_blocking(TASK, move || {
-        let auth = FingerprintAuth::new();
-
-        if !auth.is_available() {
-            return Err("Fingerprint device not available".to_string());
-        }
+        let auth = available_device()?;
 
         if auth
             .list_enrolled_fingers(&username)?
@@ -46,17 +50,9 @@ pub async fn enroll_fingerprint(
 }
 
 #[tauri::command]
-pub async fn remove_fingerprint(
-    _app: AppHandle,
-    username: String,
-    finger_name: String,
-) -> Result<(), String> {
+pub async fn remove_fingerprint(username: String, finger_name: String) -> Result<(), String> {
     run_blocking(TASK, move || {
-        let auth = FingerprintAuth::new();
-
-        if !auth.is_available() {
-            return Err("Fingerprint device not available".to_string());
-        }
+        let auth = available_device()?;
 
         let success = auth.remove_finger(&username, &finger_name)?;
         if !success {

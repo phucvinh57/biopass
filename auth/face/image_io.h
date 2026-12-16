@@ -14,7 +14,6 @@ inline constexpr size_t kMaxImageFileBytes = 32u << 20;
 
 ImageRGB decodeImage(const std::string& bytes);
 
-// In the root helper, use readUserFile() + decodeImage() for user-controlled paths.
 ImageRGB readImage(const std::string& path);
 
 // Format by extension: .jpg/.jpeg (quality 95), .bmp, .tga, otherwise PNG.

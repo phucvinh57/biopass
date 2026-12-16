@@ -25,18 +25,7 @@ if [ "$distro" = all ]; then
     "$0" "$d" "$checks"
     rc=$?
     summary="$summary"$'\n'"  $d: exit $rc"
-    # Any other code (a crashed guest, podman or ssh) counts as a failure.
-    case "$rc" in
-      0 | "$EX_FAIL" | "$EX_USAGE" | "$EX_SKIP") ;;
-      *) rc=$EX_FAIL ;;
-    esac
-    # Worst wins: usage error, then failure, then pass, then skipped.
-    case "$rc:$worst" in
-      "$EX_USAGE":*) worst=$EX_USAGE ;;
-      "$EX_FAIL:$EX_USAGE") ;;
-      "$EX_FAIL":*) worst=$EX_FAIL ;;
-      "0:$EX_SKIP") worst=0 ;;
-    esac
+    worst=$(worse_rc "$worst" "$rc")
   done
   log "summary:$summary"
   exit "$worst"
@@ -50,10 +39,7 @@ fi
 engine=$(container_engine)
 load_distro "$distro"
 
-case "$PKG_FMT" in
-  aur) pkg=$(find_package deb) ;;
-  *) pkg=$(find_package "$PKG_FMT") ;;
-esac || exit "$EX_USAGE"
+pkg=$(find_package_for "$PKG_FMT") || exit "$EX_USAGE"
 
 image=$(build_image "$distro") || exit "$EX_USAGE"
 

@@ -24,8 +24,8 @@
 #include <vector>
 
 #include "camera_lifecycle.h"
+#include "capture_loop.h"
 #include "capture_policy.h"
-#include "frame_sampling.h"
 #include "pixel_convert.h"
 #include "v4l2_capture.h"
 
@@ -378,57 +378,32 @@ class LibcameraCaptureSession : public ICameraCaptureSession {
 
     // Colour warms up once. Grey/IR warms up on every capture so the emitter and
     // auto-exposure settle.
+    struct Source {
+      using Frame = libcamera::Request*;
+      LibcameraCaptureSession& session;
+      std::chrono::steady_clock::time_point deadline;
+      bool has_timeout;
+
+      bool next(Frame& request) {
+        request = session.waitForRequest(deadline, has_timeout);
+        return request != nullptr;
+      }
+      bool requeue(const Frame& request) { return session.requeue(request); }
+      bool read(const Frame& request, ImageRGB& out) {
+        return session.frameSucceeded(request) && session.extractFrame(request, out);
+      }
+      bool isOpen() const { return session.isOpen(); }
+    };
+    Source source{*this, deadline, has_timeout};
+
     const int discard_count = (is_grey_ || !warmed_up_) ? warmup_frames_ : 0;
     warmed_up_ = true;
-    for (int i = 0; i < discard_count; ++i) {
-      libcamera::Request* request = waitForRequest(deadline, has_timeout);
-      if (!request) {
-        return {};
-      }
-      if (!requeue(request)) {
-        close();
-        return {};
-      }
+    CaptureOutcome outcome = captureBestFrame(source, discard_count,
+                                              is_grey_ ? kIrCaptureSampleFrames : 1, camera_label_);
+    if (outcome.broken) {
+      close();
     }
-
-    // Many IR emitters strobe lit/dark, and a fixed warmup count lands on the
-    // same phase every time, so sample several frames and keep the brightest
-    // one that isn't over-exposed.
-    const int samples = is_grey_ ? kIrCaptureSampleFrames : 1;
-    FrameSampling sampling(samples, kMaxDroppedFrames);
-    ImageRGB best;
-    double best_mean = 0.0;
-    while (sampling.wantsMore()) {
-      libcamera::Request* request = waitForRequest(deadline, has_timeout);
-      if (!request) {
-        break;
-      }
-      ImageRGB image;
-      const bool ok = frameSucceeded(request) && extractFrame(request, image);
-      if (!requeue(request)) {
-        close();
-        return {};
-      }
-      if (!ok) {
-        sampling.recordDropped();
-        continue;
-      }
-      sampling.recordGood();
-      const double mean = samples > 1 ? meanLuma(image) : 0.0;
-      if (best.empty() || irFrameScore(mean) > irFrameScore(best_mean)) {
-        best_mean = mean;
-        best = std::move(image);
-      }
-    }
-    if (!sampling.gotAny() && isOpen()) {
-      spdlog::error("FaceAuth: No usable frame from '{}' after {} dropped frames", camera_label_,
-                    kMaxDroppedFrames);
-    }
-    if (samples > 1 && !best.empty()) {
-      spdlog::debug("FaceAuth: Kept brightest of {} frames from '{}' (mean={:.1f})", samples,
-                    camera_label_, best_mean);
-    }
-    return best;
+    return std::move(outcome.image);
   }
 
  private:

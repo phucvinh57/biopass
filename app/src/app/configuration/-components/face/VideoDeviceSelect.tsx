@@ -20,7 +20,6 @@ interface Props {
   offLabel?: string;
   unavailableLabel: string;
   placeholder?: string;
-  disabled?: boolean;
   /** With a null value: nothing chosen yet, so show the placeholder. */
   unset?: boolean;
 }
@@ -33,7 +32,6 @@ export function VideoDeviceSelect({
   offLabel,
   unavailableLabel,
   placeholder,
-  disabled,
   unset,
 }: Props) {
   // Radix shows the placeholder for "".
@@ -50,7 +48,6 @@ export function VideoDeviceSelect({
   return (
     <Select
       value={selectValue}
-      disabled={disabled}
       onValueChange={(next) => onChange(next === DISABLED_OPTION ? null : next)}
     >
       <SelectTrigger id={id} className="h-10 w-full min-w-0">

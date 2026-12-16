@@ -10,10 +10,6 @@ on:
         description: "Name of the release"
         required: true
         type: string
-      replace_packages:
-        description: "Replace the four package assets on the existing 2.0.0 release"
-        type: boolean
-        default: false
   workflow_call:
     inputs:
       release_name:
@@ -59,18 +55,6 @@ jobs:
             echo "stable=$stable"
           } >> "$GITHUB_OUTPUT"
 
-      - uses: actions/checkout@v6
-        if: inputs.replace_packages
-        with:
-          persist-credentials: false
-
-      - name: Check the existing release
-        if: inputs.replace_packages
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.get_version.outputs.tag }}
-        run: bash .github/scripts/replace-release-packages.sh check
-
   export-key:
     needs: prepare
     if: github.repository == 'phucvinh57/biopass' && needs.prepare.outputs.stable == 'true'
@@ -110,7 +94,6 @@ jobs:
       arches: '["amd64","arm64"]'
       artifact-prefix: release-assets
       bundle-repositories: ${{ needs.export-key.result == 'success' }}
-      extras: ${{ inputs.replace_packages && 'sha256sums' || 'none' }}
 
   # Install, PAM, TPM 1.2 and uninstall checks of the amd64 packages on every
   # supported distro (test/README.md). A failure blocks the release and so
@@ -134,41 +117,12 @@ jobs:
       group: package-repositories-production
       queue: max
     steps:
-      - uses: actions/checkout@v6
-        if: inputs.replace_packages
-        with:
-          persist-credentials: false
-
       - uses: actions/download-artifact@v8
         with:
           pattern: release-assets-*
           path: release-assets
 
-      - name: Check builds and download the original packages
-        if: inputs.replace_packages
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
-        run: bash .github/scripts/replace-release-packages.sh backup release-assets package-backup
-
-      - name: Back up the original release packages
-        if: inputs.replace_packages
-        uses: actions/upload-artifact@v7
-        with:
-          name: original-2.0.0-packages-${{ github.run_attempt }}
-          path: package-backup/
-          compression-level: 0
-          if-no-files-found: error
-
-      - name: Replace and verify the package assets
-        if: inputs.replace_packages
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.prepare.outputs.release_tag }}
-        run: bash .github/scripts/replace-release-packages.sh replace release-assets package-backup
-
       - name: Release
-        if: "!inputs.replace_packages"
         uses: softprops/action-gh-release@v3
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -196,7 +150,7 @@ jobs:
     needs: [prepare, publish-packages]
     if: >-
       github.repository == 'phucvinh57/biopass' &&
-      needs.prepare.outputs.stable == 'true' && !inputs.replace_packages &&
+      needs.prepare.outputs.stable == 'true' &&
       (github.ref_type == 'tag' || github.ref == 'refs/heads/main')
     permissions:
       contents: read
@@ -210,7 +164,7 @@ jobs:
     needs: [prepare, release]
     if: >-
       github.repository == 'phucvinh57/biopass' &&
-      needs.prepare.outputs.stable == 'true' && !inputs.replace_packages &&
+      needs.prepare.outputs.stable == 'true' &&
       (github.ref_type == 'tag' || github.ref == 'refs/heads/main')
     permissions:
       contents: write

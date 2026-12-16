@@ -84,8 +84,7 @@ check "package is registered" $registered
 missing=""
 while IFS= read -r path; do
   [ -e "$path" ] || missing="$missing $path"
-done <"$CHECK_DIR/expected-files"
-[ -e /usr/bin/biopass ] || missing="$missing /usr/bin/biopass"
+done < <(packaged_paths)
 if [ -z "$missing" ]; then
   ok "every packaged file is installed"
 else
@@ -129,7 +128,7 @@ if [ "$GUEST_FAMILY" = deb ]; then
 fi
 
 if [ "$GUEST_FAMILY" = fedora ]; then
-  if command -v selinuxenabled >/dev/null 2>&1 && selinuxenabled; then
+  if selinux_on; then
     check "SELinux module is loaded" sh -c 'semodule -l | grep -qx biopass'
   else
     skip "SELinux module is loaded" "SELinux is off in this guest"

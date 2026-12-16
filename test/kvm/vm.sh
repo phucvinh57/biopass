@@ -264,7 +264,7 @@ provision() {
 }
 
 verify() {
-  local distro=$1 checks=$2 domain pkg tmp log_dir rc fmt
+  local distro=$1 checks=$2 domain pkg tmp log_dir rc fmt guest
   if [ "$distro" = nixos ]; then
     exec "$TEST_DIR/nix/build.sh" pam-test
   fi
@@ -273,10 +273,7 @@ verify() {
   ours "$domain" || die "refusing to touch '$domain'"
   lock_domain "$domain"
   fmt=$PKG_FMT
-  case "$fmt" in
-    aur) pkg=$(find_package deb) ;;
-    *) pkg=$(find_package "$fmt") ;;
-  esac || exit "$EX_USAGE"
+  pkg=$(find_package_for "$fmt") || exit "$EX_USAGE"
   if [ -n "${PREV_PKG:-}" ]; then
     [ -f "$PREV_PKG" ] || die "PREV_PKG=$PREV_PKG does not exist"
   fi
@@ -309,12 +306,13 @@ verify() {
   log_dir=$(new_log_dir vm "$distro")
   tmp=$(mktemp -d)
   make_bundle "$tmp/biopass-check" "$fmt" "$pkg"
-  guest_cp "vm:${domain#biopass-verify-}" "$tmp/biopass-check" /opt/biopass-check ||
+  guest="vm:${domain#biopass-verify-}"
+  guest_cp "$guest" "$tmp/biopass-check" /opt/biopass-check ||
     die "cannot copy the checks into $domain"
   rm -rf "$tmp"
 
   log "[$distro] testing $(basename "$pkg") in $domain"
-  guest_exec "vm:${domain#biopass-verify-}" env BIOPASS_GUEST=vm SLOW="${SLOW:-}" \
+  guest_exec "$guest" env BIOPASS_GUEST=vm SLOW="${SLOW:-}" \
     bash /opt/biopass-check/run.sh "$checks" 2>&1 | tee "$log_dir/summary.tap"
   rc=${PIPESTATUS[0]}
   if [ "$rc" = 255 ]; then
@@ -323,9 +321,9 @@ verify() {
   fi
 
   log "[$distro] collecting logs"
-  guest_exec "vm:${domain#biopass-verify-}" journalctl -b --no-pager >"$log_dir/journal.txt" 2>&1
-  guest_exec "vm:${domain#biopass-verify-}" sh -c 'cd / && tar -czf - etc/pam.d' >"$log_dir/pam.d.tar.gz" 2>/dev/null
-  guest_exec "vm:${domain#biopass-verify-}" sh -c 'cd / && if [ -d var/log/biopass ]; then tar -czf - var/log/biopass; fi' \
+  guest_exec "$guest" journalctl -b --no-pager >"$log_dir/journal.txt" 2>&1
+  guest_exec "$guest" sh -c 'cd / && tar -czf - etc/pam.d' >"$log_dir/pam.d.tar.gz" 2>/dev/null
+  guest_exec "$guest" sh -c 'cd / && if [ -d var/log/biopass ]; then tar -czf - var/log/biopass; fi' \
     >"$log_dir/biopass-log.tar.gz" 2>/dev/null
   [ -s "$log_dir/biopass-log.tar.gz" ] || rm -f "$log_dir/biopass-log.tar.gz"
   log "[$distro] exit $rc, log: $log_dir"
@@ -423,17 +421,7 @@ for_each() {
     ("$fn" "$d" "$@")
     rc=$?
     summary="$summary"$'\n'"  $d: exit $rc"
-    # Any other code (a crashed guest, podman or ssh) counts as a failure.
-    case "$rc" in
-      0 | "$EX_FAIL" | "$EX_USAGE" | "$EX_SKIP") ;;
-      *) rc=$EX_FAIL ;;
-    esac
-    case "$rc:$worst" in
-      "$EX_USAGE":*) worst=$EX_USAGE ;;
-      "$EX_FAIL:$EX_USAGE") ;;
-      "$EX_FAIL":*) worst=$EX_FAIL ;;
-      "0:$EX_SKIP") worst=0 ;;
-    esac
+    worst=$(worse_rc "$worst" "$rc")
   done
   log "summary:$summary"
   return "$worst"

@@ -4,7 +4,8 @@
 #   build.sh [package]   build nix/package.nix from the local deb and evaluate
 #                        nix/module.nix          (make verify-pkg DISTRO=nix)
 #   build.sh pam-test    NixOS VM test, needs KVM (make vm-verify DISTRO=nixos)
-# env: PKG, PKG_DIR (as verify-pkg), CONTAINER_ENGINE, NIX_IMAGE, NIX_VOLUME
+# env: PKG, PKG_DIR (as verify-pkg), CONTAINER_ENGINE, NIX_IMAGE, NIX_VOLUME,
+#      NIX_MAX_JOBS, NIX_CORES
 # The named volume NIX_VOLUME (default biopass-verify-nix) holds /nix, so only
 # the first run downloads the closure.
 # Exit: 0 pass, 1 failed, 2 usage or missing tool, 77 nothing ran.

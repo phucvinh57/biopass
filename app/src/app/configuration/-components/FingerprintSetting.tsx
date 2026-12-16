@@ -1,4 +1,3 @@
-import { listen } from "@tauri-apps/api/event";
 import { Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -12,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { capitalizedFingerLabel, FINGER_OPTIONS, fingerLabel } from "./fingers";
 
 export function FingerprintSetting() {
   const [enrolledFingers, setEnrolledFingers] = useState<string[]>([]);
@@ -45,46 +45,27 @@ export function FingerprintSetting() {
     };
   }, []);
 
-  const fingerOptions = [
-    "left-thumb",
-    "left-index-finger",
-    "left-middle-finger",
-    "left-ring-finger",
-    "left-little-finger",
-    "right-thumb",
-    "right-index-finger",
-    "right-middle-finger",
-    "right-ring-finger",
-    "right-little-finger",
-  ];
-
   const handleAdd = async () => {
     setIsAdding(true);
     const toastId = toast.loading(
-      `Enrolling ${selectedFinger.replace(/-/g, " ")}... Please touch the sensor.`,
+      `Enrolling ${fingerLabel(selectedFinger)}... Please touch the sensor.`,
     );
 
     let scanCount = 0;
-    const unlisten = await listen<{ done: boolean; status: string }>(
-      "fingerprint-enroll-status",
-      (event) => {
-        if (event.payload.status === "enroll-stage-passed") {
-          scanCount++;
-          toast.loading(
-            `Enrolling ${selectedFinger.replace(/-/g, " ")}... Scan ${scanCount} complete.`,
-            { id: toastId },
-          );
-        }
-      },
-    );
+    const unlisten = await cmd.fingerprint.onEnrollStatus(({ status }) => {
+      if (status === "enroll-stage-passed") {
+        scanCount++;
+        toast.loading(
+          `Enrolling ${fingerLabel(selectedFinger)}... Scan ${scanCount} complete.`,
+          { id: toastId },
+        );
+      }
+    });
 
     try {
       await cmd.fingerprint.enroll(username, selectedFinger);
 
-      const formattedName = selectedFinger.replace(/-/g, " ");
-      const capitalizedName =
-        formattedName.charAt(0).toUpperCase() + formattedName.slice(1);
-      toast.success(`${capitalizedName} enrolled!`, {
+      toast.success(`${capitalizedFingerLabel(selectedFinger)} enrolled!`, {
         id: toastId,
       });
 
@@ -101,10 +82,7 @@ export function FingerprintSetting() {
   const handleDelete = async (fingerName: string) => {
     try {
       await cmd.fingerprint.remove(username, fingerName);
-      const formattedName = fingerName.replace(/-/g, " ");
-      const capitalizedName =
-        formattedName.charAt(0).toUpperCase() + formattedName.slice(1);
-      toast.success(`${capitalizedName} deleted`);
+      toast.success(`${capitalizedFingerLabel(fingerName)} deleted`);
 
       setEnrolledFingers((prev) => prev.filter((f) => f !== fingerName));
     } catch (err) {
@@ -125,7 +103,7 @@ export function FingerprintSetting() {
               >
                 <div className="flex flex-col">
                   <span className="text-sm font-medium capitalize">
-                    {name.replace(/-/g, " ")}
+                    {fingerLabel(name)}
                   </span>
                 </div>
                 <button
@@ -161,20 +139,20 @@ export function FingerprintSetting() {
                 <SelectValue placeholder="Select Finger">
                   {selectedFinger && (
                     <span className="capitalize">
-                      {selectedFinger.replace(/-/g, " ")}
+                      {fingerLabel(selectedFinger)}
                     </span>
                   )}
                 </SelectValue>
               </SelectTrigger>
               <SelectContent>
-                {fingerOptions.map((f) => (
+                {FINGER_OPTIONS.map((f) => (
                   <SelectItem
                     key={f}
                     value={f}
                     className="capitalize"
                     disabled={enrolledFingers.includes(f)}
                   >
-                    {f.replace(/-/g, " ")}
+                    {fingerLabel(f)}
                   </SelectItem>
                 ))}
               </SelectContent>

@@ -59,14 +59,6 @@ struct ImageRGB {
     return out;
   }
 
-  ImageRGB clone() const {
-    ImageRGB out;
-    out.width = width;
-    out.height = height;
-    out.data = data;
-    return out;
-  }
-
  private:
   size_t index(int y, int x, int c) const {
     return (static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)) * 3 +

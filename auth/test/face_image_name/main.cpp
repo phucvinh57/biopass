@@ -1,4 +1,4 @@
-// The cases in cases.txt are shared with the app's face.rs tests.
+// The cases in cases.txt are shared with the app's store.rs tests.
 
 #include <cstdio>
 #include <fstream>

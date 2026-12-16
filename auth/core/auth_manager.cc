@@ -5,7 +5,6 @@
 #include <atomic>
 #include <condition_variable>
 #include <exception>
-#include <iostream>
 #include <mutex>
 
 #include "auth_deadline.h"
@@ -89,7 +88,7 @@ class DeadlineWatch {
 
 AuthResult runAttempts(IAuthMethod& method, const std::string& username, const AuthConfig& config,
                        std::atomic<bool>& cancel) {
-  RetryStrategy retry_strategy(method.getRetries());
+  const uint32_t max_attempts = method.getRetries();
   uint32_t attempts = 0;
   AuthResult result = AuthResult::Failure;
 
@@ -108,7 +107,7 @@ AuthResult runAttempts(IAuthMethod& method, const std::string& username, const A
 
     result = method.authenticate(username, config, &cancel);
     attempts++;
-  } while (retry_strategy.shouldRetry(result, attempts) && !cancel.load());
+  } while (result == AuthResult::Retry && attempts < max_attempts && !cancel.load());
 
   return finalResult(result, attempts);
 }
@@ -227,11 +226,6 @@ AuthOutcome AuthManager::runSequential(const std::string& username, std::atomic<
 }
 
 AuthOutcome AuthManager::runParallel(const std::string& username, std::atomic<bool>& cancel) {
-  if (this->methods_.empty()) {
-    spdlog::debug("AuthManager: No methods were able to run for this user, skipping module");
-    return AuthOutcome::Ignore;
-  }
-
   std::vector<std::future<AuthResult>> futures;
 
   for (auto& method : this->methods_) {

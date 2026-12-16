@@ -11,7 +11,7 @@ cmake --build auth/build --target face_engine_test -j$(nproc)
 ```
 
 ## Run
-Compare two images from the `auth` build directory:
+Compare two images, from the repository root:
 ```bash
 ./auth/build/test/face_engine/face_engine_test \
     /path/to/image1 \

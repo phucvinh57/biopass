@@ -13,7 +13,6 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::blocking::run_blocking;
 use crate::config::{self, BiopassConfig};
-use crate::face::has_image_extension;
 use crate::models::{self, CustomModels};
 use crate::pkexec;
 use crate::system::get_current_username;
@@ -136,6 +135,20 @@ pub fn is_face_name(name: &str) -> bool {
         && has_image_extension(name.as_bytes())
 }
 
+/// Must match auth's biopass::hasImageExtension (core/auth_config.h).
+fn has_image_extension(name: &[u8]) -> bool {
+    let Some(dot) = name.iter().rposition(|&b| b == b'.') else {
+        return false;
+    };
+    if dot == 0 {
+        return false;
+    }
+    let ext = &name[dot + 1..];
+    [&b"jpg"[..], b"jpeg", b"png"]
+        .iter()
+        .any(|want| ext.eq_ignore_ascii_case(want))
+}
+
 fn list_faces(dir: &Path) -> io::Result<Vec<String>> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
@@ -209,9 +222,34 @@ pub struct Pending {
     pub models: Option<CustomModels>,
 }
 
+/// What one save sent to biopass-store.
+struct Sent {
+    faces: Vec<String>,
+    removed: BTreeSet<String>,
+    models: Option<CustomModels>,
+}
+
 impl Pending {
     fn is_empty(&self) -> bool {
         self.added.is_empty() && self.removed.is_empty() && self.models.is_none()
+    }
+
+    fn sent(&self) -> Sent {
+        Sent {
+            faces: self.added.iter().map(|(name, _)| name.clone()).collect(),
+            removed: self.removed.clone(),
+            models: self.models.clone(),
+        }
+    }
+
+    /// Drops what was saved. Anything changed while the password prompt was
+    /// open stays.
+    fn forget(&mut self, sent: &Sent) {
+        self.added.retain(|(name, _)| !sent.faces.contains(name));
+        self.removed.retain(|name| !sent.removed.contains(name));
+        if self.models == sent.models {
+            self.models = None;
+        }
     }
 }
 
@@ -262,34 +300,32 @@ pub fn encode_request(change: &Change) -> Vec<u8> {
     out
 }
 
-fn exit_message(code: Option<i32>) -> Option<String> {
-    let msg = match code {
-        Some(0) => return None,
-        Some(pkexec::EXIT_CANCELLED) => SAVE_CANCELLED,
-        Some(pkexec::EXIT_NOT_AUTHORIZED) => pkexec::NOT_AUTHORIZED,
-        Some(2) => "Internal error: biopass-store was called with bad arguments.",
-        Some(3) => "biopass-store must be started through pkexec.",
-        Some(4) => "Biopass refused these settings, models or faces.",
-        Some(5) => SAVE_CONFLICT,
-        Some(6) => "The saved data belongs to a previous account with the same user id.",
-        Some(9) => "Could not write to /var/lib/biopass.",
-        Some(10) => "Your account was not found.",
-        Some(11) => "/var/lib/biopass has unsafe ownership or permissions.",
-        Some(other) => return Some(format!("biopass-store failed (exit code {other}).")),
-        None => "biopass-store was killed.",
-    };
-    Some(msg.to_string())
-}
+const TOOL: pkexec::Tool = pkexec::Tool {
+    path: STORE_TOOL,
+    not_authorized: pkexec::NOT_AUTHORIZED,
+    codes: &[
+        (
+            2,
+            "Internal error: biopass-store was called with bad arguments.",
+        ),
+        (3, "biopass-store must be started through pkexec."),
+        (4, "Biopass refused these settings, models or faces."),
+        (5, SAVE_CONFLICT),
+        (
+            6,
+            "The saved data belongs to a previous account with the same user id.",
+        ),
+        (9, "Could not write to /var/lib/biopass."),
+        (10, "Your account was not found."),
+        (11, "/var/lib/biopass has unsafe ownership or permissions."),
+    ],
+};
 
 fn apply(request: &[u8]) -> Result<(), String> {
     if request.len() > MAX_REQUEST_BYTES {
         return Err("Too much to save at once. Save fewer new faces at a time.".to_string());
     }
-    let code = pkexec::run(STORE_TOOL, &["apply"], |stdin| stdin.write_all(request))?;
-    match exit_message(code) {
-        None => Ok(()),
-        Some(msg) => Err(msg),
-    }
+    TOOL.run(&["apply"], |stdin| stdin.write_all(request))
 }
 
 #[derive(Serialize, specta::Type)]
@@ -369,7 +405,7 @@ pub async fn save_store(
         return Err(SAVE_CONFLICT.to_string());
     }
 
-    let (request, saved_faces, saved_removals, saved_models) = {
+    let (request, sent) = {
         let p = pending.lock();
         let models_yaml = p.models.as_ref().map(models::models_yaml).transpose()?;
         let request = encode_request(&Change {
@@ -380,19 +416,12 @@ pub async fn save_store(
             add_faces: &p.added,
             remove_faces: p.removed.iter().map(String::as_str).collect(),
         });
-        let faces: Vec<String> = p.added.iter().map(|(name, _)| name.clone()).collect();
-        (request, faces, p.removed.clone(), p.models.clone())
+        (request, p.sent())
     };
 
     run_blocking(TASK, move || apply(&request)).await?;
 
-    // Drop what was saved. Keep anything changed while the prompt was open.
-    let mut p = pending.lock();
-    p.added.retain(|(name, _)| !saved_faces.contains(name));
-    p.removed.retain(|name| !saved_removals.contains(name));
-    if p.models == saved_models {
-        p.models = None;
-    }
+    pending.lock().forget(&sent);
     Ok(())
 }
 
@@ -540,25 +569,93 @@ mod tests {
     }
 
     #[test]
-    fn every_known_code_has_its_own_message() {
-        assert_eq!(exit_message(Some(0)), None);
-        let codes = [126, 127, 2, 3, 4, 5, 6, 9, 10, 11];
-        let messages: Vec<String> = codes
-            .iter()
-            .map(|c| exit_message(Some(*c)).unwrap())
-            .collect();
-        for (i, m) in messages.iter().enumerate() {
-            assert!(!m.contains("exit code"), "code {} is unmapped", codes[i]);
-            assert_eq!(messages.iter().filter(|o| *o == m).count(), 1, "{m}");
-        }
-        assert_eq!(exit_message(Some(126)).unwrap(), SAVE_CANCELLED);
-        assert_eq!(exit_message(Some(5)).unwrap(), SAVE_CONFLICT);
-        assert!(exit_message(Some(42)).unwrap().contains("exit code 42"));
-        assert!(exit_message(None).is_some());
+    fn changes_made_during_a_save_survive_it() {
+        let models = |id: &str| {
+            CustomModels::from([(
+                id.to_string(),
+                models::CustomModel {
+                    name: "X".to_string(),
+                    task: models::ModelTask::Detection,
+                    architecture: None,
+                    sha256: "a".repeat(64),
+                },
+            )])
+        };
+        let mut pending = Pending::default();
+        pending.added.push(("one.jpg".to_string(), vec![1]));
+        pending.removed.insert("old.jpg".to_string());
+        pending.models = Some(models("first"));
+        let sent = pending.sent();
+
+        pending.added.push(("two.jpg".to_string(), vec![2]));
+        pending.removed.insert("older.jpg".to_string());
+        pending.models = Some(models("second"));
+        pending.forget(&sent);
+
+        assert_eq!(pending.added, [("two.jpg".to_string(), vec![2])]);
+        assert_eq!(pending.removed, BTreeSet::from(["older.jpg".to_string()]));
+        assert_eq!(pending.models, Some(models("second")));
+
+        let sent = pending.sent();
+        pending.forget(&sent);
+        assert!(pending.is_empty());
     }
 
     #[test]
     fn oversized_request_is_refused_before_asking_for_a_password() {
         assert!(apply(&vec![0u8; MAX_REQUEST_BYTES + 1]).is_err());
+    }
+
+    fn exit_message(code: Option<i32>) -> Option<String> {
+        TOOL.exit_message(code)
+    }
+
+    /// Every message is shown to the user as it is, so each one is pinned.
+    #[test]
+    fn exit_messages_are_pinned() {
+        let pinned = [
+            (2, "Internal error: biopass-store was called with bad arguments."),
+            (3, "biopass-store must be started through pkexec."),
+            (4, "Biopass refused these settings, models or faces."),
+            (5, "Your settings were changed somewhere else. Reload them and try again."),
+            (6, "The saved data belongs to a previous account with the same user id."),
+            (9, "Could not write to /var/lib/biopass."),
+            (10, "Your account was not found."),
+            (11, "/var/lib/biopass has unsafe ownership or permissions."),
+            (126, "Authentication was cancelled."),
+            (127, "Not authorized. Biopass needs a polkit authentication agent to ask for the password."),
+        ];
+        for (code, message) in pinned {
+            assert_eq!(exit_message(Some(code)).as_deref(), Some(message));
+        }
+        assert_eq!(exit_message(Some(0)), None);
+        assert_eq!(
+            exit_message(Some(42)).as_deref(),
+            Some("biopass-store failed (exit code 42).")
+        );
+        assert_eq!(
+            exit_message(None).as_deref(),
+            Some("biopass-store was killed.")
+        );
+    }
+
+    #[test]
+    fn image_names_match_auth_table() {
+        let table = include_str!("../../../auth/test/face_image_name/cases.txt");
+        let mut cases = 0;
+        for line in table.lines() {
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let (name, want) = line.split_once(' ').expect("<name> <1|0>");
+            let want = match want {
+                "1" => true,
+                "0" => false,
+                _ => panic!("bad line: {line}"),
+            };
+            assert_eq!(has_image_extension(name.as_bytes()), want, "{name}");
+            cases += 1;
+        }
+        assert!(cases > 0);
     }
 }

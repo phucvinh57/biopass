@@ -1,11 +1,8 @@
 #pragma once
 
-#include <dirent.h>
-#include <sys/stat.h>
 #include <sys/types.h>
 
-#include <algorithm>
-#include <cerrno>
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -73,6 +70,11 @@ struct FaceMethodConfig {
   AntiSpoofingConfig anti_spoofing;
 };
 
+// The three model ids a face config names. An unset one is empty.
+inline std::array<const std::string*, 3> faceModelIds(const FaceMethodConfig& face) {
+  return {&face.detection.model_id, &face.recognition.model_id, &face.anti_spoofing.model.model_id};
+}
+
 // No enrolled-fingers field: fprintd is the source of truth.
 struct FingerprintMethodConfig {
   bool enable = false;
@@ -110,7 +112,7 @@ std::optional<BiopassConfig> parseConfig(const std::string& text);
 class UserStore;
 std::optional<BiopassConfig> readConfig(const UserStore& store);
 
-// Must match has_image_extension in the app's face.rs (see
+// Must match has_image_extension in the app's store.rs (see
 // auth/test/face_image_name/cases.txt).
 bool hasImageExtension(const std::string& name);
 

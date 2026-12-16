@@ -1,5 +1,4 @@
-#ifndef FACE_REG_H
-#define FACE_REG_H
+#pragma once
 
 #include <string>
 #include <vector>
@@ -37,5 +36,3 @@ class FaceRecognition {
 };
 
 }  // namespace biopass
-
-#endif  // FACE_REG_H

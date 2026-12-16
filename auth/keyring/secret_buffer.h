@@ -44,16 +44,6 @@ class SecretBuffer {
   size_t size() const { return size_; }
   bool empty() const { return size_ == 0; }
 
-  bool setSize(size_t len) {
-    if (len > kMaxSecretLen) {
-      clear();
-      return false;
-    }
-    size_ = len;
-    data_[len] = 0;
-    return true;
-  }
-
   bool isCString() const { return memchr(data_, 0, size_) == nullptr; }
 
   bool equals(const SecretBuffer& other) const {

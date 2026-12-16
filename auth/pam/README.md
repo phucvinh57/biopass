@@ -6,18 +6,14 @@ Linux Pluggable Authentication Modules (PAM) lets an administrator configure how
 
 ## Dev guide
 
-After compiling `libbiopass_pam.so`, copy it to `/lib/security/`:
+`make build-auth` builds the module at `auth/build/pam/libbiopass_pam.so` and its helper at `auth/build/pam/biopass-helper`. The module does nothing on its own: it runs `/usr/bin/biopass-helper`, and the packages install both, with the PAM profile.
 
-```bash
-sudo mkdir -p /lib/security
-sudo cp ./build/auth/libbiopass_pam.so /lib/security/
+Biopass is an alternative to the password, not a second factor. The stanza the packages ship is:
+
+```text
+auth    [success=end default=ignore]    libbiopass_pam.so authtok
 ```
 
-Add the following line on the top of your distro PAM include file (`/etc/pam.d/common-auth` on Debian/Ubuntu or `/etc/pam.d/system-auth` on Fedora):
+See [docs/PAM.md](../../docs/PAM.md) for the setup on each distro.
 
-```bash
-auth    required libbiopass_pam.so
-account required libbiopass_pam.so
-```
-
-> WARNING: This can break `sudo` and lock you out. Test in a VM and keep a root shell open (see "System Lockout Warnings" in [CONTRIBUTING.md](../../CONTRIBUTING.md)).
+> WARNING: A wrong PAM configuration can break `sudo` and lock you out. Never test on your own machine's `/etc/pam.d`: use `make verify-pkg` (containers) or `make vm-verify` (VMs), described in [test/README.md](../../test/README.md), and see "System Lockout Warnings" in [CONTRIBUTING.md](../../CONTRIBUTING.md).

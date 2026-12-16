@@ -20,6 +20,24 @@ die() {
   exit "$EX_USAGE"
 }
 
+# worse_rc <worst so far> <rc>: prints the worse of the two exit codes. A
+# usage error beats a failure, a failure beats a pass, a pass beats skipped.
+# Any other code (a crashed guest, podman or ssh) counts as a failure.
+worse_rc() {
+  local worst=$1 rc=$2
+  case "$rc" in
+    0 | "$EX_FAIL" | "$EX_USAGE" | "$EX_SKIP") ;;
+    *) rc=$EX_FAIL ;;
+  esac
+  case "$rc:$worst" in
+    "$EX_USAGE":*) worst=$EX_USAGE ;;
+    "$EX_FAIL:$EX_USAGE") ;;
+    "$EX_FAIL":*) worst=$EX_FAIL ;;
+    "0:$EX_SKIP") worst=0 ;;
+  esac
+  printf '%s\n' "$worst"
+}
+
 # container_engine: prints podman or docker, honouring CONTAINER_ENGINE.
 container_engine() {
   if [ -n "${CONTAINER_ENGINE:-}" ]; then
@@ -100,4 +118,12 @@ find_package() {
   done
   [ -n "$pkg" ] || die "no x86_64 .$fmt package in ${PKG_DIR:-$dir}: run 'make package CMAKE_ARGS=-DBIOPASS_TPM12=ON' or set PKG=/PKG_DIR="
   realpath "$pkg"
+}
+
+# find_package_for <PKG_FMT of a distro>: the AUR package is built from the deb.
+find_package_for() {
+  case "$1" in
+    aur) find_package deb ;;
+    *) find_package "$1" ;;
+  esac
 }

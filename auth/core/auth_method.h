@@ -5,7 +5,8 @@
 #include <string>
 
 namespace biopass {
-enum AuthResult { Success, Failure, Retry, Unavailable };
+
+enum class AuthResult { Success, Failure, Retry, Unavailable };
 
 struct AuthConfig {
   bool debug = false;
@@ -23,17 +24,4 @@ struct IAuthMethod {
                                   std::atomic<bool>* cancelSignal = nullptr) = 0;
 };
 
-struct RetryStrategy {
-  RetryStrategy(uint32_t maxRetries) : maxRetries_(maxRetries) {}
-
-  bool shouldRetry(AuthResult result, uint32_t attempts) const {
-    if (result != AuthResult::Retry) {
-      return false;
-    }
-    return attempts < maxRetries_;
-  }
-
- private:
-  uint32_t maxRetries_;
-};
 }  // namespace biopass

@@ -5,8 +5,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "fs_user.h"
-
 namespace biopass {
 
 std::optional<std::string> readRegularFile(const std::string& path, size_t max_bytes) {
@@ -52,15 +50,6 @@ std::optional<std::string> readRegularFile(const std::string& path, size_t max_b
   }
   close(fd);
   return result;
-}
-
-std::optional<std::string> readUserFile(const std::string& username, const std::string& path,
-                                        size_t max_bytes) {
-  ScopedFsUser as_user(username);
-  if (!as_user.ok()) {
-    return std::nullopt;
-  }
-  return readRegularFile(path, max_bytes);
 }
 
 }  // namespace biopass

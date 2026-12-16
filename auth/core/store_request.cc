@@ -141,6 +141,22 @@ bool FramedReader::atEnd() {
   return !fill() && eof_;
 }
 
+namespace {
+
+// The body of a `<kind> <length>` record, at most `max` bytes.
+bool readBody(FramedReader& in, const std::string& length, uint64_t max,
+              std::optional<std::string>& body) {
+  const std::optional<uint64_t> len = parseNumber(length, max);
+  std::string bytes;
+  if (!len || !in.bytes(*len, bytes)) {
+    return false;
+  }
+  body = std::move(bytes);
+  return true;
+}
+
+}  // namespace
+
 bool readStoreRequest(FramedReader& in, StoreChange& change) {
   change = StoreChange{};
   std::string line;
@@ -173,19 +189,13 @@ bool readStoreRequest(FramedReader& in, StoreChange& change) {
     if (kind == "replace-stale" && words.size() == 1 && !change.replace_stale) {
       change.replace_stale = true;
     } else if (kind == "config" && words.size() == 2 && !change.config) {
-      const std::optional<uint64_t> len = parseNumber(words[1], kMaxStoreConfigBytes);
-      std::string body;
-      if (!len || !in.bytes(*len, body)) {
+      if (!readBody(in, words[1], kMaxStoreConfigBytes, change.config)) {
         return false;
       }
-      change.config = std::move(body);
     } else if (kind == "models" && words.size() == 2 && !change.models) {
-      const std::optional<uint64_t> len = parseNumber(words[1], kMaxModelsYamlBytes);
-      std::string body;
-      if (!len || !in.bytes(*len, body)) {
+      if (!readBody(in, words[1], kMaxModelsYamlBytes, change.models)) {
         return false;
       }
-      change.models = std::move(body);
     } else if (kind == "add-face" && words.size() == 3) {
       const std::optional<uint64_t> len = parseNumber(words[2], kMaxFaceBytes);
       std::string body;

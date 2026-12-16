@@ -1,9 +1,9 @@
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { Camera, Circle, Square, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { cmd } from "@/commands";
+import type { PreviewFrame } from "@/commands/face";
 import { Button } from "@/components/ui/button";
 import type { BiopassConfig, VideoDeviceInfo } from "@/types/config";
 import { activeCameraProfile } from "./selectValue";
@@ -14,14 +14,6 @@ interface Props {
   videoDevices: VideoDeviceInfo[];
 }
 
-interface PreviewFrame {
-  jpeg: string;
-  width: number;
-  height: number;
-  /** `[x1, y1, x2, y2]` in frame pixels, largest first. */
-  faces: [number, number, number, number][];
-}
-
 type FrameFaces = Omit<PreviewFrame, "jpeg">;
 
 function usePreviewFrames(onFrame: (frame: PreviewFrame) => void) {
@@ -29,18 +21,18 @@ function usePreviewFrames(onFrame: (frame: PreviewFrame) => void) {
   callback.current = onFrame;
 
   useEffect(() => {
-    let unlisten: UnlistenFn | undefined;
+    let unlisten: (() => void) | undefined;
     let cancelled = false;
 
-    listen<PreviewFrame>("face-preview-frame", (event) =>
-      callback.current(event.payload),
-    ).then((u) => {
-      if (cancelled) {
-        u();
-      } else {
-        unlisten = u;
-      }
-    });
+    cmd.face
+      .onPreviewFrame((frame) => callback.current(frame))
+      .then((u) => {
+        if (cancelled) {
+          u();
+        } else {
+          unlisten = u;
+        }
+      });
 
     return () => {
       cancelled = true;
@@ -195,12 +187,6 @@ export function FaceCapture({ videoDevices }: Props) {
             </>
           )}
         </div>
-
-        {capturing && (
-          <p className="text-[10px] text-muted-foreground">
-            Native preview via openpnp-capture (works cross-distro).
-          </p>
-        )}
 
         {faceImages.length > 0 && (
           <div>
