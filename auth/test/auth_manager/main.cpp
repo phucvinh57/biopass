@@ -34,6 +34,7 @@ struct Calls {
   int authenticate = 0;
   int begin = 0;
   int end = 0;
+  int deadline = 0;
   std::chrono::steady_clock::time_point attempt_done;
   std::chrono::steady_clock::time_point end_done;
 };
@@ -49,6 +50,9 @@ struct Spec {
   bool throw_non_std = false;
   uint32_t end_ms = 0;
   std::string prompt;
+  // False: the method never got as far as comparing a credential (no face seen).
+  bool attempted = true;
+  std::string reason;
 };
 
 struct NotAnException {};
@@ -84,6 +88,9 @@ class FakeMethod : public IAuthMethod {
     calls_->end_done = std::chrono::steady_clock::now();
     maybeThrow(spec_, Spec::Throw::End);
   }
+  void onDeadline() override { calls_->deadline++; }
+  bool attemptedMatch() const override { return spec_.attempted; }
+  std::string failReason() const override { return spec_.reason; }
   AuthResult authenticate(const std::string&, const biopass::AuthConfig&,
                           std::atomic<bool>* cancel) override {
     size_t i = static_cast<size_t>(calls_->authenticate++);
@@ -249,6 +256,105 @@ void checkMode(ExecutionMode mode, const char* label) {
          name("not-available method is never started"));
 }
 
+// "Couldn't try" (no face, camera busy) is not a failed login, but only while
+// nothing cut the run short and only for methods that never matched.
+void checkCouldntTry(ExecutionMode mode, const char* label) {
+  auto name = [label](const std::string& what) { return std::string(label) + ": " + what; };
+  auto untried = [](std::vector<AuthResult> results, uint32_t retries = 1) {
+    Spec spec{std::move(results), true, retries};
+    spec.attempted = false;
+    return spec;
+  };
+  const Spec ok{{AuthResult::Success}};
+  const Spec fail{{AuthResult::Failure}};
+
+  std::vector<Calls> calls;
+  expect(run(mode, {untried({AuthResult::Failure})}) == Outcome::Ignore,
+         name("never matched, failure -> ignore"));
+  expect(run(mode, {untried({AuthResult::Retry}, 3)}, &calls) == Outcome::Ignore,
+         name("retry loop that never matched -> ignore"));
+  expect(calls[0].authenticate == 3 && calls[0].deadline == 0,
+         name("retry loop that never matched still uses every retry"));
+  expect(run(mode, {untried({AuthResult::Retry, AuthResult::Unavailable}, 3)}) == Outcome::Ignore,
+         name("never matched, retry then unavailable -> ignore"));
+  expect(run(mode, {untried({AuthResult::Unavailable})}) == Outcome::Ignore,
+         name("never matched, unavailable -> ignore"));
+
+  expect(run(mode, {Spec{{AuthResult::Retry}, true, 3}}) == Outcome::Failure,
+         name("matched, retries exhausted -> failure"));
+  expect(run(mode, {Spec{{AuthResult::Retry, AuthResult::Failure}, true, 3}}) == Outcome::Failure,
+         name("matched, then failure -> failure"));
+
+  expect(run(mode, {untried({AuthResult::Failure}), fail}) == Outcome::Failure,
+         name("never matched + a method that failed a match -> failure"));
+  expect(run(mode, {fail, untried({AuthResult::Failure})}) == Outcome::Failure,
+         name("a method that failed a match + never matched -> failure"));
+  expect(run(mode, {untried({AuthResult::Failure}), ok}) == Outcome::Success,
+         name("never matched + success -> success"));
+  expect(run(mode, {untried({AuthResult::Failure}), untried({AuthResult::Retry}, 2)}) ==
+             Outcome::Ignore,
+         name("two methods that never matched -> ignore"));
+
+  if (mode == ExecutionMode::Parallel) {
+    // A winner stops its sibling: that is not the time budget and not a failure to report.
+    Spec slow = untried({AuthResult::Failure});
+    slow.attempt_ms = 5000;
+    const Spec quick_ok{{AuthResult::Success}, true, 1, 0, 50};
+    Outcome rc = run(mode, {slow, quick_ok}, &calls);
+    expect(rc == Outcome::Success, name("success beside a method that never matched"));
+    expect(calls[0].deadline == 0, name("a sibling's success is not reported as the deadline"));
+  }
+
+  {
+    Spec reasoned = untried({AuthResult::Failure});
+    reasoned.reason = "no_face";
+    AuthManager manager;
+    setUp(manager, mode, {reasoned}, calls);
+    expect(manager.authenticate("someone") == Outcome::Ignore && manager.failReason() == "no_face",
+           name("the method's reason is surfaced"));
+    Spec reasoned_ok = ok;
+    reasoned_ok.reason = "stale";
+    AuthManager winner;
+    setUp(winner, mode, {reasoned_ok}, calls);
+    expect(winner.authenticate("someone") == Outcome::Success && winner.failReason().empty(),
+           name("no reason after a success"));
+  }
+
+  // The budget cut the run: fail closed, whatever the method saw.
+  Spec slow_untried = untried({AuthResult::Failure});
+  slow_untried.attempt_ms = 5000;
+  Spec retrying_untried = untried({AuthResult::Retry}, 1000);
+  retrying_untried.retry_delay_ms = 50;
+  Spec sleeping_untried = untried({AuthResult::Retry}, 1000);
+  sleeping_untried.retry_delay_ms = 5000;
+  struct Case {
+    Spec spec;
+    const char* what;
+  };
+  const std::vector<Case> cases = {
+      {slow_untried, "deadline cancels an attempt that never matched"},
+      {retrying_untried, "deadline stops a retry loop that never matched"},
+      {sleeping_untried, "deadline cuts the retry sleep of a method that never matched"},
+  };
+  for (const Case& c : cases) {
+    AuthManager manager;
+    setUp(manager, mode, {c.spec}, calls);
+    const auto start = std::chrono::steady_clock::now();
+    manager.setDeadline(start + std::chrono::milliseconds(300));
+    expect(manager.authenticate("someone") == Outcome::Failure, name(c.what) + " -> failure");
+    expect(calls[0].deadline == 1, name(c.what) + ": method told about the deadline");
+  }
+
+  {
+    // The deadline passed before the method could start.
+    AuthManager manager;
+    setUp(manager, mode, {untried({AuthResult::Failure}), fail}, calls);
+    manager.setDeadline(std::chrono::steady_clock::now() - std::chrono::milliseconds(1));
+    expect(manager.authenticate("someone") != Outcome::Success,
+           name("expired budget is no success"));
+  }
+}
+
 void checkExceptions(ExecutionMode mode, const char* label) {
   auto name = [label](const std::string& what) { return std::string(label) + ": " + what; };
   const Spec ok{{AuthResult::Success}};
@@ -334,11 +440,45 @@ void checkScanPrompts() {
   expect(parallel == "INFO A\n" || parallel == "INFO B\n", "parallel: one prompt for the run");
 }
 
+void checkStatusChannel() {
+  int fds[2];
+  if (pipe(fds) != 0) {
+    expect(false, "status channel: pipe");
+    return;
+  }
+  fcntl(fds[0], F_SETFL, O_NONBLOCK);
+  biopass::resetErrorReported();
+  expect(!biopass::errorReported(), "status: no error reported at first");
+  biopass::setStatusFd(fds[1]);
+  biopass::reportInfo("hi");
+  expect(!biopass::errorReported(), "status: INFO is not an error");
+  biopass::reportResult("no_face");
+  biopass::reportResult("a\nINFO forged");
+  biopass::reportError("bad");
+  expect(biopass::errorReported(), "status: ERROR sets errorReported");
+  biopass::resetScanStart();
+  expect(biopass::errorReported(), "status: a new scan keeps errorReported");
+  biopass::resetErrorReported();
+  expect(!biopass::errorReported(), "status: resetErrorReported clears it");
+  biopass::setStatusFd(-1);
+  std::string out;
+  char buf[256];
+  ssize_t n;
+  while ((n = read(fds[0], buf, sizeof(buf))) > 0) {
+    out.append(buf, static_cast<size_t>(n));
+  }
+  close(fds[0]);
+  expect(out == "INFO hi\nRESULT no_face\nRESULT a INFO forged\nERROR bad\n",
+         "status: RESULT line, newlines flattened (got '" + out + "')");
+}
+
 }  // namespace
 
 int main() {
   checkMode(ExecutionMode::Sequential, "sequential");
   checkMode(ExecutionMode::Parallel, "parallel");
+  checkCouldntTry(ExecutionMode::Sequential, "sequential");
+  checkCouldntTry(ExecutionMode::Parallel, "parallel");
   checkExceptions(ExecutionMode::Sequential, "sequential");
   checkExceptions(ExecutionMode::Parallel, "parallel");
 
@@ -349,6 +489,7 @@ int main() {
 
   checkTiming();
   checkScanPrompts();
+  checkStatusChannel();
 
   if (g_failures != 0) {
     std::printf("%d FAILED\n", g_failures);

@@ -18,6 +18,22 @@
 
 namespace biopass {
 
+// Why a face session did not end in a match. The values with more to tell the
+// user win: SpoofRejected > NotRecognized > NoFace/TooDark > CameraUnavailable.
+// Timeout is only used when the time budget cut the run and nothing better is known.
+enum class FaceFailReason {
+  None,
+  CameraUnavailable,
+  TooDark,
+  NoFace,
+  SpoofRejected,
+  NotRecognized,
+  Timeout
+};
+
+// Stable machine-readable code ("no_face", ...), or "" for None.
+const char* faceFailReasonCode(FaceFailReason reason);
+
 class FaceAuth : public IAuthMethod {
  public:
   using CameraOpener = std::function<std::unique_ptr<ICameraCaptureSession>(
@@ -38,6 +54,13 @@ class FaceAuth : public IAuthMethod {
   uint32_t getRetryDelayMs() const override { return face_config_.retry_delay; }
   void beginAuthenticationSession() override;
   void endAuthenticationSession() override;
+  void onDeadline() override { timed_out_ = true; }
+  // A face was seen in this session. Kept until the next session begins, so
+  // AuthManager can read it before or after the session ends.
+  bool attemptedMatch() const override { return face_detected_ || attempt_threw_; }
+  std::string failReason() const override { return faceFailReasonCode(last_fail_reason_); }
+  // Reason of the last finished session; None after a success.
+  FaceFailReason lastFailReason() const { return last_fail_reason_; }
   AuthResult authenticate(const std::string& username, const AuthConfig& config,
                           std::atomic<bool>* cancel_signal = nullptr) override;
 
@@ -69,11 +92,19 @@ class FaceAuth : public IAuthMethod {
   SessionEngine<FaceAntiSpoofing> antispoof_model_;
 
   void finishSessionFeedback();
+  void noteFailReason(FaceFailReason reason);
 
   bool scan_announced_ = false;
   uint32_t frames_captured_ = 0;
   uint32_t covered_frames_ = 0;
   bool face_detected_ = false;
+  // authenticate() caught an exception: a failed attempt, never "couldn't try".
+  bool attempt_threw_ = false;
+  bool matched_ = false;
+  bool timed_out_ = false;
+  // Best reason seen in the running session, and the one finishSessionFeedback() settled on.
+  FaceFailReason session_fail_reason_ = FaceFailReason::None;
+  FaceFailReason last_fail_reason_ = FaceFailReason::None;
   std::atomic<bool>* cancel_signal_ = nullptr;
 };
 

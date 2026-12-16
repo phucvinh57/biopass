@@ -452,9 +452,21 @@ biopass::HelperExit authenticate(const std::string& username, const std::string&
     if (!user || !biopass::hasGraphicalSession(user->uid, kSessionQueryTimeout)) {
       biopass::reportInfo("Hello, " + username + "!");
     }
-  } else if (outcome == biopass::AuthOutcome::Failure) {
+  } else if (outcome == biopass::AuthOutcome::Failure && !biopass::errorReported()) {
+    // A method that already said why (too dark, no face, ...) needs no generic line.
     biopass::reportError("Couldn't recognize you");
   }
+
+  // Machine-readable end of the run: the exit code says success/failure/ignore,
+  // this says why ("no_face", "too_dark", "camera_unavailable", "spoof_rejected",
+  // "not_recognized", "timeout"); "failed" or "ignored" when no method gave a reason.
+  std::string result_code = manager.failReason();
+  if (outcome == biopass::AuthOutcome::Success) {
+    result_code = "success";
+  } else if (result_code.empty()) {
+    result_code = outcome == biopass::AuthOutcome::Ignore ? "ignored" : "failed";
+  }
+  biopass::reportResult(result_code);
   return biopass::toHelperExit(outcome);
 }
 

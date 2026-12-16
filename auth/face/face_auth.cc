@@ -52,7 +52,73 @@ bool sameCameraDevice(const std::string& a, const std::string& b) {
          S_ISCHR(sb.st_mode) && sa.st_rdev == sb.st_rdev;
 }
 
+// Higher wins. Timeout is added at the end of a session, only when nothing else is known.
+int reasonRank(FaceFailReason reason) {
+  switch (reason) {
+    case FaceFailReason::SpoofRejected:
+      return 5;
+    case FaceFailReason::NotRecognized:
+      return 4;
+    case FaceFailReason::NoFace:
+    case FaceFailReason::TooDark:
+      return 3;
+    case FaceFailReason::CameraUnavailable:
+      return 2;
+    case FaceFailReason::Timeout:
+      return 1;
+    case FaceFailReason::None:
+      break;
+  }
+  return 0;
+}
+
+const char* reasonMessage(FaceFailReason reason) {
+  switch (reason) {
+    case FaceFailReason::TooDark:
+      return "Too dark to see you. Turn on a light or check the camera isn't covered.";
+    case FaceFailReason::NoFace:
+      return "No face found. Look at the camera.";
+    case FaceFailReason::CameraUnavailable:
+      return "Camera is busy or unplugged.";
+    case FaceFailReason::SpoofRejected:
+      return "Face rejected by anti-spoofing.";
+    case FaceFailReason::NotRecognized:
+      return "Face not recognized.";
+    case FaceFailReason::Timeout:
+      return "Face login ran out of time.";
+    case FaceFailReason::None:
+      break;
+  }
+  return nullptr;
+}
+
 }  // namespace
+
+const char* faceFailReasonCode(FaceFailReason reason) {
+  switch (reason) {
+    case FaceFailReason::CameraUnavailable:
+      return "camera_unavailable";
+    case FaceFailReason::TooDark:
+      return "too_dark";
+    case FaceFailReason::NoFace:
+      return "no_face";
+    case FaceFailReason::SpoofRejected:
+      return "spoof_rejected";
+    case FaceFailReason::NotRecognized:
+      return "not_recognized";
+    case FaceFailReason::Timeout:
+      return "timeout";
+    case FaceFailReason::None:
+      break;
+  }
+  return "";
+}
+
+void FaceAuth::noteFailReason(FaceFailReason reason) {
+  if (reasonRank(reason) > reasonRank(session_fail_reason_)) {
+    session_fail_reason_ = reason;
+  }
+}
 
 FaceAuth::FaceAuth(const FaceMethodConfig& config, const std::string& username, UserData data,
                    CameraOpener open_camera, CameraShareProbe share_camera)
@@ -156,6 +222,12 @@ bool FaceAuth::ensureModelsLoaded() {
 }
 
 void FaceAuth::beginAuthenticationSession() {
+  face_detected_ = false;
+  attempt_threw_ = false;
+  matched_ = false;
+  timed_out_ = false;
+  session_fail_reason_ = FaceFailReason::None;
+  last_fail_reason_ = FaceFailReason::None;
   if (!camera_session_) {
     camera_session_ = openMainCamera();
   }
@@ -166,18 +238,32 @@ void FaceAuth::beginAuthenticationSession() {
 }
 
 void FaceAuth::finishSessionFeedback() {
-  // Every captured frame was dark and faceless: probably a closed privacy
-  // shutter or a covered lens, not a stranger. Skipped if another method already
-  // succeeded (parallel mode).
+  // Cancelled without the deadline means another method already succeeded
+  // (parallel mode): say nothing then.
   const bool cancelled = cancel_signal_ && cancel_signal_->load();
-  if (!cancelled && frames_captured_ > 0 && covered_frames_ == frames_captured_) {
+  const bool sibling_won = cancelled && !timed_out_;
+
+  FaceFailReason reason = session_fail_reason_;
+  // Every captured frame was dark and faceless: probably a closed privacy
+  // shutter or a covered lens, not a stranger.
+  if ((reason == FaceFailReason::NoFace || reason == FaceFailReason::CameraUnavailable) &&
+      frames_captured_ > 0 && covered_frames_ == frames_captured_) {
     spdlog::warn("FaceAuth: All {} frames were dark, camera appears covered", frames_captured_);
-    reportError("Couldn't see you. Make sure the camera isn't covered.");
-  } else if (!cancelled && frames_captured_ > 0 && !face_detected_) {
-    reportInfo("Make sure your face is centered, lit, and facing the camera");
+    reason = FaceFailReason::TooDark;
   }
+  if (reason == FaceFailReason::None && timed_out_) {
+    reason = FaceFailReason::Timeout;
+  }
+  if (matched_ || sibling_won) {
+    reason = FaceFailReason::None;
+  }
+
+  if (const char* message = reasonMessage(reason)) {
+    reportError(message);
+  }
+  last_fail_reason_ = reason;
+
   scan_announced_ = false;
-  face_detected_ = false;
   frames_captured_ = 0;
   covered_frames_ = 0;
   cancel_signal_ = nullptr;
@@ -200,6 +286,7 @@ AuthResult FaceAuth::authenticate(const std::string& username, const AuthConfig&
   } catch (...) {
     spdlog::error("FaceAuth: attempt threw, failing it");
   }
+  attempt_threw_ = true;
   ir_camera_session_.reset();
   camera_session_.reset();
   return AuthResult::Failure;
@@ -217,6 +304,7 @@ AuthResult FaceAuth::attempt(const std::string& username, const AuthConfig& conf
     camera_session_ = openMainCamera();
     if (!camera_session_ || !camera_session_->isOpen()) {
       camera_session_.reset();
+      noteFailReason(FaceFailReason::CameraUnavailable);
       return AuthResult::Unavailable;
     }
     return AuthResult::Retry;
@@ -247,6 +335,7 @@ AuthResult FaceAuth::attempt(const std::string& username, const AuthConfig& conf
   ImageRGB loginFace = camera_session_->capture();
   if (loginFace.empty()) {
     spdlog::error("FaceAuth: Could not read frame");
+    noteFailReason(FaceFailReason::CameraUnavailable);
     camera_session_.reset();
     return AuthResult::Retry;
   }
@@ -260,6 +349,7 @@ AuthResult FaceAuth::attempt(const std::string& username, const AuthConfig& conf
     if (looksCovered(luma)) {
       covered_frames_++;
     }
+    noteFailReason(FaceFailReason::NoFace);
     spdlog::error("FaceAuth: No face detected | luma mean={:.1f} stddev={:.1f}", luma.mean,
                   luma.stddev);
     return AuthResult::Retry;
@@ -275,6 +365,7 @@ AuthResult FaceAuth::attempt(const std::string& username, const AuthConfig& conf
 
   auto* ir_session = irPresenceSession();
   if (sequential_ir_ && !ir_session) {
+    noteFailReason(FaceFailReason::CameraUnavailable);
     return AuthResult::Failure;
   }
   const bool require_monochrome = irIsMainCamera() || sequential_ir_;
@@ -287,6 +378,10 @@ AuthResult FaceAuth::attempt(const std::string& username, const AuthConfig& conf
   }
   if (!anti_spoof_passed) {
     spdlog::warn("FaceAuth: Anti-spoofing failed — returning Failure (no retry allowed)");
+    // A check cut short by the deadline is a timeout, not a verdict on the face.
+    if (!(cancel_signal && cancel_signal->load())) {
+      noteFailReason(FaceFailReason::SpoofRejected);
+    }
     // Always tear down the IR session so a later call can't reuse a partially warmed
     // camera to bypass the check.
     ir_camera_session_.reset();
@@ -297,8 +392,10 @@ AuthResult FaceAuth::attempt(const std::string& username, const AuthConfig& conf
   }
 
   if (matchAgainstEnrolled(username, face, enrolledFaces)) {
+    matched_ = true;
     return AuthResult::Success;
   }
+  noteFailReason(FaceFailReason::NotRecognized);
 
   if (config.debug) {
     saveFailedFace(username, face, "not_similar");
