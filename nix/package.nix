@@ -30,7 +30,19 @@
 , udev
 , zlib
 , openssl
+, runCommand
 }:
+
+let
+  # The deb's bundled libcamera links libyaml-0.so.2 (libyaml 0.2.5).
+  # nixos-unstable has libyaml 0.2.6, whose libtool age bump changed the
+  # SONAME to libyaml-0.so.1; it is backward compatible, so expose the
+  # library under the soname the deb was built against.
+  libyamlSo2 = runCommand "libyaml-0.so.2" { } ''
+    mkdir -p $out/lib
+    cp "$(find ${lib.getLib libyaml}/lib -name 'libyaml-0.so.*.*' -print -quit)" $out/lib/libyaml-0.so.2
+  '';
+in
 
 stdenv.mkDerivation rec {
   pname = "biopass";
@@ -64,7 +76,7 @@ stdenv.mkDerivation rec {
     libxcrypt-legacy
     linux-pam
     libfprint
-    libyaml
+    libyamlSo2
     gnutls
     libevent
     udev
