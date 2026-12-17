@@ -79,7 +79,7 @@ That is why I adopt AI to help maintain this project. If you do not want to use 
       - [x] Recognition
       - [x] Anti-spoofing
         - [x] With AI model
-        - [x] With IR camera
+        - [x] With IR camera. Thanks [@EmixamPP](https://github.com/EmixamPP) so much for his hard work on [linux-enable-ir-emitter](https://github.com/EmixamPP/linux-enable-ir-emitter).
     - [x] Fingerprint
 - [x] Local AI model management: add (from a URL or a file), rename, and delete models.
 - [x] GNOME Keyring/KWallet/oo7 unlock
