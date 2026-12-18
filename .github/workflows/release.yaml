@@ -172,3 +172,5 @@ jobs:
     uses: ./.github/workflows/nix.yaml
     with:
       release_tag: ${{ needs.prepare.outputs.release_tag }}
+    secrets:
+      NIX_PR_TOKEN: ${{ secrets.NIX_PR_TOKEN }}
