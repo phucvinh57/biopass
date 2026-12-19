@@ -57,9 +57,32 @@ done
 
 Keep the RGB node as the main camera and select the separate IR node offering native `GREY` (or planar 4:2:0 such as `NV12` on Windows Hello webcams) as `IR Camera` in the same camera profile. For example, on a Logitech BRIO `video-index0` offered `MJPG`/`YUYV` and `video-index2` offered `GREY`; on a Dell UltraSharp WB7022 `video-index0` offered `YUYV`/`MJPG`/`NV12` and `video-index2` offered `NV12`. Verify the formats instead of assuming these indices.
 
-When both paths resolve to the same libcamera camera, Biopass captures RGB, releases that session, then opens the configured IR node directly through V4L2. This requires native `GREY` or planar 4:2:0 (`NV12`, `NV21`, or `YUV420`), including after driver negotiation, and rejects frames that are not monochrome (with the same greyscale-scene caveat as above). If opening, format negotiation, or the monochrome check fails, face authentication fails. It never substitutes the RGB stream. The debug log reports `Using direct V4L2 for IR node` and the negotiated format (`GREY`, `NV12`, `NV21`, or `YU12`). A passed IR check shows a face is visible in IR at roughly the same place and size as the matched colour face (centre within 20% of the frame, area within half to double, both measured relative to each camera's frame size). It does not show liveness or identity.
+When both paths resolve to the same libcamera camera, Biopass captures RGB, releases that session, then opens the configured IR node directly through V4L2. This requires native `GREY` or planar 4:2:0 (`NV12`, `NV21`, or `YUV420`), including after driver negotiation, and rejects frames that are not monochrome (with the same greyscale-scene caveat as above). If opening, format negotiation, or the monochrome check fails, face authentication fails. It never substitutes the RGB stream. The debug log reports `Using direct V4L2 for IR node` and the negotiated format (`GREY`, `NV12`, `NV21`, or `YU12`). A passed IR check shows a face is visible in IR at roughly the same place and expected size as the colour face (centre within 20% of the frame; area within half to double the calibrated ratio by default, both measured relative to each camera's frame size). It does not show liveness or identity.
 
 The app lists capture nodes using udev capabilities, hides metadata nodes and shows each node with its stable path, so RGB and IR can be told apart. Without udev capability data, it only lists index-0 nodes, so a secondary IR node may be missing. In that case, set its stable path in the relevant `camera_profiles[].ir_camera` field in `config.yaml` with the app closed.
+
+### Calibrating different RGB and IR fields of view
+
+When the selected profile has an IR camera, **Capture** also takes an IR image and measures the IR/RGB face-area ratio. Keep still and centred, with exactly one face visible in each camera. One pair is enough; new, unsaved captures from the same camera pair and image sizes are averaged in memory. Only the main camera's face crop is enrolled; the extra IR frame is not stored. No IR camera means the existing single-camera capture, without calibration.
+
+**Save** stores only the image sizes and mean area ratio with the camera profile, not a sample count. Each new scan series replaces the previous calibration on Save; without new captures the saved calibration stays unchanged. Closing without saving discards the new captures. Older `samples` entries are ignored and disappear on the next Save. Changing either camera clears it. Login never learns or changes the calibration, and a calibration for different image sizes fails the IR check. After changing zoom or camera cropping, clear `ir_calibration` and capture again; image sizes alone cannot detect those changes.
+
+The profile's optional `ir_area_ratio_tolerance` is a multiplicative area tolerance from `1.0` to `3.0`, default `2.0`. With an expected area ratio of `2.8` and tolerance `2.0`, measured ratios from `1.4` to `5.6` pass the size check. The centre-position check is unchanged. Larger tolerances accept larger discrepancies; a single pair is only an approximate calibration, not evidence of liveness.
+
+These fields are preserved by the app but have no dedicated UI controls:
+
+```yaml
+camera_profiles:
+  - camera: /dev/v4l/by-id/your-rgb-camera
+    ir_camera: /dev/v4l/by-id/your-ir-camera
+    ir_area_ratio_tolerance: 2.0
+    ir_calibration:
+      rgb_size: [1280, 720]
+      ir_size: [340, 340]
+      area_ratio: 2.8
+```
+
+Profiles without calibration keep the previous size comparison (expected ratio `1.0`). IR remains optional, but a requested IR capture that fails does not silently enrol an uncalibrated RGB face.
 
 ### Camera profiles (docked / undocked)
 
