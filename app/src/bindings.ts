@@ -16,9 +16,9 @@ export const commands = {
 	saveStore: (request: SaveRequest_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("save_store", { request }, options),
 	discardPending: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("discard_pending", undefined, options),
 	getCurrentUsername: (options?: InvokeOptions) => __TAURI_INVOKE<string>("get_current_username", undefined, options),
-	startFacePreview: (camera: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("start_face_preview", { camera }, options),
+	startFacePreview: (camera: string | null, irCamera: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("start_face_preview", { camera, irCamera }, options),
 	stopFacePreview: (options?: InvokeOptions) => __TAURI_INVOKE<null>("stop_face_preview", undefined, options),
-	captureFaceInSession: (options?: InvokeOptions) => __TAURI_INVOKE<string>("capture_face_in_session", undefined, options),
+	captureFaceInSession: (options?: InvokeOptions) => __TAURI_INVOKE<FaceCaptureResult_Serialize>("capture_face_in_session", undefined, options),
 	/**
 	 * Tries the saved face login once, as the user running the app. It reads the saved settings,
 	 * not the unsaved form.
@@ -90,7 +90,7 @@ export const tauriEvents = {
 };
 
 /* Constants */
-export const CONFIG_LIMITS = {"face_retries":{"max":10,"min":1},"fingerprint_retries":{"max":5,"min":1},"fingerprint_timeout_ms":{"max":10000,"min":1},"ir_presence_timeout_ms":{"max":10000,"min":0},"ir_warmup_delay_ms":{"max":5000,"min":0},"retry_delay_ms":{"max":5000,"min":0},"threshold":{"max":1.0,"min":0.0}} as const;
+export const CONFIG_LIMITS = {"face_retries":{"max":10,"min":1},"fingerprint_retries":{"max":5,"min":1},"fingerprint_timeout_ms":{"max":10000,"min":1},"ir_area_ratio":{"max":16.0,"min":0.0625},"ir_area_ratio_tolerance":{"max":3.0,"min":1.0},"ir_presence_timeout_ms":{"max":10000,"min":0},"ir_warmup_delay_ms":{"max":5000,"min":0},"retry_delay_ms":{"max":5000,"min":0},"threshold":{"max":1.0,"min":0.0}} as const;
 
 export const MAX_KEYRING_PASSWORD_BYTES = 128 as const;
 
@@ -160,6 +160,8 @@ export type CameraProfile_Deserialize = {
 	ir_camera?: string | null,
 	/**  Anyone who plugs in a device matching `camera` skips the IR check. */
 	allow_without_ir?: boolean,
+	ir_calibration?: IrCalibration | null,
+	ir_area_ratio_tolerance?: number | null,
 };
 
 /**
@@ -172,6 +174,8 @@ export type CameraProfile_Serialize = {
 	ir_camera: string | null,
 	/**  Anyone who plugs in a device matching `camera` skips the IR check. */
 	allow_without_ir: boolean,
+	ir_calibration?: IrCalibration,
+	ir_area_ratio_tolerance?: number,
 };
 
 export type DetectionConfig = DetectionConfig_Serialize | DetectionConfig_Deserialize;
@@ -207,6 +211,22 @@ export type DownloadProgress_Serialize = {
  *  (e.g. `1`, `~`) as parallel.
  */
 export type ExecutionMode = "sequential" | "parallel";
+
+export type FaceCaptureResult = FaceCaptureResult_Serialize | FaceCaptureResult_Deserialize;
+
+export type FaceCaptureResult_Deserialize = {
+	name: string,
+	camera?: string | null,
+	ir_camera?: string | null,
+	ir_calibration?: IrCalibration | null,
+};
+
+export type FaceCaptureResult_Serialize = {
+	name: string,
+	camera: string | null,
+	ir_camera: string | null,
+	ir_calibration: IrCalibration | null,
+};
 
 export type FaceEntry = {
 	name: string,
@@ -257,6 +277,12 @@ export type FingerprintMethodConfig_Serialize = {
 	enable: boolean,
 	retries: number,
 	timeout: number,
+};
+
+export type IrCalibration = {
+	rgb_size: [number, number],
+	ir_size: [number, number],
+	area_ratio: number,
 };
 
 export type KeyringStatus = KeyringStatus_Serialize | KeyringStatus_Deserialize;

@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "auth_config.h"
 #include "face_detection.h"
 
 namespace biopass {
@@ -12,12 +13,9 @@ namespace biopass {
 class ICameraCaptureSession;
 
 // An IR face must sit where the matched RGB face sits. Both boxes are compared in
-// normalised frame coordinates (x / width, y / height), so the two cameras may run at
-// different resolutions. The cameras are not calibrated against each other, so the
-// limits are loose.
-inline constexpr float kIrMaxCentreOffset = 0.20f;  // Euclidean, in normalised units
-inline constexpr float kIrMinAreaRatio = 0.5f;      // IR area / RGB area, normalised
-inline constexpr float kIrMaxAreaRatio = 2.0f;
+// normalised frame coordinates (x / width, y / height). An optional calibration
+// accounts for different fields of view when comparing their areas.
+inline constexpr float kIrMaxCentreOffset = 0.20f;
 
 struct IrBoxComparison {
   bool valid = false;  // false for degenerate boxes or frame sizes
@@ -28,12 +26,16 @@ struct IrBoxComparison {
 IrBoxComparison compareIrBox(const Box& rgb, int rgb_w, int rgb_h, const Box& ir, int ir_w,
                              int ir_h);
 
-// True when the IR box is roughly the same place and size as the RGB box. Degenerate
+// True when the IR box has the expected position and relative size. Degenerate
 // boxes or zero frame sizes never match.
-bool irBoxMatchesRgb(const Box& rgb, int rgb_w, int rgb_h, const Box& ir, int ir_w, int ir_h);
+bool irBoxMatchesRgb(const Box& rgb, int rgb_w, int rgb_h, const Box& ir, int ir_w, int ir_h,
+                     const CameraProfile& profile = {});
+
+std::optional<IrCalibration> calibrateIrBox(const Box& rgb, int rgb_w, int rgb_h, const Box& ir,
+                                            int ir_w, int ir_h);
 
 // NOT a liveness detector: a printed photo held at the right spot can pass. It checks
-// that a face is present in the IR frame at the same position and size as the matched RGB
+// that a face is present in the IR frame at the expected position and size relative to the RGB
 // face, which rejects a blank frame or a face that only exists in the RGB stream.
 // rgb_box / rgb_w / rgb_h: the matched RGB face and the RGB frame size. Required: with a
 // degenerate box the check always fails.
@@ -46,7 +48,7 @@ bool checkAntispoofByIRCamera(const std::string& ir_camera_path, FaceDetection* 
                               int rgb_w, int rgb_h, ICameraCaptureSession* session = nullptr,
                               int warmup_delay_ms = 300, int presence_timeout_ms = 1500,
                               const std::atomic<bool>* cancel = nullptr,
-                              bool require_monochrome = false);
+                              bool require_monochrome = false, const CameraProfile& profile = {});
 
 // Same check with the face detector injected, so tests can fake it.
 using IrDetectFn = std::function<std::vector<Detection>(const ImageRGB&)>;
@@ -54,6 +56,7 @@ bool checkIrPresenceAndPosition(const std::string& ir_camera_path, const IrDetec
                                 const std::string& username, bool debug, const Box& rgb_box,
                                 int rgb_w, int rgb_h, ICameraCaptureSession* session,
                                 int warmup_delay_ms, int presence_timeout_ms,
-                                const std::atomic<bool>* cancel, bool require_monochrome);
+                                const std::atomic<bool>* cancel, bool require_monochrome,
+                                const CameraProfile& profile = {});
 
 }  // namespace biopass

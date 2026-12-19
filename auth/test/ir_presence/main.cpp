@@ -1,6 +1,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -106,6 +107,45 @@ void testBoxMatching() {
   expect(!irBoxMatchesRgb(a, 1280, 720, a, 640, 0), "zero IR height: fails");
 }
 
+void testCalibration() {
+  using biopass::Box;
+  const Box rgb(480, 240, 800, 480);
+  const Box ir(90, 85, 250, 255);
+  const auto calibration = biopass::calibrateIrBox(rgb, 1280, 720, ir, 340, 340);
+  expect(calibration && calibration->area_ratio > 2.7f && calibration->area_ratio < 2.9f,
+         "one BRIO-sized RGB/IR pair provides a calibration");
+  expect(!biopass::irBoxMatchesRgb(rgb, 1280, 720, ir, 340, 340),
+         "BRIO-sized pair fails without calibration");
+  biopass::CameraProfile profile;
+  profile.ir_calibration = calibration;
+  expect(biopass::irBoxMatchesRgb(rgb, 1280, 720, ir, 340, 340, profile),
+         "BRIO-sized pair passes with calibration");
+  expect(!biopass::irBoxMatchesRgb(rgb, 1280, 720, ir, 640, 480, profile),
+         "a changed IR mode invalidates calibration");
+  expect(!biopass::irBoxMatchesRgb(rgb, 1920, 1080, ir, 340, 340, profile),
+         "a changed RGB mode invalidates calibration");
+  expect(!biopass::irBoxMatchesRgb(rgb, 1280, 720, Box(130, 125, 210, 215), 340, 340, profile),
+         "calibration does not accept a four-times-smaller face");
+  expect(!biopass::irBoxMatchesRgb(rgb, 1280, 720, Box(0, 0, 160, 170), 340, 340, profile),
+         "calibration does not waive the position check");
+  expect(!biopass::calibrateIrBox(rgb, 1280, 720, Box(), 340, 340),
+         "an empty IR box cannot calibrate");
+  expect(!biopass::calibrateIrBox(rgb, 1280, 720, Box(0, 0, 160, 170), 340, 340),
+         "a displaced face cannot calibrate");
+  for (const float invalid : {0.0f, 4.0f, std::numeric_limits<float>::quiet_NaN(),
+                              std::numeric_limits<float>::infinity()}) {
+    profile.ir_area_ratio_tolerance = invalid;
+    expect(!biopass::irBoxMatchesRgb(rgb, 1280, 720, ir, 340, 340, profile),
+           "invalid tolerance fails closed");
+  }
+  profile.ir_area_ratio_tolerance = 1.1f;
+  expect(biopass::irBoxMatchesRgb(rgb, 1280, 720, ir, 340, 340, profile),
+         "a configured tolerance applies around the calibrated ratio");
+  profile.ir_calibration->area_ratio = std::numeric_limits<float>::quiet_NaN();
+  expect(!biopass::irBoxMatchesRgb(rgb, 1280, 720, ir, 340, 340, profile),
+         "invalid calibration fails closed");
+}
+
 void testCaptureLoop() {
   IrFrameSession aligned;
   expect(runWithIrFace(biopass::Box(250, 100, 350, 220), 200, &aligned),
@@ -181,6 +221,7 @@ int main() {
          "colour frames: fails on the first frame, no retries (" + std::to_string(took) + " ms)");
 
   testBoxMatching();
+  testCalibration();
   testCaptureLoop();
 
   if (g_failures != 0) {

@@ -51,6 +51,27 @@ export const biopassConfigSchema = z.object({
             camera: z.string().nullable(),
             ir_camera: z.string().nullable(),
             allow_without_ir: z.boolean(),
+            ir_calibration: z
+              .object({
+                rgb_size: z.tuple([
+                  z.number().int().min(1).max(16384),
+                  z.number().int().min(1).max(16384),
+                ]),
+                ir_size: z.tuple([
+                  z.number().int().min(1).max(16384),
+                  z.number().int().min(1).max(16384),
+                ]),
+                area_ratio: z
+                  .number()
+                  .min(limits.ir_area_ratio.min)
+                  .max(limits.ir_area_ratio.max),
+              })
+              .optional(),
+            ir_area_ratio_tolerance: z
+              .number()
+              .min(limits.ir_area_ratio_tolerance.min)
+              .max(limits.ir_area_ratio_tolerance.max)
+              .optional(),
           }),
         ),
         retries: intSchema("Max retries", limits.face_retries),

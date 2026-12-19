@@ -51,17 +51,48 @@ IrBoxComparison compareIrBox(const Box& rgb, int rgb_w, int rgb_h, const Box& ir
   return out;
 }
 
-bool irBoxMatchesRgb(const Box& rgb, int rgb_w, int rgb_h, const Box& ir, int ir_w, int ir_h) {
+bool irBoxMatchesRgb(const Box& rgb, int rgb_w, int rgb_h, const Box& ir, int ir_w, int ir_h,
+                     const CameraProfile& profile) {
   const IrBoxComparison c = compareIrBox(rgb, rgb_w, rgb_h, ir, ir_w, ir_h);
-  return c.valid && c.centre_offset <= kIrMaxCentreOffset && c.area_ratio >= kIrMinAreaRatio &&
-         c.area_ratio <= kIrMaxAreaRatio;
+  const float tolerance = profile.ir_area_ratio_tolerance.value_or(kDefaultIrAreaRatioTolerance);
+  if (!(tolerance >= kMinIrAreaRatioTolerance && tolerance <= kMaxIrAreaRatioTolerance)) {
+    return false;
+  }
+  float expected_area = 1.0f;
+  if (profile.ir_calibration) {
+    const auto& calibration = *profile.ir_calibration;
+    if (!validIrCalibration(calibration) ||
+        calibration.rgb_size !=
+            std::array<uint32_t, 2>{static_cast<uint32_t>(rgb_w), static_cast<uint32_t>(rgb_h)} ||
+        calibration.ir_size !=
+            std::array<uint32_t, 2>{static_cast<uint32_t>(ir_w), static_cast<uint32_t>(ir_h)}) {
+      return false;
+    }
+    expected_area = calibration.area_ratio;
+  }
+  const float ratio = c.area_ratio / expected_area;
+  return c.valid && c.centre_offset <= kIrMaxCentreOffset && ratio >= 1.0f / tolerance &&
+         ratio <= tolerance;
+}
+
+std::optional<IrCalibration> calibrateIrBox(const Box& rgb, int rgb_w, int rgb_h, const Box& ir,
+                                            int ir_w, int ir_h) {
+  const auto comparison = compareIrBox(rgb, rgb_w, rgb_h, ir, ir_w, ir_h);
+  if (!comparison.valid || comparison.centre_offset > kIrMaxCentreOffset) {
+    return std::nullopt;
+  }
+  IrCalibration calibration{{static_cast<uint32_t>(rgb_w), static_cast<uint32_t>(rgb_h)},
+                            {static_cast<uint32_t>(ir_w), static_cast<uint32_t>(ir_h)},
+                            comparison.area_ratio};
+  return validIrCalibration(calibration) ? std::optional(calibration) : std::nullopt;
 }
 
 bool checkAntispoofByIRCamera(const std::string& device_path, FaceDetection* detector,
                               const std::string& username, bool debug, const Box& rgb_box,
                               int rgb_w, int rgb_h, ICameraCaptureSession* session,
                               int warmup_delay_ms, int presence_timeout_ms,
-                              const std::atomic<bool>* cancel, bool require_monochrome) {
+                              const std::atomic<bool>* cancel, bool require_monochrome,
+                              const CameraProfile& profile) {
   const IrDetectFn detect = [detector](const ImageRGB& frame) {
     if (detector == nullptr) {
       throw std::runtime_error("no face detector");
@@ -70,14 +101,15 @@ bool checkAntispoofByIRCamera(const std::string& device_path, FaceDetection* det
   };
   return checkIrPresenceAndPosition(device_path, detect, username, debug, rgb_box, rgb_w, rgb_h,
                                     session, warmup_delay_ms, presence_timeout_ms, cancel,
-                                    require_monochrome);
+                                    require_monochrome, profile);
 }
 
 bool checkIrPresenceAndPosition(const std::string& device_path, const IrDetectFn& detect,
                                 const std::string& username, bool debug, const Box& rgb_box,
                                 int rgb_w, int rgb_h, ICameraCaptureSession* session,
                                 int warmup_delay_ms, int presence_timeout_ms,
-                                const std::atomic<bool>* cancel, bool require_monochrome) {
+                                const std::atomic<bool>* cancel, bool require_monochrome,
+                                const CameraProfile& profile) {
   spdlog::debug(
       "FaceAuth: IR presence check | device='{}' warmup_delay_ms={} presence_timeout_ms={}",
       device_path, warmup_delay_ms, presence_timeout_ms);
@@ -167,11 +199,12 @@ bool checkIrPresenceAndPosition(const std::string& device_path, const IrDetectFn
             compareIrBox(rgb_box, rgb_w, rgb_h, detections[i].box, frame.width, frame.height);
         spdlog::debug(
             "FaceAuth: IR presence check — detection[{}] conf={:.4f} centre_offset={:.3f} "
-            "(max {:.2f}) area_ratio={:.3f} (allowed {:.2f}-{:.2f})",
+            "(max {:.2f}) area_ratio={:.3f} expected_area_ratio={:.3f} tolerance={:.2f}",
             i, detections[i].conf, c.centre_offset, kIrMaxCentreOffset, c.area_ratio,
-            kIrMinAreaRatio, kIrMaxAreaRatio);
-        if (matched == nullptr &&
-            irBoxMatchesRgb(rgb_box, rgb_w, rgb_h, detections[i].box, frame.width, frame.height)) {
+            profile.ir_calibration ? profile.ir_calibration->area_ratio : 1.0f,
+            profile.ir_area_ratio_tolerance.value_or(kDefaultIrAreaRatioTolerance));
+        if (matched == nullptr && irBoxMatchesRgb(rgb_box, rgb_w, rgb_h, detections[i].box,
+                                                  frame.width, frame.height, profile)) {
           matched = &detections[i];
         }
       }

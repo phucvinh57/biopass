@@ -27,6 +27,7 @@ bool checkAntiSpoof(const FaceMethodConfig& face_config, const std::string& user
                     const UserData& data, SessionEngine<FaceAntiSpoofing>& ai_model,
                     FaceDetection* shared_detector,
                     ICameraCaptureSession* ir_camera_session = nullptr,
-                    const std::atomic<bool>* cancel = nullptr, bool require_monochrome = false);
+                    const std::atomic<bool>* cancel = nullptr, bool require_monochrome = false,
+                    const CameraProfile& camera_profile = {});
 
 }  // namespace biopass

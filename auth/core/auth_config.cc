@@ -53,6 +53,14 @@ bool faceThresholdsValid(const FaceMethodConfig& face) {
 
 }  // namespace
 
+bool validIrCalibration(const IrCalibration& calibration) {
+  const auto valid_size = [](const auto& size) {
+    return size[0] > 0 && size[0] <= 16384 && size[1] > 0 && size[1] <= 16384;
+  };
+  return valid_size(calibration.rgb_size) && valid_size(calibration.ir_size) &&
+         calibration.area_ratio >= kMinIrAreaRatio && calibration.area_ratio <= kMaxIrAreaRatio;
+}
+
 void validateConfig(BiopassConfig& config) {
   StrategyConfig& strategy = config.strategy;
   strategy.order = normalizeOrder(strategy.order);
@@ -181,6 +189,25 @@ void parseCameraProfiles(const YAML::Node& node, std::vector<CameraProfile>& out
     readOptionalString(item, "camera", profile.camera);
     readOptionalString(item, "ir_camera", profile.ir_camera);
     readStrictBool(item, "allow_without_ir", profile.allow_without_ir);
+    if (item["ir_calibration"] && !item["ir_calibration"].IsNull()) {
+      const auto& node = item["ir_calibration"];
+      IrCalibration calibration;
+      calibration.rgb_size = node["rgb_size"].as<std::array<uint32_t, 2>>();
+      calibration.ir_size = node["ir_size"].as<std::array<uint32_t, 2>>();
+      calibration.area_ratio = node["area_ratio"].as<float>();
+      if (!validIrCalibration(calibration) || !profile.camera || profile.camera->empty() ||
+          !profile.ir_camera || profile.ir_camera->empty()) {
+        throw YAML::RepresentationException(node.Mark(), "invalid IR calibration");
+      }
+      profile.ir_calibration = calibration;
+    }
+    if (item["ir_area_ratio_tolerance"] && !item["ir_area_ratio_tolerance"].IsNull()) {
+      const float tolerance = item["ir_area_ratio_tolerance"].as<float>();
+      if (!(tolerance >= kMinIrAreaRatioTolerance && tolerance <= kMaxIrAreaRatioTolerance)) {
+        throw YAML::RepresentationException(item.Mark(), "invalid IR area ratio tolerance");
+      }
+      profile.ir_area_ratio_tolerance = tolerance;
+    }
     out.push_back(std::move(profile));
   }
 }

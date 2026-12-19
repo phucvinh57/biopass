@@ -24,6 +24,7 @@ export function usePreviewSession(
   camera: string | null | undefined,
   onStartError: (err: unknown) => void,
   onLeave: () => void,
+  irCamera?: string | null,
 ) {
   const [active, setActive] = useState(false);
   const callbacks = useRef({ onStartError, onLeave });
@@ -42,7 +43,7 @@ export function usePreviewSession(
 
     let current = true;
     enqueue(() =>
-      current ? cmd.face.startPreview(camera) : Promise.resolve(),
+      current ? cmd.face.startPreview(camera, irCamera) : Promise.resolve(),
     ).catch((err) => {
       if (!current) return;
       setActive(false);
@@ -56,7 +57,7 @@ export function usePreviewSession(
         console.error("stopPreview failed:", err),
       );
     };
-  }, [active, camera]);
+  }, [active, camera, irCamera]);
 
   return {
     active,

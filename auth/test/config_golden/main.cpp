@@ -123,6 +123,13 @@ void checkLimits() {
          "fingerprint_timeout_ms max");
   expect(limits["threshold"]["min"].as<float>() == biopass::kMinThreshold, "threshold min");
   expect(max("threshold").as<float>() == biopass::kMaxThreshold, "threshold max");
+  expect(limits["ir_area_ratio"]["min"].as<float>() == biopass::kMinIrAreaRatio,
+         "ir_area_ratio min");
+  expect(max("ir_area_ratio").as<float>() == biopass::kMaxIrAreaRatio, "ir_area_ratio max");
+  expect(limits["ir_area_ratio_tolerance"]["min"].as<float>() == biopass::kMinIrAreaRatioTolerance,
+         "ir_area_ratio_tolerance min");
+  expect(max("ir_area_ratio_tolerance").as<float>() == biopass::kMaxIrAreaRatioTolerance,
+         "ir_area_ratio_tolerance max");
   // The helper clamps the IR delays from 0. The app's other minima are its
   // own (the helper only clamps retries and timeouts from above).
   expect(limits["ir_warmup_delay_ms"]["min"].as<int>() == 0, "ir_warmup_delay_ms min");

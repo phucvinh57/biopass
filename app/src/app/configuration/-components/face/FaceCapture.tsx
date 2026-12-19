@@ -1,6 +1,6 @@
 import { Camera, Circle, Square, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { useWatch } from "react-hook-form";
+import { useFormContext, useWatch } from "react-hook-form";
 import { toast } from "sonner";
 import { cmd } from "@/commands";
 import type { PreviewFrame } from "@/commands/face";
@@ -123,7 +123,11 @@ export function FaceCapture({ videoDevices }: Props) {
     name: "methods.face.camera_profiles",
   });
   // Preview the camera auth would pick, so enrolment matches the sensor.
-  const { camera } = activeCameraProfile(cameraProfiles ?? [], videoDevices);
+  const { camera, ir_camera } = activeCameraProfile(
+    cameraProfiles ?? [],
+    videoDevices,
+  );
+  const { getValues, setValue } = useFormContext<BiopassConfig>();
   const {
     active: capturing,
     start: startCamera,
@@ -136,12 +140,25 @@ export function FaceCapture({ videoDevices }: Props) {
     },
     // Drop the last frame so a failed start or camera switch doesn't show it.
     () => previewRef.current?.removeAttribute("src"),
+    ir_camera,
   );
   const {
     faceImages,
     capture: capturePhoto,
     remove: deleteFace,
-  } = useFaceImages();
+  } = useFaceImages((result) => {
+    if (!result.ir_calibration) return;
+    const profiles = getValues("methods.face.camera_profiles");
+    const index = profiles.findIndex(
+      (p) => p.camera === result.camera && p.ir_camera === result.ir_camera,
+    );
+    if (index < 0) return;
+    setValue(
+      `methods.face.camera_profiles.${index}.ir_calibration`,
+      result.ir_calibration,
+      { shouldDirty: true, shouldValidate: true },
+    );
+  });
 
   return (
     <div className="p-4 rounded-lg bg-muted/50 border border-border/50">

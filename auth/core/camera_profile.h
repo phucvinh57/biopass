@@ -22,7 +22,7 @@ using CameraExists = std::function<bool(const std::string& path)>;
 CameraProfile pickCameraProfile(const FaceMethodConfig& face,
                                 const CameraExists& exists = isCharDevice);
 
-FaceMethodConfig withCameraProfile(FaceMethodConfig face,
-                                   const CameraExists& exists = isCharDevice);
+FaceMethodConfig withCameraProfile(FaceMethodConfig face, const CameraExists& exists = isCharDevice,
+                                   CameraProfile* selected = nullptr);
 
 }  // namespace biopass
