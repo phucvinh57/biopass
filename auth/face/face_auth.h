@@ -78,6 +78,7 @@ class FaceAuth : public IAuthMethod {
   bool matchAgainstEnrolled(const std::string& username, const ImageRGB& face,
                             const std::vector<std::string>& enrolled_names);
 
+  CameraProfile camera_profile_;
   FaceMethodConfig face_config_;
   // Models are loaded with this user's filesystem permissions.
   std::string username_;

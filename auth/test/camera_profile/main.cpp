@@ -133,6 +133,54 @@ int main() {
            "withCameraProfile leaves a legacy config alone");
   }
 
+  {
+    auto f = face;
+    auto& lid = f.camera_profiles[1];
+    lid.ir_calibration = biopass::IrCalibration{{1280, 720}, {340, 340}, 2.8f};
+    lid.ir_area_ratio_tolerance = 1.5f;
+    CameraProfile selected;
+    const auto applied = biopass::withCameraProfile(f, connected({kLid}), &selected);
+    expect(applied.camera == kLid && selected.ir_calibration == lid.ir_calibration &&
+               selected.ir_area_ratio_tolerance == lid.ir_area_ratio_tolerance,
+           "selected profile keeps its calibration and tolerance");
+    biopass::withCameraProfile(f, connected({kDock}), &selected);
+    expect(!selected.ir_calibration, "fallback IR does not inherit another camera's calibration");
+    biopass::withCameraProfile(f, connected({}), &selected);
+    expect(!selected.ir_calibration, "auto-selected camera does not inherit calibration");
+  }
+  {
+    const std::string prefix =
+        "schema_version: 2\nmethods:\n  face:\n    camera_profiles:\n"
+        "    - camera: /dev/video0\n      ir_camera: /dev/video2\n";
+    const auto parsed = biopass::parseConfig(prefix +
+                                             "      ir_area_ratio_tolerance: 1.5\n"
+                                             "      ir_calibration: {rgb_size: [1280, 720], "
+                                             "ir_size: [340, 340], area_ratio: 2.8}\n");
+    expect(parsed && parsed->methods.face.camera_profiles[0].ir_calibration->area_ratio == 2.8f,
+           "calibration without a sample count loads from config");
+    const auto legacy = biopass::parseConfig(prefix +
+                                             "      ir_area_ratio_tolerance: 1.5\n"
+                                             "      ir_calibration: {rgb_size: [1280, 720], "
+                                             "ir_size: [340, 340], area_ratio: 2.8, samples: 7}\n");
+    expect(parsed && legacy &&
+               legacy->methods.face.camera_profiles == parsed->methods.face.camera_profiles,
+           "a legacy sample count does not affect calibration");
+    for (const std::string invalid : {"0", "4", ".nan", ".inf"}) {
+      expect(!biopass::parseConfig(prefix + "      ir_area_ratio_tolerance: " + invalid + "\n"),
+             "invalid tolerance rejects the config: " + invalid);
+    }
+    for (const std::string invalid : {"0", "17", ".nan", ".inf"}) {
+      expect(!biopass::parseConfig(
+                 prefix +
+                 "      ir_calibration: {rgb_size: [1280, 720], ir_size: [340, 340], area_ratio: " +
+                 invalid + "}\n"),
+             "invalid calibration rejects the config: " + invalid);
+    }
+    expect(!biopass::parseConfig(prefix + "      ir_calibration: {rgb_size: [0, 720], ir_size: "
+                                          "[340, 340], area_ratio: 2.8}\n"),
+           "zero frame size rejects the config");
+  }
+
   expect(biopass::isCharDevice("/dev/null"), "isCharDevice: /dev/null");
   expect(!biopass::isCharDevice("/dev"), "isCharDevice: a directory is not");
   expect(!biopass::isCharDevice("/nonexistent/video0"), "isCharDevice: a missing path is not");

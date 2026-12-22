@@ -53,11 +53,15 @@ CameraProfile pickCameraProfile(const FaceMethodConfig& face, const CameraExists
   return {std::nullopt, fallbackIrCamera(face)};
 }
 
-FaceMethodConfig withCameraProfile(FaceMethodConfig face, const CameraExists& exists) {
+FaceMethodConfig withCameraProfile(FaceMethodConfig face, const CameraExists& exists,
+                                   CameraProfile* selected) {
+  CameraProfile picked = pickCameraProfile(face, exists);
+  if (selected) {
+    *selected = picked;
+  }
   if (face.camera_profiles.empty()) {
     return face;
   }
-  CameraProfile picked = pickCameraProfile(face, exists);
   spdlog::debug("FaceAuth: camera profile | camera='{}' ir_camera='{}'",
                 picked.camera.value_or("auto"), picked.ir_camera.value_or(""));
   face.camera = std::move(picked.camera);

@@ -122,7 +122,7 @@ void FaceAuth::noteFailReason(FaceFailReason reason) {
 
 FaceAuth::FaceAuth(const FaceMethodConfig& config, const std::string& username, UserData data,
                    CameraOpener open_camera, CameraShareProbe share_camera)
-    : face_config_(withCameraProfile(config)),
+    : face_config_(withCameraProfile(config, isCharDevice, &camera_profile_)),
       username_(username),
       data_(std::move(data)),
       open_camera_(open_camera ? std::move(open_camera) : CameraOpener(openCameraSession)) {
@@ -371,7 +371,7 @@ AuthResult FaceAuth::attempt(const std::string& username, const AuthConfig& conf
   const bool require_monochrome = irIsMainCamera() || sequential_ir_;
   const bool anti_spoof_passed = checkAntiSpoof(
       face_config_, username, loginFace, detectedImages[0].box, config, data_, antispoof_model_,
-      detector_.get(), ir_session, cancel_signal, require_monochrome);
+      detector_.get(), ir_session, cancel_signal, require_monochrome, camera_profile_);
   if (sequential_ir_) {
     // The next recognition attempt may need to reopen RGB on the same device.
     ir_camera_session_.reset();

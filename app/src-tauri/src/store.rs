@@ -2,7 +2,7 @@
 //! app reads users/<uid> through an ACL. Only `pkexec biopass-store` writes it,
 //! one request per Save. Unsaved changes wait in memory (`PendingState`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State};
 
 use crate::blocking::run_blocking;
-use crate::config::{self, BiopassConfig};
+use crate::config::{self, BiopassConfig, IrCalibration};
 use crate::models::{self, CustomModels};
 use crate::pkexec;
 use crate::system::get_current_username;
@@ -215,9 +215,16 @@ pub fn snapshot() -> Result<Snapshot, String> {
     ))
 }
 
+pub struct IrCalibrationCapture {
+    pub camera: Option<String>,
+    pub ir_camera: Option<String>,
+    pub calibration: IrCalibration,
+}
+
 #[derive(Default)]
 pub struct Pending {
     pub added: Vec<(String, Vec<u8>)>,
+    pub ir_captures: BTreeMap<String, IrCalibrationCapture>,
     pub removed: BTreeSet<String>,
     pub models: Option<CustomModels>,
 }
@@ -231,7 +238,35 @@ struct Sent {
 
 impl Pending {
     fn is_empty(&self) -> bool {
-        self.added.is_empty() && self.removed.is_empty() && self.models.is_none()
+        self.added.is_empty()
+            && self.removed.is_empty()
+            && self.models.is_none()
+            && self.ir_captures.is_empty()
+    }
+
+    pub fn record_ir_calibration(
+        &mut self,
+        name: String,
+        capture: IrCalibrationCapture,
+    ) -> IrCalibration {
+        self.ir_captures.insert(name.clone(), capture);
+        let current = &self.ir_captures[&name];
+        let mut sum = 0.0;
+        let mut count = 0;
+        for capture in self.ir_captures.values() {
+            if capture.camera == current.camera
+                && capture.ir_camera == current.ir_camera
+                && capture.calibration.rgb_size == current.calibration.rgb_size
+                && capture.calibration.ir_size == current.calibration.ir_size
+            {
+                sum += f64::from(capture.calibration.area_ratio);
+                count += 1;
+            }
+        }
+        IrCalibration {
+            area_ratio: (sum / f64::from(count)) as f32,
+            ..current.calibration.clone()
+        }
     }
 
     fn sent(&self) -> Sent {
@@ -246,6 +281,8 @@ impl Pending {
     /// open stays.
     fn forget(&mut self, sent: &Sent) {
         self.added.retain(|(name, _)| !sent.faces.contains(name));
+        self.ir_captures
+            .retain(|name, _| !sent.faces.contains(name));
         self.removed.retain(|name| !sent.removed.contains(name));
         if self.models == sent.models {
             self.models = None;
@@ -566,6 +603,93 @@ mod tests {
         ] {
             assert!(!is_face_name(bad), "{bad}");
         }
+    }
+
+    fn ir_capture(area_ratio: f32) -> IrCalibrationCapture {
+        IrCalibrationCapture {
+            camera: Some("/dev/video0".into()),
+            ir_camera: Some("/dev/video2".into()),
+            calibration: IrCalibration {
+                rgb_size: [1280, 720],
+                ir_size: [340, 340],
+                area_ratio,
+            },
+        }
+    }
+
+    fn record_capture(
+        pending: &mut Pending,
+        name: &str,
+        capture: IrCalibrationCapture,
+    ) -> IrCalibration {
+        crate::face::add_pending_face(&[], pending, name.into(), vec![1]).unwrap();
+        pending.record_ir_calibration(name.into(), capture)
+    }
+
+    #[test]
+    fn one_pair_is_enough_and_new_pairs_refine_the_mean() {
+        let mut pending = Pending::default();
+        let first = record_capture(&mut pending, "one.jpg", ir_capture(2.7));
+        assert_eq!(first.area_ratio, 2.7);
+        let second = record_capture(&mut pending, "two.jpg", ir_capture(2.9));
+        assert!((second.area_ratio - 2.8).abs() < 1e-6);
+        let third = record_capture(&mut pending, "three.jpg", ir_capture(2.8));
+        assert!((third.area_ratio - 2.8).abs() < 1e-6);
+    }
+
+    #[test]
+    fn ir_calibration_keeps_camera_pairs_and_modes_separate() {
+        let mut pending = Pending::default();
+        record_capture(&mut pending, "one.jpg", ir_capture(2.7));
+        let mut other = ir_capture(1.0);
+        other.camera = Some("/dev/video4".into());
+        assert_eq!(
+            record_capture(&mut pending, "other-camera.jpg", other).area_ratio,
+            1.0
+        );
+        let mut other = ir_capture(1.2);
+        other.ir_camera = Some("/dev/video6".into());
+        assert_eq!(
+            record_capture(&mut pending, "other-ir.jpg", other).area_ratio,
+            1.2
+        );
+        let mut other = ir_capture(1.4);
+        other.calibration.rgb_size = [640, 480];
+        assert_eq!(
+            record_capture(&mut pending, "other-rgb-size.jpg", other).area_ratio,
+            1.4
+        );
+        let mut other = ir_capture(1.6);
+        other.calibration.ir_size = [640, 480];
+        assert_eq!(
+            record_capture(&mut pending, "other-ir-size.jpg", other).area_ratio,
+            1.6
+        );
+        let mean = record_capture(&mut pending, "two.jpg", ir_capture(2.9));
+        assert!((mean.area_ratio - 2.8).abs() < 1e-6);
+    }
+
+    #[test]
+    fn ir_calibration_starts_a_new_series_after_save() {
+        let mut pending = Pending::default();
+        record_capture(&mut pending, "one.jpg", ir_capture(2.7));
+        let sent = pending.sent();
+        pending.forget(&sent);
+        assert!(pending.is_empty());
+        let first = record_capture(&mut pending, "two.jpg", ir_capture(1.7));
+        assert_eq!(first.area_ratio, 1.7);
+    }
+
+    #[test]
+    fn ir_captures_made_while_saving_remain_in_the_new_series() {
+        let mut pending = Pending::default();
+        record_capture(&mut pending, "one.jpg", ir_capture(2.0));
+        let sent = pending.sent();
+        record_capture(&mut pending, "two.jpg", ir_capture(2.7));
+        pending.forget(&sent);
+        assert_eq!(pending.ir_captures.len(), 1);
+        let mean = record_capture(&mut pending, "three.jpg", ir_capture(2.9));
+        assert!((mean.area_ratio - 2.8).abs() < 1e-6);
     }
 
     #[test]

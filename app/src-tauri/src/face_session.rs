@@ -12,9 +12,10 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 
 use crate::blocking::run_blocking;
+use crate::config::IrCalibration;
 use crate::face::add_pending_face;
 use crate::models;
-use crate::store::{self, PendingState, MAX_FACE_BYTES};
+use crate::store::{self, IrCalibrationCapture, PendingState, MAX_FACE_BYTES};
 
 const PREVIEW_EVENT: &str = "face-preview-frame";
 const FRAME_INTERVAL_MS: u64 = 33; // ~30fps ceiling
@@ -178,6 +179,8 @@ impl Drop for ChildGuard {
 }
 
 struct PreviewSession {
+    camera: Option<String>,
+    ir_camera: Option<String>,
     child: Arc<ChildGuard>,
     io: Arc<Mutex<ChildIO>>,
     stop: Arc<AtomicBool>,
@@ -357,17 +360,40 @@ fn request_frame<W: Write>(
 
 #[derive(Debug, PartialEq)]
 enum CaptureReply {
-    Face(Vec<u8>),
+    Face(Vec<u8>, Option<IrCalibration>),
     NoFace,
     Failed(String),
 }
 
-/// `CAPTURE` -> `OK <n>\n<n bytes>` | `NO_FACE` | `ERR <msg>`. No file is written.
+fn capture_calibration(line: &str) -> io::Result<Option<IrCalibration>> {
+    let fields: Vec<_> = line.split(' ').collect();
+    if fields.len() == 2 {
+        return Ok(None);
+    }
+    let invalid = || io::Error::new(io::ErrorKind::InvalidData, "invalid IR calibration reply");
+    if fields.len() != 7 {
+        return Err(invalid());
+    }
+    let size = |i: usize| fields[i].parse::<u32>().map_err(|_| invalid());
+    let calibration = IrCalibration {
+        rgb_size: [size(2)?, size(3)?],
+        ir_size: [size(4)?, size(5)?],
+        area_ratio: fields[6].parse().map_err(|_| invalid())?,
+    };
+    if !calibration.is_valid() {
+        return Err(invalid());
+    }
+    Ok(Some(calibration))
+}
+
+/// `CAPTURE` -> `OK <n> [rgb_w rgb_h ir_w ir_h area_ratio]\n<n bytes>` or an error.
 fn request_capture<W: Write>(io: &mut ChildIO<W>, timeout: Duration) -> io::Result<CaptureReply> {
     io.send(b"CAPTURE\n", timeout)?;
     let line = read_reply(&mut io.stdout, is_capture_reply)?;
     if let Some(len) = frame_len(&line) {
-        return read_payload(&mut io.stdout, len, MAX_FACE_BYTES).map(CaptureReply::Face);
+        let calibration = capture_calibration(&line)?;
+        return read_payload(&mut io.stdout, len, MAX_FACE_BYTES)
+            .map(|jpeg| CaptureReply::Face(jpeg, calibration));
     }
     Ok(match line.as_str() {
         "NO_FACE" => CaptureReply::NoFace,
@@ -430,7 +456,10 @@ fn start(
     slot: &Slot,
     detect_model: &str,
     camera: Option<String>,
+    ir_camera: Option<String>,
 ) -> Result<(), String> {
+    let camera = camera.filter(|path| !path.is_empty());
+    let ir_camera = ir_camera.filter(|path| !path.is_empty());
     let mut guard = lock_slot(slot)?;
     // Checked under the slot lock: a test sets its flag before it takes this lock to stop the
     // preview, so a preview can't start between the two and fight it for the camera.
@@ -449,10 +478,13 @@ fn start(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
-    if let Some(cam) = camera.filter(|c| !c.is_empty()) {
+    if let Some(cam) = &camera {
         cmd.arg("--camera").arg(cam);
     }
 
+    if let Some(ir) = &ir_camera {
+        cmd.arg("--ir-camera").arg(ir);
+    }
     let mut child = cmd
         .spawn()
         .map_err(|e| format!("Failed to spawn helper: {e}"))?;
@@ -477,6 +509,8 @@ fn start(
     };
 
     *guard = Some(PreviewSession {
+        camera,
+        ir_camera,
         child,
         io,
         stop,
@@ -485,7 +519,14 @@ fn start(
     Ok(())
 }
 
-fn capture(slot: &Slot) -> Result<Option<Vec<u8>>, String> {
+struct CapturedFace {
+    jpeg: Vec<u8>,
+    camera: Option<String>,
+    ir_camera: Option<String>,
+    ir_calibration: Option<IrCalibration>,
+}
+
+fn capture(slot: &Slot) -> Result<Option<CapturedFace>, String> {
     let guard = lock_slot(slot)?;
     let sess = guard.as_ref().ok_or("No active preview session")?;
     let reply = {
@@ -493,7 +534,17 @@ fn capture(slot: &Slot) -> Result<Option<Vec<u8>>, String> {
         request_capture(&mut io, CAPTURE_TIMEOUT)
     };
     match reply {
-        Ok(CaptureReply::Face(jpeg)) => Ok(Some(jpeg)),
+        Ok(CaptureReply::Face(jpeg, ir_calibration)) => {
+            if sess.ir_camera.is_some() != ir_calibration.is_some() {
+                return Err("The helper returned an unexpected IR calibration result".into());
+            }
+            Ok(Some(CapturedFace {
+                jpeg,
+                camera: sess.camera.clone(),
+                ir_camera: sess.ir_camera.clone(),
+                ir_calibration,
+            }))
+        }
         Ok(CaptureReply::NoFace) => Ok(None),
         Ok(CaptureReply::Failed(msg)) => Err(msg),
         Err(e) => {
@@ -512,10 +563,14 @@ pub async fn start_face_preview(
     state: State<'_, PreviewState>,
     pending: State<'_, PendingState>,
     camera: Option<String>,
+    ir_camera: Option<String>,
 ) -> Result<(), String> {
     let slot = state.0.clone();
     let detect_model = detection_model_sha256(&pending)?;
-    run_blocking(TASK, move || start(&app, &slot, &detect_model, camera)).await
+    run_blocking(TASK, move || {
+        start(&app, &slot, &detect_model, camera, ir_camera)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -524,13 +579,21 @@ pub async fn stop_face_preview(state: State<'_, PreviewState>) -> Result<(), Str
     run_blocking(TASK, move || state.stop()).await
 }
 
+#[derive(Debug, Serialize, specta::Type)]
+pub struct FaceCaptureResult {
+    pub name: String,
+    pub camera: Option<String>,
+    pub ir_camera: Option<String>,
+    pub ir_calibration: Option<IrCalibration>,
+}
+
 #[tauri::command]
 pub async fn capture_face_in_session(
     state: State<'_, PreviewState>,
     pending: State<'_, PendingState>,
-) -> Result<String, String> {
+) -> Result<FaceCaptureResult, String> {
     let slot = state.0.clone();
-    let jpeg = run_blocking(TASK, move || capture(&slot))
+    let captured = run_blocking(TASK, move || capture(&slot))
         .await?
         .ok_or("No face detected. Please position your face in front of the camera.")?;
 
@@ -540,8 +603,24 @@ pub async fn capture_face_in_session(
         .as_millis();
     let name = face_file_name(ts);
     let saved = store::snapshot()?.faces;
-    add_pending_face(&saved, &mut pending.lock(), name.clone(), jpeg)?;
-    Ok(name)
+    let mut pending = pending.lock();
+    add_pending_face(&saved, &mut pending, name.clone(), captured.jpeg)?;
+    let ir_calibration = captured.ir_calibration.map(|calibration| {
+        pending.record_ir_calibration(
+            name.clone(),
+            IrCalibrationCapture {
+                camera: captured.camera.clone(),
+                ir_camera: captured.ir_camera.clone(),
+                calibration,
+            },
+        )
+    });
+    Ok(FaceCaptureResult {
+        name,
+        camera: captured.camera,
+        ir_camera: captured.ir_camera,
+        ir_calibration,
+    })
 }
 
 #[cfg(test)]
@@ -687,7 +766,7 @@ mod tests {
         let mut io = io_with(b"noise\nOK 5\nab\ncdNO_FACE\n");
         assert_eq!(
             request_capture(&mut io, T).unwrap(),
-            CaptureReply::Face(b"ab\ncd".to_vec())
+            CaptureReply::Face(b"ab\ncd".to_vec(), None)
         );
         // No path is sent: the helper writes no file.
         assert_eq!(io.stdin, b"CAPTURE\n");
@@ -701,6 +780,32 @@ mod tests {
         );
         let mut io = io_with(b"OK\n");
         assert!(request_capture(&mut io, T).is_err());
+    }
+
+    #[test]
+    fn capture_reads_calibration_without_consuming_the_next_reply() {
+        let mut io = io_with(b"OK 3 1280 720 340 340 2.8\nabcNO_FACE\n");
+        assert_eq!(
+            request_capture(&mut io, T).unwrap(),
+            CaptureReply::Face(
+                b"abc".to_vec(),
+                Some(IrCalibration {
+                    rgb_size: [1280, 720],
+                    ir_size: [340, 340],
+                    area_ratio: 2.8,
+                })
+            )
+        );
+        assert_eq!(request_capture(&mut io, T).unwrap(), CaptureReply::NoFace);
+        for header in [
+            "OK 3 1280 720",
+            "OK 3 1280 720 340 340 NaN",
+            "OK 3 1280 720 340 340 inf",
+            "OK 3 0 720 340 340 2.8",
+            "OK 3 1280 720 340 340 2.8 junk",
+        ] {
+            assert!(capture_calibration(header).is_err(), "{header}");
+        }
     }
 
     #[test]

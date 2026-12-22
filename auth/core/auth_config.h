@@ -51,11 +51,29 @@ struct AntiSpoofingConfig {
   int ir_presence_timeout_ms = 1500;
 };
 
+inline constexpr float kMinIrAreaRatio = 0.0625f;
+inline constexpr float kMaxIrAreaRatio = 16.0f;
+inline constexpr float kMinIrAreaRatioTolerance = 1.0f;
+inline constexpr float kMaxIrAreaRatioTolerance = 3.0f;
+inline constexpr float kDefaultIrAreaRatioTolerance = 2.0f;
+
+struct IrCalibration {
+  std::array<uint32_t, 2> rgb_size{};
+  std::array<uint32_t, 2> ir_size{};
+  float area_ratio = 1.0f;
+
+  bool operator==(const IrCalibration&) const = default;
+};
+
+bool validIrCalibration(const IrCalibration& calibration);
+
 struct CameraProfile {
   std::optional<std::string> camera = std::nullopt;
   std::optional<std::string> ir_camera = std::nullopt;
   // Anyone who plugs in a device matching `camera` then skips the IR check.
   bool allow_without_ir = false;
+  std::optional<IrCalibration> ir_calibration;
+  std::optional<float> ir_area_ratio_tolerance;
 
   bool operator==(const CameraProfile&) const = default;
 };

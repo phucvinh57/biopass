@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import type { FaceCaptureResult_Serialize } from "@/bindings";
 import { cmd } from "@/commands";
 import type { FaceEntry } from "@/types/config";
 
-export function useFaceImages() {
+export function useFaceImages(
+  onCapture: (result: FaceCaptureResult_Serialize) => void,
+) {
   const [faceImages, setFaceImages] = useState<FaceEntry[]>([]);
 
   // Stable identity: the effect depends on it, so a new function per render would loop.
@@ -22,7 +25,8 @@ export function useFaceImages() {
 
   async function capture() {
     try {
-      await cmd.face.captureInSession();
+      const captured = await cmd.face.captureInSession();
+      onCapture(captured);
       toast.success("Face captured. Save to enroll it.");
       await loadFaceImages();
     } catch (err) {

@@ -5,8 +5,11 @@ function listImages() {
   return commands.listFaces();
 }
 
-async function startPreview(camera?: string | null): Promise<void> {
-  await commands.startFacePreview(camera ?? null);
+async function startPreview(
+  camera?: string | null,
+  irCamera?: string | null,
+): Promise<void> {
+  await commands.startFacePreview(camera ?? null, irCamera ?? null);
 }
 
 async function stopPreview(): Promise<void> {

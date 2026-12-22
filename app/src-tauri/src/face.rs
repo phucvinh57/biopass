@@ -56,6 +56,7 @@ pub fn add_pending_face(
 fn remove_face(saved: &[String], pending: &mut Pending, name: &str) -> Result<(), String> {
     if let Some(i) = pending.added.iter().position(|(n, _)| n == name) {
         pending.added.remove(i);
+        pending.ir_captures.remove(name);
         return Ok(());
     }
     if !saved.iter().any(|n| n == name) {
@@ -125,7 +126,20 @@ mod tests {
     fn removing_a_capture_forgets_it() {
         let mut pending = Pending::default();
         add_pending_face(&saved(), &mut pending, "face_1.jpg".into(), vec![1]).unwrap();
+        pending.record_ir_calibration(
+            "face_1.jpg".into(),
+            crate::store::IrCalibrationCapture {
+                camera: Some("/dev/video0".into()),
+                ir_camera: Some("/dev/video2".into()),
+                calibration: crate::config::IrCalibration {
+                    rgb_size: [1280, 720],
+                    ir_size: [340, 340],
+                    area_ratio: 2.8,
+                },
+            },
+        );
         remove_face(&saved(), &mut pending, "face_1.jpg").unwrap();
+        assert!(pending.ir_captures.is_empty());
         assert!(pending.added.is_empty());
         assert!(pending.removed.is_empty());
     }

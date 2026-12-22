@@ -27,6 +27,7 @@
 #include "auth_deadline.h"
 #include "auth_manager.h"
 #include "authtok_channel.h"
+#include "capture_policy.h"
 #include "common/camera_capture.h"
 #include "detection/face_detection.h"
 #include "face_auth.h"
@@ -34,6 +35,7 @@
 #include "fs_user.h"
 #include "helper_exit.h"
 #include "image_io.h"
+#include "ir_camera_as.h"
 #include "keyring_services.h"
 #include "passwd_entry.h"
 #include "sealed_file.h"
@@ -296,14 +298,15 @@ void replyFrame(biopass::ICameraCaptureSession& session, FaceDetection* detector
   replyJpeg(header.str(), jpeg);
 }
 
-// CAPTURE: the largest face, cropped.
-void replyCapture(biopass::ICameraCaptureSession& session, FaceDetection* detector,
-                  std::vector<uint8_t>& jpeg) {
+// CAPTURE: the largest face, plus camera geometry when IR was requested.
+void replyCapture(std::unique_ptr<biopass::ICameraCaptureSession>& session,
+                  const std::optional<std::string>& camera, const std::string& ir_camera,
+                  FaceDetection* detector, std::vector<uint8_t>& jpeg) {
   if (detector == nullptr) {
     replyLine("ERR detection model not loaded");
     return;
   }
-  ImageRGB img = session.capture();
+  ImageRGB img = session->capture();
   if (img.empty()) {
     replyLine("ERR capture failed");
     return;
@@ -317,7 +320,44 @@ void replyCapture(biopass::ICameraCaptureSession& session, FaceDetection* detect
     replyLine("ERR jpeg encode failed");
     return;
   }
-  replyJpeg("OK " + std::to_string(jpeg.size()), jpeg);
+  std::ostringstream header;
+  header << "OK " << jpeg.size();
+  if (!ir_camera.empty()) {
+    if (faces.size() != 1) {
+      replyLine("ERR IR calibration needs exactly one face in the RGB image");
+      return;
+    }
+    const bool direct = biopass::shareLibcameraCamera(camera, ir_camera);
+    session.reset();
+    auto ir_session =
+        biopass::openCameraSession(ir_camera,
+                                   direct ? biopass::CameraCaptureFormat::DirectV4L2Grey
+                                          : biopass::CameraCaptureFormat::V4L2Grey,
+                                   biopass::kIrCaptureWarmupFrames, biopass::kIrCaptureTimeoutMs);
+    if (!ir_session || !ir_session->isOpen()) {
+      replyLine("ERR failed to open IR camera for calibration");
+      return;
+    }
+    ImageRGB ir = ir_session->capture();
+    if (ir.empty() || (direct && !biopass::isMonochrome(ir))) {
+      replyLine("ERR IR calibration needs a usable monochrome IR image");
+      return;
+    }
+    auto ir_faces = detector->inference(ir);
+    if (ir_faces.size() != 1) {
+      replyLine("ERR IR calibration needs exactly one face in the IR image");
+      return;
+    }
+    const auto calibration = biopass::calibrateIrBox(faces[0].box, img.width, img.height,
+                                                     ir_faces[0].box, ir.width, ir.height);
+    if (!calibration) {
+      replyLine("ERR IR calibration failed; keep your face still and centred");
+      return;
+    }
+    header << " " << img.width << " " << img.height << " " << ir.width << " " << ir.height << " "
+           << calibration->area_ratio;
+  }
+  replyJpeg(header.str(), jpeg);
 }
 
 }  // namespace
@@ -326,12 +366,14 @@ void replyCapture(biopass::ICameraCaptureSession& session, FaceDetection* detect
 //   FRAME          -> OK <byte_count> <w> <h> <n> [<x1> <y1> <x2> <y2>]*n\n<bytes>
 //                     | ERR <msg>\n  (n face boxes, largest first; 0 without a model)
 //   CAPTURE        -> detect + crop the face, as a JPEG:
-//                     OK <byte_count>\n<bytes> | NO_FACE\n | ERR <msg>\n
+//                     OK <byte_count> [rgb_w rgb_h ir_w ir_h area_ratio]\n<bytes>
+//                     | NO_FACE\n | ERR <msg>\n
 //   QUIT           -> exit
 // A captured face goes back over stdout, never into a file, so nothing the
 // user's other processes can write sits between the capture and
 // biopass-store.
-int previewSession(const std::string& cameraPath, const std::string& modelSha256, int jpegQuality) {
+int previewSession(const std::string& cameraPath, const std::string& irCameraPath,
+                   const std::string& modelSha256, int jpegQuality) {
   std::optional<std::string> deviceOpt;
   if (!cameraPath.empty()) {
     deviceOpt = cameraPath;
@@ -372,10 +414,17 @@ int previewSession(const std::string& cameraPath, const std::string& modelSha256
       break;
     }
 
+    if (!session || !session->isOpen()) {
+      session = biopass::openCameraSession(deviceOpt);
+      if (!session || !session->isOpen()) {
+        replyLine("ERR failed to reopen camera");
+        continue;
+      }
+    }
     if (line == "FRAME") {
       replyFrame(*session, faceDetector.get(), jpegQuality, jpegBuf);
     } else if (line == "CAPTURE") {
-      replyCapture(*session, faceDetector.get(), jpegBuf);
+      replyCapture(session, deviceOpt, irCameraPath, faceDetector.get(), jpegBuf);
     } else {
       replyLine("ERR unknown command");
     }
@@ -546,10 +595,12 @@ int main(int argc, char** argv) {
   auto preview_cmd = app.add_subcommand(
       "preview-session",
       "Long-running camera session: streams JPEG frames + handles capture via stdin/stdout");
-  std::string previewCameraPath, previewModelSha256;
+  std::string previewCameraPath, previewIrCameraPath, previewModelSha256;
   int previewQuality = 70;
   preview_cmd->add_option("--camera,-c", previewCameraPath,
                           "Camera device path (e.g. /dev/video0). Empty = auto-select first.");
+  preview_cmd->add_option("--ir-camera", previewIrCameraPath,
+                          "IR camera used to calibrate each CAPTURE; omitted = RGB only");
   preview_cmd->add_option("--model-sha256", previewModelSha256,
                           "SHA-256 of the detection model in /var/lib/biopass/models "
                           "(required for the CAPTURE command)");
@@ -585,7 +636,8 @@ int main(int argc, char** argv) {
   }
 
   if (app.got_subcommand(preview_cmd)) {
-    return previewSession(previewCameraPath, previewModelSha256, previewQuality);
+    return previewSession(previewCameraPath, previewIrCameraPath, previewModelSha256,
+                          previewQuality);
   }
 
   if (app.got_subcommand(test_login_cmd)) {

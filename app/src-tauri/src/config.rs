@@ -73,6 +73,30 @@ pub struct CameraProfile {
     pub ir_camera: Option<String>,
     /// Anyone who plugs in a device matching `camera` skips the IR check.
     pub allow_without_ir: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ir_calibration: Option<IrCalibration>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[specta(type = Option<specta_typescript::Number>)]
+    pub ir_area_ratio_tolerance: Option<f32>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Type)]
+pub struct IrCalibration {
+    pub rgb_size: [u32; 2],
+    pub ir_size: [u32; 2],
+    #[specta(type = specta_typescript::Number)]
+    pub area_ratio: f32,
+}
+
+impl IrCalibration {
+    pub(crate) fn is_valid(&self) -> bool {
+        self.rgb_size
+            .iter()
+            .chain(&self.ir_size)
+            .all(|&size| (1..=16384).contains(&size))
+            && (CONFIG_LIMITS.ir_area_ratio.min..=CONFIG_LIMITS.ir_area_ratio.max)
+                .contains(&self.area_ratio)
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Type)]
@@ -205,8 +229,8 @@ pub struct Range<T> {
 }
 
 /// Exported as CONFIG_LIMITS and to auth/test/config/limits.yaml, which the
-/// config_golden ctest checks against auth/core/auth_config.h. Minima other
-/// than the threshold's are the app's own: the helper only clamps from above.
+/// config_golden ctest checks against auth/core/auth_config.h. Some retry and
+/// timeout minima are app-only: the helper clamps those from above.
 #[derive(Debug, Serialize, Clone, Copy, PartialEq)]
 pub struct ConfigLimits {
     pub face_retries: Range<u32>,
@@ -216,6 +240,8 @@ pub struct ConfigLimits {
     pub fingerprint_retries: Range<u32>,
     pub fingerprint_timeout_ms: Range<u32>,
     pub threshold: Range<f32>,
+    pub ir_area_ratio: Range<f32>,
+    pub ir_area_ratio_tolerance: Range<f32>,
 }
 
 pub const CONFIG_LIMITS: ConfigLimits = ConfigLimits {
@@ -226,6 +252,11 @@ pub const CONFIG_LIMITS: ConfigLimits = ConfigLimits {
     fingerprint_retries: Range { min: 1, max: 5 },
     fingerprint_timeout_ms: Range { min: 1, max: 10000 },
     threshold: Range { min: 0.0, max: 1.0 },
+    ir_area_ratio: Range {
+        min: 0.0625,
+        max: 16.0,
+    },
+    ir_area_ratio_tolerance: Range { min: 1.0, max: 3.0 },
 };
 
 /// So a hand-edited config.yaml shows what the helper actually applies.
@@ -296,6 +327,22 @@ pub(crate) fn parse_config(content: &str) -> Result<BiopassConfig, String> {
 
     let mut config: BiopassConfig = yaml_serde::from_value(value)
         .map_err(|e| format!("config.yaml has an invalid value: {}", e))?;
+    for profile in &config.methods.face.camera_profiles {
+        if let Some(calibration) = &profile.ir_calibration {
+            if !calibration.is_valid()
+                || profile.camera.as_ref().is_none_or(String::is_empty)
+                || profile.ir_camera.as_ref().is_none_or(String::is_empty)
+            {
+                return Err("config.yaml has an invalid IR calibration".into());
+            }
+        }
+        if profile.ir_area_ratio_tolerance.is_some_and(|tolerance| {
+            !(CONFIG_LIMITS.ir_area_ratio_tolerance.min..=CONFIG_LIMITS.ir_area_ratio_tolerance.max)
+                .contains(&tolerance)
+        }) {
+            return Err("config.yaml has an invalid IR area ratio tolerance".into());
+        }
+    }
     clamp_limits(&mut config.methods);
     Ok(config)
 }
@@ -473,16 +520,60 @@ mod tests {
                 camera: Some("/dev/v4l/by-id/usb-Dock-video-index0".to_string()),
                 ir_camera: None,
                 allow_without_ir: true,
+                ..Default::default()
             },
             CameraProfile {
                 camera: Some("/dev/v4l/by-path/pci-0-usb-0:8:1.0-video-index0".to_string()),
                 ir_camera: Some("/dev/video2".to_string()),
                 allow_without_ir: false,
+                ..Default::default()
             },
             CameraProfile::default(),
         ];
         let yaml = yaml_serde::to_string(&config).unwrap();
 
+        assert_eq!(parse_config(&yaml).unwrap(), config);
+    }
+
+    #[test]
+    fn ir_calibration_round_trips_and_rejects_invalid_values() {
+        let prefix = format!(
+            "schema_version: {CURRENT_SCHEMA_VERSION}\nmethods:\n  face:\n    camera_profiles:\n    - camera: /dev/video0\n      ir_camera: /dev/video2\n"
+        );
+        let yaml = format!("{prefix}      ir_area_ratio_tolerance: 1.5\n      ir_calibration: {{rgb_size: [1280, 720], ir_size: [340, 340], area_ratio: 2.8}}\n");
+        let config = parse_config(&yaml).unwrap();
+        assert_eq!(parse_config(&to_yaml(&config).unwrap()).unwrap(), config);
+        assert_eq!(
+            config.methods.face.camera_profiles[0]
+                .ir_calibration
+                .as_ref()
+                .unwrap()
+                .area_ratio,
+            2.8
+        );
+        for value in ["0", "4", ".nan", ".inf"] {
+            assert!(
+                parse_config(&format!("{prefix}      ir_area_ratio_tolerance: {value}\n")).is_err()
+            );
+        }
+        for (size, ratio) in [
+            ("0", "2.8"),
+            ("1280", ".nan"),
+            ("1280", ".inf"),
+            ("1280", "17"),
+        ] {
+            let yaml = format!("{prefix}      ir_calibration: {{rgb_size: [{size}, 720], ir_size: [340, 340], area_ratio: {ratio}}}\n");
+            assert!(parse_config(&yaml).is_err());
+        }
+    }
+
+    #[test]
+    fn old_ir_sample_count_loads_but_is_not_saved() {
+        let config = parse_config(&format!(
+            "schema_version: {CURRENT_SCHEMA_VERSION}\nmethods:\n  face:\n    camera_profiles:\n    - camera: /dev/video0\n      ir_camera: /dev/video2\n      ir_calibration: {{rgb_size: [1280, 720], ir_size: [340, 340], area_ratio: 2.8, samples: 7}}\n"
+        )).unwrap();
+        let yaml = to_yaml(&config).unwrap();
+        assert!(!yaml.contains("samples"));
         assert_eq!(parse_config(&yaml).unwrap(), config);
     }
 
@@ -566,6 +657,7 @@ mod tests {
                 camera: Some("/dev/video0".to_string()),
                 ir_camera: None,
                 allow_without_ir: false,
+                ..Default::default()
             }]
         );
     }

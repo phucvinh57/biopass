@@ -129,13 +129,18 @@ function CameraProfileRow({
             <VideoDeviceSelect
               id={`profile-camera-${index}`}
               value={profile?.camera}
-              onChange={(value) =>
+              onChange={(value) => {
+                setValue(
+                  `methods.face.camera_profiles.${index}.ir_calibration`,
+                  undefined,
+                  FIELD_UPDATE,
+                );
                 setValue(
                   `methods.face.camera_profiles.${index}.camera`,
                   value,
                   FIELD_UPDATE,
-                )
-              }
+                );
+              }}
               videoDevices={videoDevices}
               unavailableLabel="Camera not connected"
               placeholder="Select camera"
@@ -159,6 +164,11 @@ function CameraProfileRow({
                   onAskNoIr(index);
                   return;
                 }
+                setValue(
+                  `methods.face.camera_profiles.${index}.ir_calibration`,
+                  undefined,
+                  FIELD_UPDATE,
+                );
                 setValue(
                   `methods.face.camera_profiles.${index}.ir_camera`,
                   value,
@@ -254,6 +264,7 @@ function NoIrConfirmDialog({
               if (profileIndex !== null) {
                 const base =
                   `methods.face.camera_profiles.${profileIndex}` as const;
+                setValue(`${base}.ir_calibration`, undefined, FIELD_UPDATE);
                 setValue(`${base}.ir_camera`, null, FIELD_UPDATE);
                 setValue(`${base}.allow_without_ir`, true, FIELD_UPDATE);
               }

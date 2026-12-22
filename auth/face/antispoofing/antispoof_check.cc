@@ -81,7 +81,8 @@ bool checkAntiSpoof(const FaceMethodConfig& face_config, const std::string& user
                     const ImageRGB& frame, const Box& face_box, const AuthConfig& config,
                     const UserData& data, SessionEngine<FaceAntiSpoofing>& ai_model,
                     FaceDetection* shared_detector, ICameraCaptureSession* ir_camera_session,
-                    const std::atomic<bool>* cancel, bool require_monochrome) {
+                    const std::atomic<bool>* cancel, bool require_monochrome,
+                    const CameraProfile& camera_profile) {
   const bool ai_enabled = face_config.anti_spoofing.enable;
   const bool ir_enabled = face_config.anti_spoofing.ir_camera.has_value() &&
                           !face_config.anti_spoofing.ir_camera->empty();
@@ -126,15 +127,15 @@ bool checkAntiSpoof(const FaceMethodConfig& face_config, const std::string& user
     const int rgb_w = frame.width;
     const int rgb_h = frame.height;
     tasks.push_back(make_task(
-        "IR", std::async(std::launch::async, [ir_camera_path, shared_detector, username_copy,
-                                              debug_enabled, rgb_box, rgb_w, rgb_h, warmup_delay_ms,
-                                              presence_timeout_ms, ir_camera_session_ptr, cancel,
-                                              require_monochrome]() {
-          return checkAntispoofByIRCamera(ir_camera_path, shared_detector, username_copy,
-                                          debug_enabled, rgb_box, rgb_w, rgb_h,
-                                          ir_camera_session_ptr, warmup_delay_ms,
-                                          presence_timeout_ms, cancel, require_monochrome);
-        })));
+        "IR", std::async(std::launch::async,
+                         [ir_camera_path, shared_detector, username_copy, debug_enabled, rgb_box,
+                          rgb_w, rgb_h, warmup_delay_ms, presence_timeout_ms, ir_camera_session_ptr,
+                          cancel, require_monochrome, camera_profile]() {
+                           return checkAntispoofByIRCamera(
+                               ir_camera_path, shared_detector, username_copy, debug_enabled,
+                               rgb_box, rgb_w, rgb_h, ir_camera_session_ptr, warmup_delay_ms,
+                               presence_timeout_ms, cancel, require_monochrome, camera_profile);
+                         })));
   }
 
   bool all_passed = true;
