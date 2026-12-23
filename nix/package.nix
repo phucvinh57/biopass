@@ -46,11 +46,11 @@ in
 
 stdenv.mkDerivation rec {
   pname = "biopass";
-  version = "2.2.0";
+  version = "2.2.1";
 
   src = fetchurl {
     url = "https://github.com/phucvinh57/biopass/releases/download/${version}/biopass_${version}_amd64.deb";
-    hash = "sha256-7fAr60owLWT//Nr3NgJsna875XJ+BSud3nIFAciSdCQ=";
+    hash = "sha256-aEllBhZhgrcpOzrMd37rktRgxtLCoC/KYkvDGGAejtE=";
   };
 
   nativeBuildInputs = [ dpkg autoPatchelfHook wrapGAppsHook3 ];
