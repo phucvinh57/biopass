@@ -34,6 +34,33 @@ bool irBoxMatchesRgb(const Box& rgb, int rgb_w, int rgb_h, const Box& ir, int ir
 std::optional<IrCalibration> calibrateIrBox(const Box& rgb, int rgb_w, int rgb_h, const Box& ir,
                                             int ir_w, int ir_h);
 
+enum class IrCalibrationStatus {
+  Ok,
+  UnusableImage,
+  NeedSingleFace,
+  GeometryMismatch,
+  DetectionFailed,
+};
+
+struct IrCalibrationAttempt {
+  IrCalibrationStatus status = IrCalibrationStatus::UnusableImage;
+  std::optional<IrCalibration> calibration;
+};
+
+using IrDetectFn = std::function<std::vector<Detection>(const ImageRGB&)>;
+
+// Captures from an open IR session without a fixed warmup sleep, retrying up
+// to `presence_timeout_ms` for strobing or auto-exposure-ramping IR emitters,
+// and computes the RGB/IR face-area calibration. When `require_monochrome` is
+// true, initial colour transition frames are retried only during the leading
+// `settle_timeout_ms` window (clamped to `presence_timeout_ms`); colour frames
+// after that window or after any monochrome frame fail closed immediately.
+IrCalibrationAttempt calibrateIrFromSession(ICameraCaptureSession& session,
+                                            const IrDetectFn& detect, const Box& rgb_box, int rgb_w,
+                                            int rgb_h, bool require_monochrome,
+                                            int settle_timeout_ms = 300,
+                                            int presence_timeout_ms = 1500);
+
 // NOT a liveness detector: a printed photo held at the right spot can pass. It checks
 // that a face is present in the IR frame at the expected position and size relative to the RGB
 // face, which rejects a blank frame or a face that only exists in the RGB stream.
@@ -51,7 +78,6 @@ bool checkAntispoofByIRCamera(const std::string& ir_camera_path, FaceDetection* 
                               bool require_monochrome = false, const CameraProfile& profile = {});
 
 // Same check with the face detector injected, so tests can fake it.
-using IrDetectFn = std::function<std::vector<Detection>(const ImageRGB&)>;
 bool checkIrPresenceAndPosition(const std::string& ir_camera_path, const IrDetectFn& detect,
                                 const std::string& username, bool debug, const Box& rgb_box,
                                 int rgb_w, int rgb_h, ICameraCaptureSession* session,

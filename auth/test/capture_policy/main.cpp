@@ -5,6 +5,7 @@
 #include <optional>
 #include <vector>
 
+#include "capture_loop.h"
 #include "capture_policy.h"
 
 namespace {
@@ -151,6 +152,88 @@ void testMonochrome() {
   expect(!isMonochrome(ImageRGB()), "empty frame is not monochrome");
 }
 
+void testCaptureBestFrame() {
+  struct FakeSource {
+    using Frame = size_t;
+    std::vector<ImageRGB> frames;
+    size_t pos = 0;
+
+    bool next(Frame& frame) {
+      if (pos >= frames.size()) {
+        return false;
+      }
+      frame = pos++;
+      return true;
+    }
+    bool requeue(const Frame&) { return true; }
+    bool read(const Frame& frame, ImageRGB& out) {
+      out = frames[frame];
+      return true;
+    }
+    bool isOpen() const { return true; }
+  };
+
+  // A bright colour transition frame loses to a trailing well-exposed monochrome IR run.
+  FakeSource transition{
+      {filled(200, 80, 150), filled(30, 30, 30), filled(0, 0, 0), filled(60, 60, 60)}};
+  const auto picked = biopass::captureBestFrame(transition, 0, 4, "fake-ir");
+  expect(isMonochrome(picked.image) && meanLuma(picked.image) == 60.0,
+         "captureBestFrame: prefers trailing monochrome over earlier colour transition frame");
+
+  // When every sample is colour (a real RGB camera), a colour frame is still returned.
+  FakeSource all_colour{
+      {filled(200, 150, 120), filled(180, 130, 100), filled(210, 160, 130), filled(190, 140, 110)}};
+  const auto colour_out = biopass::captureBestFrame(all_colour, 0, 4, "fake-rgb");
+  expect(!colour_out.image.empty() && !isMonochrome(colour_out.image),
+         "captureBestFrame: all-colour burst still returns colour so callers fail closed");
+
+  // A genuine RGB camera starting up dark/dim -> colour must NOT return the startup frame.
+  FakeSource rgb_dark_startup{
+      {filled(0, 0, 0), filled(180, 130, 100), filled(200, 150, 120), filled(190, 140, 110)}};
+  const auto dark_start = biopass::captureBestFrame(rgb_dark_startup, 0, 4, "fake-rgb-dark");
+  expect(!dark_start.image.empty() && !isMonochrome(dark_start.image),
+         "captureBestFrame: dark startup frame cannot override trailing colour frames");
+
+  FakeSource rgb_dim_ramp{
+      {filled(15, 14, 14), filled(25, 24, 23), filled(180, 130, 100), filled(200, 150, 120)}};
+  const auto dim_ramp = biopass::captureBestFrame(rgb_dim_ramp, 0, 4, "fake-rgb-ramp");
+  expect(!dim_ramp.image.empty() && !isMonochrome(dim_ramp.image),
+         "captureBestFrame: dim AE-ramp frames cannot override trailing colour frames");
+
+  // Two consecutive trailing monochrome frames win over earlier colour transition frames.
+  FakeSource two_mono_tail{
+      {filled(200, 80, 150), filled(180, 90, 140), filled(30, 30, 30), filled(55, 55, 55)}};
+  const auto two_tail = biopass::captureBestFrame(two_mono_tail, 0, 4, "fake-ir-two-tail");
+  expect(isMonochrome(two_tail.image) && meanLuma(two_tail.image) == 55.0,
+         "captureBestFrame: two trailing monochrome frames override earlier colour transition");
+
+  // A single trailing monochrome flicker frame cannot override earlier colour frames.
+  FakeSource single_mono_tail{
+      {filled(200, 150, 120), filled(190, 140, 110), filled(180, 130, 100), filled(20, 20, 20)}};
+  const auto single_tail = biopass::captureBestFrame(single_mono_tail, 0, 4, "fake-rgb-flicker");
+  expect(!single_tail.image.empty() && !isMonochrome(single_tail.image),
+         "captureBestFrame: single trailing monochrome frame cannot mask colour stream");
+
+  // A trailing pure-black or clipped-white run cannot mask an earlier colour stream.
+  FakeSource trailing_black{
+      {filled(200, 150, 120), filled(190, 140, 110), filled(0, 0, 0), filled(0, 0, 0)}};
+  const auto black_tail = biopass::captureBestFrame(trailing_black, 0, 4, "fake-rgb-tail-black");
+  expect(!black_tail.image.empty() && !isMonochrome(black_tail.image),
+         "captureBestFrame: trailing black frames cannot mask colour stream");
+
+  FakeSource trailing_clipped{
+      {filled(200, 150, 120), filled(190, 140, 110), filled(252, 250, 249), filled(252, 250, 249)}};
+  const auto white_tail = biopass::captureBestFrame(trailing_clipped, 0, 4, "fake-rgb-tail-white");
+  expect(!white_tail.image.empty() && !isMonochrome(white_tail.image),
+         "captureBestFrame: trailing clipped-white frames cannot mask colour stream");
+
+  // All-monochrome black or overexposed bursts still return a monochrome frame as before.
+  FakeSource all_black{{filled(0, 0, 0), filled(0, 0, 0), filled(0, 0, 0), filled(0, 0, 0)}};
+  const auto black_only = biopass::captureBestFrame(all_black, 0, 4, "fake-ir-black");
+  expect(!black_only.image.empty() && isMonochrome(black_only.image),
+         "captureBestFrame: all-black IR burst still returns frame");
+}
+
 }  // namespace
 
 int main() {
@@ -160,5 +243,6 @@ int main() {
   testIrScore();
   testMeanLuma();
   testMonochrome();
+  testCaptureBestFrame();
   return g_failures == 0 ? 0 : 1;
 }

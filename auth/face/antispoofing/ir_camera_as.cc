@@ -87,6 +87,75 @@ std::optional<IrCalibration> calibrateIrBox(const Box& rgb, int rgb_w, int rgb_h
   return validIrCalibration(calibration) ? std::optional(calibration) : std::nullopt;
 }
 
+IrCalibrationAttempt calibrateIrFromSession(ICameraCaptureSession& session,
+                                            const IrDetectFn& detect, const Box& rgb_box, int rgb_w,
+                                            int rgb_h, bool require_monochrome,
+                                            int settle_timeout_ms, int presence_timeout_ms) {
+  if (!validBox(rgb_box, rgb_w, rgb_h)) {
+    return {IrCalibrationStatus::GeometryMismatch, std::nullopt};
+  }
+  if (!session.isOpen()) {
+    return {IrCalibrationStatus::UnusableImage, std::nullopt};
+  }
+
+  const auto start = std::chrono::steady_clock::now();
+  const int total_ms = std::max(0, presence_timeout_ms);
+  const int settle_ms = std::min(std::max(0, settle_timeout_ms), total_ms);
+  const auto settle_deadline = start + std::chrono::milliseconds(settle_ms);
+  const auto deadline = start + std::chrono::milliseconds(total_ms);
+  bool saw_usable_image = false;
+  bool saw_single_face = false;
+
+  do {
+    if (!session.isOpen()) {
+      break;
+    }
+    ImageRGB ir = session.capture();
+    if (ir.empty()) {
+      continue;
+    }
+    if (require_monochrome && !isMonochrome(ir)) {
+      if (!saw_usable_image && std::chrono::steady_clock::now() < settle_deadline) {
+        continue;
+      }
+      spdlog::warn(
+          "FaceAuth: IR calibration FAILED — IR camera delivers colour frames (chroma={:.1f})",
+          meanChroma(ir));
+      return {IrCalibrationStatus::UnusableImage, std::nullopt};
+    }
+    saw_usable_image = true;
+
+    std::vector<Detection> ir_faces;
+    try {
+      ir_faces = detect(ir);
+    } catch (const std::exception& e) {
+      spdlog::error("FaceAuth: IR calibration — exception during detection: {}", e.what());
+      return {IrCalibrationStatus::DetectionFailed, std::nullopt};
+    }
+    if (ir_faces.empty()) {
+      continue;
+    }
+    if (ir_faces.size() > 1) {
+      return {IrCalibrationStatus::NeedSingleFace, std::nullopt};
+    }
+
+    saw_single_face = true;
+    const auto calibration =
+        calibrateIrBox(rgb_box, rgb_w, rgb_h, ir_faces[0].box, ir.width, ir.height);
+    if (calibration) {
+      return {IrCalibrationStatus::Ok, calibration};
+    }
+  } while (std::chrono::steady_clock::now() < deadline);
+
+  if (saw_single_face) {
+    return {IrCalibrationStatus::GeometryMismatch, std::nullopt};
+  }
+  if (saw_usable_image) {
+    return {IrCalibrationStatus::NeedSingleFace, std::nullopt};
+  }
+  return {IrCalibrationStatus::UnusableImage, std::nullopt};
+}
+
 bool checkAntispoofByIRCamera(const std::string& device_path, FaceDetection* detector,
                               const std::string& username, bool debug, const Box& rgb_box,
                               int rgb_w, int rgb_h, ICameraCaptureSession* session,

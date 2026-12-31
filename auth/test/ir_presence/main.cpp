@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstdio>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -179,6 +180,179 @@ void testCaptureLoop() {
       "degenerate RGB box: fails without capturing");
 }
 
+void testCalibrationSession() {
+  using biopass::Box;
+  using biopass::calibrateIrFromSession;
+  using biopass::IrCalibrationStatus;
+
+  // Starts immediately without a fixed warmup sleep and retries until a face appears.
+  IrFrameSession ramp;
+  int detect_calls = 0;
+  const biopass::IrDetectFn delayed_face = [&](const ImageRGB& frame) {
+    ++detect_calls;
+    if (detect_calls < 3) {
+      return std::vector<biopass::Detection>{};
+    }
+    return std::vector<biopass::Detection>{
+        biopass::Detection(0.9f, Box(250, 100, 350, 220), frame)};
+  };
+  const auto t0 = std::chrono::steady_clock::now();
+  const auto ok = calibrateIrFromSession(ramp, delayed_face, kRgbBox, kRgbW, kRgbH, true, 300, 500);
+  const auto elapsed =
+      std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0)
+          .count();
+  expect(ok.status == IrCalibrationStatus::Ok && ok.calibration.has_value(),
+         "calibration session: retries dark/no-face frames until a face appears");
+  expect(ramp.captures == 3 && elapsed < 200,
+         "calibration session: no fixed warmup sleep, stops once calibrated (" +
+             std::to_string(elapsed) + " ms)");
+
+  // Initial ISP transition colour frames within the settle window retry until monochrome arrives.
+  class TransitionSession : public biopass::ICameraCaptureSession {
+   public:
+    int captures = 0;
+    bool isOpen() const override { return true; }
+    ImageRGB capture() override {
+      ++captures;
+      if (captures <= 2) {
+        ImageRGB col(640, 360);
+        for (size_t i = 0; i < col.data.size(); i += 3) {
+          col.data[i] = 200;
+          col.data[i + 1] = 150;
+          col.data[i + 2] = 120;
+        }
+        return col;
+      }
+      return ImageRGB(640, 360);
+    }
+  };
+  TransitionSession transition;
+  const biopass::IrDetectFn one_face = [](const ImageRGB& frame) {
+    return std::vector<biopass::Detection>{
+        biopass::Detection(0.9f, Box(250, 100, 350, 220), frame)};
+  };
+  const auto trans_t0 = std::chrono::steady_clock::now();
+  const auto trans =
+      calibrateIrFromSession(transition, one_face, kRgbBox, kRgbW, kRgbH, true, 300, 500);
+  const auto trans_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                            std::chrono::steady_clock::now() - trans_t0)
+                            .count();
+  expect(trans.status == IrCalibrationStatus::Ok && transition.captures == 3 && trans_ms < 200,
+         "calibration session: retries initial colour transition within settle window without "
+         "fixed sleep");
+
+  // Colour arriving after a monochrome frame fails closed immediately even within settle window.
+  class MonoThenColourSession : public biopass::ICameraCaptureSession {
+   public:
+    int captures = 0;
+    bool isOpen() const override { return true; }
+    ImageRGB capture() override {
+      ++captures;
+      if (captures == 1) {
+        return ImageRGB(640, 360);
+      }
+      ImageRGB col(640, 360);
+      for (size_t i = 0; i < col.data.size(); i += 3) {
+        col.data[i] = 200;
+        col.data[i + 1] = 150;
+        col.data[i + 2] = 120;
+      }
+      return col;
+    }
+  };
+  MonoThenColourSession mono_then_colour;
+  const biopass::IrDetectFn no_faces = [](const ImageRGB&) {
+    return std::vector<biopass::Detection>{};
+  };
+  const auto mtc =
+      calibrateIrFromSession(mono_then_colour, no_faces, kRgbBox, kRgbW, kRgbH, true, 300, 500);
+  expect(mtc.status == IrCalibrationStatus::UnusableImage && mono_then_colour.captures == 2,
+         "calibration session: colour after monochrome fails closed immediately");
+
+  // Steady colour stream fails closed immediately when settle_timeout_ms == 0,
+  // and fails closed once settle_timeout_ms elapses when non-zero.
+  ColourSession colour_zero;
+  const auto col0 =
+      calibrateIrFromSession(colour_zero, one_face, kRgbBox, kRgbW, kRgbH, true, 0, 500);
+  expect(col0.status == IrCalibrationStatus::UnusableImage && !col0.calibration &&
+             colour_zero.captures == 1,
+         "calibration session: colour frame fails immediately when settle_timeout_ms == 0");
+
+  ColourSession colour_settle;
+  const auto col_t0 = std::chrono::steady_clock::now();
+  const auto col_s =
+      calibrateIrFromSession(colour_settle, one_face, kRgbBox, kRgbW, kRgbH, true, 40, 500);
+  const auto col_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                          std::chrono::steady_clock::now() - col_t0)
+                          .count();
+  expect(col_s.status == IrCalibrationStatus::UnusableImage && col_ms >= 40 && col_ms < 300,
+         "calibration session: steady colour fails closed after settle window (" +
+             std::to_string(col_ms) + " ms)");
+
+  // Multiple faces fail immediately with NeedSingleFace.
+  IrFrameSession multi;
+  const biopass::IrDetectFn two_faces = [](const ImageRGB& frame) {
+    return std::vector<biopass::Detection>{biopass::Detection(0.9f, Box(250, 100, 350, 220), frame),
+                                           biopass::Detection(0.8f, Box(10, 10, 110, 130), frame)};
+  };
+  const auto mult = calibrateIrFromSession(multi, two_faces, kRgbBox, kRgbW, kRgbH, true, 300, 500);
+  expect(mult.status == IrCalibrationStatus::NeedSingleFace && multi.captures == 1,
+         "calibration session: multiple faces fail immediately");
+
+  // Detector exception reports DetectionFailed immediately.
+  IrFrameSession throwing;
+  const biopass::IrDetectFn throw_detect = [](const ImageRGB&) -> std::vector<biopass::Detection> {
+    throw std::runtime_error("onnx error");
+  };
+  const auto err =
+      calibrateIrFromSession(throwing, throw_detect, kRgbBox, kRgbW, kRgbH, true, 300, 500);
+  expect(err.status == IrCalibrationStatus::DetectionFailed && throwing.captures == 1,
+         "calibration session: detector exception returns DetectionFailed");
+
+  // Closed session and degenerate RGB box fail without capturing.
+  class ClosedSession : public biopass::ICameraCaptureSession {
+   public:
+    int captures = 0;
+    bool isOpen() const override { return false; }
+    ImageRGB capture() override {
+      ++captures;
+      return {};
+    }
+  };
+  ClosedSession closed;
+  const auto cls = calibrateIrFromSession(closed, one_face, kRgbBox, kRgbW, kRgbH, true, 300, 500);
+  expect(cls.status == IrCalibrationStatus::UnusableImage && closed.captures == 0,
+         "calibration session: closed session fails immediately without capturing");
+
+  IrFrameSession deg;
+  const auto deg_res = calibrateIrFromSession(deg, one_face, Box(), kRgbW, kRgbH, true, 300, 500);
+  expect(deg_res.status == IrCalibrationStatus::GeometryMismatch && deg.captures == 0,
+         "calibration session: degenerate RGB box fails without capturing");
+
+  // presence_timeout_ms == 0 performs a single attempt.
+  IrFrameSession single_try;
+  const auto single_res =
+      calibrateIrFromSession(single_try, no_faces, kRgbBox, kRgbW, kRgbH, true, 300, 0);
+  expect(single_res.status == IrCalibrationStatus::NeedSingleFace && single_try.captures == 1,
+         "calibration session: presence_timeout_ms == 0 performs a single attempt");
+
+  // Empty frames time out with UnusableImage.
+  DarkSession dark;
+  const auto empty = calibrateIrFromSession(dark, one_face, kRgbBox, kRgbW, kRgbH, true, 20, 50);
+  expect(empty.status == IrCalibrationStatus::UnusableImage,
+         "calibration session: empty captures time out as UnusableImage");
+
+  // Displaced face times out with GeometryMismatch.
+  IrFrameSession offcentre;
+  const biopass::IrDetectFn displaced = [](const ImageRGB& frame) {
+    return std::vector<biopass::Detection>{biopass::Detection(0.9f, Box(20, 20, 120, 140), frame)};
+  };
+  const auto mis =
+      calibrateIrFromSession(offcentre, displaced, kRgbBox, kRgbW, kRgbH, true, 20, 50);
+  expect(mis.status == IrCalibrationStatus::GeometryMismatch && offcentre.captures >= 1,
+         "calibration session: displaced face reports GeometryMismatch");
+}
+
 long long runMs(int warmup_ms, int presence_ms, const std::atomic<bool>* cancel, bool* passed) {
   DarkSession session;
   const auto start = std::chrono::steady_clock::now();
@@ -222,6 +396,7 @@ int main() {
 
   testBoxMatching();
   testCalibration();
+  testCalibrationSession();
   testCaptureLoop();
 
   if (g_failures != 0) {
