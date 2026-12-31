@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -177,6 +178,234 @@ void testCaptureLoop() {
                                            kRgbW, kRgbH, &degenerate, 0, 200, nullptr, false) &&
           degenerate.captures == 0,
       "degenerate RGB box: fails without capturing");
+
+  // Zero-sleep warmup: well-exposed monochrome IR passes immediately without sleeping.
+  class LitIrFrameSession : public biopass::ICameraCaptureSession {
+   public:
+    int captures = 0;
+    uint8_t r = 120;
+    uint8_t g = 120;
+    uint8_t b = 120;
+    bool isOpen() const override { return true; }
+    ImageRGB capture() override {
+      ++captures;
+      ImageRGB frame(640, 360);
+      for (size_t i = 0; i < frame.data.size(); i += 3) {
+        frame.data[i] = r;
+        frame.data[i + 1] = g;
+        frame.data[i + 2] = b;
+      }
+      return frame;
+    }
+  };
+  LitIrFrameSession fast_ir;
+  const auto fast_t0 = std::chrono::steady_clock::now();
+  const bool fast_ok =
+      biopass::checkIrPresenceAndPosition("/dev/fake-ir", detect, "nobody", false, kRgbBox, kRgbW,
+                                          kRgbH, &fast_ir, 500, 500, nullptr, true);
+  const auto fast_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                           std::chrono::steady_clock::now() - fast_t0)
+                           .count();
+  expect(fast_ok && fast_ir.captures == 1 && fast_ms < 200,
+         "warmup_delay_ms=500: well-exposed IR passes on frame 1 without sleeping (" +
+             std::to_string(fast_ms) + " ms)");
+
+  // Initial colour transition within warmup_delay_ms retries and succeeds once monochrome arrives.
+  class TransitionSession : public biopass::ICameraCaptureSession {
+   public:
+    int captures = 0;
+    bool isOpen() const override { return true; }
+    ImageRGB capture() override {
+      ++captures;
+      ImageRGB frame(640, 360);
+      const bool colour = captures <= 2;
+      for (size_t i = 0; i < frame.data.size(); i += 3) {
+        frame.data[i] = colour ? 200 : 120;
+        frame.data[i + 1] = colour ? 150 : 120;
+        frame.data[i + 2] = colour ? 120 : 120;
+      }
+      return frame;
+    }
+  };
+  TransitionSession transition;
+  const bool trans_ok =
+      biopass::checkIrPresenceAndPosition("/dev/fake-ir", detect, "nobody", false, kRgbBox, kRgbW,
+                                          kRgbH, &transition, 300, 500, nullptr, true);
+  expect(trans_ok && transition.captures == 3,
+         "colour->monochrome transition within warmup window succeeds");
+
+  // Colour arriving after a monochrome frame fails closed immediately even within warmup_delay_ms.
+  class MonoThenColourSession : public biopass::ICameraCaptureSession {
+   public:
+    int captures = 0;
+    bool isOpen() const override { return true; }
+    ImageRGB capture() override {
+      ++captures;
+      if (captures == 1) {
+        return ImageRGB(640, 360);
+      }
+      ImageRGB col(640, 360);
+      for (size_t i = 0; i < col.data.size(); i += 3) {
+        col.data[i] = 200;
+        col.data[i + 1] = 150;
+        col.data[i + 2] = 120;
+      }
+      return col;
+    }
+  };
+  MonoThenColourSession mono_then_colour;
+  const biopass::IrDetectFn no_faces = [](const ImageRGB&) {
+    return std::vector<biopass::Detection>{};
+  };
+  const bool mtc_ok =
+      biopass::checkIrPresenceAndPosition("/dev/fake-ir", no_faces, "nobody", false, kRgbBox, kRgbW,
+                                          kRgbH, &mono_then_colour, 300, 500, nullptr, true);
+  expect(!mtc_ok && mono_then_colour.captures == 2,
+         "colour after monochrome fails closed immediately");
+
+  // Steady colour stream fails closed once warmup_delay_ms elapses (without waiting presence_ms).
+  ColourSession steady_colour;
+  const auto col_t0 = std::chrono::steady_clock::now();
+  const bool col_ok =
+      biopass::checkIrPresenceAndPosition("/dev/fake-rgb", detect, "nobody", false, kRgbBox, kRgbW,
+                                          kRgbH, &steady_colour, 40, 5000, nullptr, true);
+  const auto col_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                          std::chrono::steady_clock::now() - col_t0)
+                          .count();
+  expect(!col_ok && col_ms >= 40 && col_ms < 500,
+         "steady colour fails closed after settle window (" + std::to_string(col_ms) + " ms)");
+
+  // presence_timeout_ms == 0 with warmup_delay_ms > 0 still fails closed on steady colour.
+  ColourSession zero_pres_colour;
+  const bool zp_ok =
+      biopass::checkIrPresenceAndPosition("/dev/fake-rgb", detect, "nobody", false, kRgbBox, kRgbW,
+                                          kRgbH, &zero_pres_colour, 30, 0, nullptr, true);
+  expect(!zp_ok && zero_pres_colour.captures >= 1,
+         "steady colour with presence_timeout_ms=0 fails closed");
+
+  // Cancel flipping true mid-settle-window while colour frames arrive aborts promptly.
+  std::atomic<bool> mid_cancel{false};
+  class CancelOnSecondColourSession : public biopass::ICameraCaptureSession {
+   public:
+    std::atomic<bool>* cancel;
+    int captures = 0;
+    explicit CancelOnSecondColourSession(std::atomic<bool>* c) : cancel(c) {}
+    bool isOpen() const override { return true; }
+    ImageRGB capture() override {
+      if (++captures >= 2) {
+        cancel->store(true);
+      }
+      ImageRGB col(640, 360);
+      for (size_t i = 0; i < col.data.size(); i += 3) {
+        col.data[i] = 200;
+        col.data[i + 1] = 150;
+        col.data[i + 2] = 120;
+      }
+      return col;
+    }
+  };
+  CancelOnSecondColourSession cancel_mid(&mid_cancel);
+  const bool mid_ok =
+      biopass::checkIrPresenceAndPosition("/dev/fake-rgb", detect, "nobody", false, kRgbBox, kRgbW,
+                                          kRgbH, &cancel_mid, 5000, 5000, &mid_cancel, true);
+  expect(!mid_ok && cancel_mid.captures == 2,
+         "cancel flipping mid-settle-window aborts immediately");
+
+  // Small coloured face against a neutral grey wall (diluting whole-frame chroma
+  // below 6.0): fails closed immediately when warmup=0, and retries during warmup
+  // if transitioning to monochrome IR.
+  class GreyWallColouredFaceSession : public biopass::ICameraCaptureSession {
+   public:
+    int captures = 0;
+    int colour_frames = 999;
+    bool isOpen() const override { return true; }
+    ImageRGB capture() override {
+      ++captures;
+      ImageRGB frame(640, 360);
+      std::fill(frame.data.begin(), frame.data.end(), 128);
+      if (captures <= colour_frames) {
+        for (int y = 100; y < 220; ++y) {
+          for (int x = 250; x < 350; ++x) {
+            frame.at(y, x, 0) = 200;
+            frame.at(y, x, 1) = 150;
+            frame.at(y, x, 2) = 120;
+          }
+        }
+      }
+      return frame;
+    }
+  };
+  GreyWallColouredFaceSession grey_wall;
+  const bool grey_wall_ok =
+      biopass::checkIrPresenceAndPosition("/dev/fake-rgb", detect, "nobody", false, kRgbBox, kRgbW,
+                                          kRgbH, &grey_wall, 0, 500, nullptr, true);
+  expect(!grey_wall_ok && grey_wall.captures == 1,
+         "small coloured face on grey background: face-crop monochrome check fails immediately");
+
+  GreyWallColouredFaceSession grey_wall_transition;
+  grey_wall_transition.colour_frames = 1;
+  const bool grey_trans_ok =
+      biopass::checkIrPresenceAndPosition("/dev/fake-ir", detect, "nobody", false, kRgbBox, kRgbW,
+                                          kRgbH, &grey_wall_transition, 300, 500, nullptr, true);
+  expect(grey_trans_ok && grey_wall_transition.captures == 2,
+         "grey-wall coloured transition frame retries during settle window and passes once IR");
+
+  // Extreme-exposure RGB AE-ramp frames (dark or clipped-white, chroma <= 6) must NOT
+  // fast-pass before settle_deadline, letting exposure settle and reveal colour.
+  class AeRampToColourSession : public biopass::ICameraCaptureSession {
+   public:
+    int captures = 0;
+    uint8_t r0, g0, b0;
+    AeRampToColourSession(uint8_t r, uint8_t g, uint8_t b) : r0(r), g0(g), b0(b) {}
+    bool isOpen() const override { return true; }
+    ImageRGB capture() override {
+      ++captures;
+      ImageRGB frame(640, 360);
+      const bool settled = captures >= 2;
+      for (size_t i = 0; i < frame.data.size(); i += 3) {
+        frame.data[i] = settled ? 200 : r0;
+        frame.data[i + 1] = settled ? 150 : g0;
+        frame.data[i + 2] = settled ? 120 : b0;
+      }
+      return frame;
+    }
+  };
+  AeRampToColourSession dark_ae(15, 13, 11);
+  const bool dark_ae_ok =
+      biopass::checkIrPresenceAndPosition("/dev/fake-rgb", detect, "nobody", false, kRgbBox, kRgbW,
+                                          kRgbH, &dark_ae, 40, 500, nullptr, true);
+  expect(!dark_ae_ok && dark_ae.captures >= 2,
+         "dark RGB AE-ramp does not fast-pass during settle window and fails closed");
+
+  AeRampToColourSession white_ae(255, 255, 250);
+  const bool white_ae_ok =
+      biopass::checkIrPresenceAndPosition("/dev/fake-rgb", detect, "nobody", false, kRgbBox, kRgbW,
+                                          kRgbH, &white_ae, 40, 500, nullptr, true);
+  expect(!white_ae_ok && white_ae.captures >= 2,
+         "clipped-white RGB AE-ramp does not fast-pass during settle window and fails closed");
+
+  // Legitimate dim NV12/YUYV IR frame with +-1 LSB V-channel chroma noise (chroma = 4)
+  // still passes once the settle window elapses (no false rejection).
+  LitIrFrameSession dim_yuv_ir;
+  dim_yuv_ir.r = 16;
+  dim_yuv_ir.g = 13;
+  dim_yuv_ir.b = 14;
+  const bool dim_ir_ok =
+      biopass::checkIrPresenceAndPosition("/dev/fake-ir", detect, "nobody", false, kRgbBox, kRgbW,
+                                          kRgbH, &dim_yuv_ir, 30, 500, nullptr, true);
+  expect(dim_ir_ok, "dim YUV-decoded IR frame with +-1 LSB chroma noise still passes");
+
+  // Out-of-bounds face box yields empty face_crop and fails closed when monochrome is required.
+  LitIrFrameSession oob_session;
+  const biopass::IrDetectFn oob_detect = [](const ImageRGB& frame) {
+    return std::vector<biopass::Detection>{
+        biopass::Detection(0.9f, biopass::Box(700, 400, 800, 500), frame)};
+  };
+  const biopass::Box oob_rgb(1400, 800, 1600, 1000);
+  const bool oob_ok =
+      biopass::checkIrPresenceAndPosition("/dev/fake-ir", oob_detect, "nobody", false, oob_rgb,
+                                          kRgbW, kRgbH, &oob_session, 0, 0, nullptr, true);
+  expect(!oob_ok, "out-of-bounds face box produces empty crop and fails closed");
 }
 
 long long runMs(int warmup_ms, int presence_ms, const std::atomic<bool>* cancel, bool* passed) {
