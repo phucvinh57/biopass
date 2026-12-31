@@ -39,10 +39,15 @@ std::optional<IrCalibration> calibrateIrBox(const Box& rgb, int rgb_w, int rgb_h
 // face, which rejects a blank frame or a face that only exists in the RGB stream.
 // rgb_box / rgb_w / rgb_h: the matched RGB face and the RGB frame size. Required: with a
 // degenerate box the check always fails.
+// warmup_delay_ms: non-blocking settle budget added to the retry deadline (no fixed
+// sleep): well-exposed monochrome IR frames pass immediately on attempt 1, while
+// slower emitters, RGB->IR ISP transitions, or extreme-exposure AE-ramp frames
+// (luma < 25 or > 230) retry during the leading settle window.
 // presence_timeout_ms: retry budget, since a blinking emitter can yield all-white or
-// all-dark frames, and a frame can show no face or one in another place. 0 = single attempt.
-// require_monochrome: reject colour frames at once (prevents an RGB stream from
-// passing when the IR node is shared with or identical to the main camera).
+// all-dark frames, and a frame can show no face or one in another place. 0 = single
+// attempt when warmup_delay_ms is also 0.
+// require_monochrome: reject colour frames (and matched face crops with colour) once
+// settled or after any monochrome frame has been seen.
 bool checkAntispoofByIRCamera(const std::string& ir_camera_path, FaceDetection* detector,
                               const std::string& username, bool debug, const Box& rgb_box,
                               int rgb_w, int rgb_h, ICameraCaptureSession* session = nullptr,

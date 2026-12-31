@@ -7,7 +7,6 @@
 #include <cmath>
 #include <stdexcept>
 
-#include "auth_deadline.h"
 #include "camera_capture.h"
 #include "capture_policy.h"
 #include "debug_image_io.h"
@@ -18,6 +17,12 @@ namespace biopass {
 namespace {
 
 bool validBox(const Box& b, int w, int h) { return w > 0 && h > 0 && b.x2 > b.x1 && b.y2 > b.y1; }
+
+// Minimum distance from pure black (0) or clipped white (255) for a matched
+// face crop to fast-pass before the settle window expires. Prevents an RGB
+// camera's dark or overexposed auto-exposure ramp (where chroma is crushed
+// below the monochrome threshold) from passing before exposure settles.
+constexpr double kMinSettledFaceHeadroom = 25.0;
 
 }  // namespace
 
@@ -124,20 +129,21 @@ bool checkIrPresenceAndPosition(const std::string& device_path, const IrDetectFn
     return false;
   }
 
-  if (warmup_delay_ms > 0) {
-    spdlog::debug("FaceAuth: IR presence check — sleeping {}ms for camera stabilisation",
-                  warmup_delay_ms);
-    if (!sleepUnlessCancelled(std::chrono::milliseconds(warmup_delay_ms), cancel)) {
-      spdlog::debug("FaceAuth: IR presence check cancelled during warmup");
-      return false;
-    }
+  if (cancel != nullptr && cancel->load()) {
+    spdlog::debug("FaceAuth: IR presence check cancelled before capture");
+    return false;
   }
 
-  const auto deadline = std::chrono::steady_clock::now() +
-                        std::chrono::milliseconds(std::max(0, presence_timeout_ms));
+  const auto start = std::chrono::steady_clock::now();
+  const int settle_ms = std::max(0, warmup_delay_ms);
+  const int presence_ms = std::max(0, presence_timeout_ms);
+  const auto settle_deadline = start + std::chrono::milliseconds(settle_ms);
+  const auto deadline = settle_deadline + std::chrono::milliseconds(presence_ms);
 
   ImageRGB last_frame;
   bool last_attempt_mismatch = false;
+  bool last_attempt_colour = false;
+  bool saw_monochrome = false;
   int attempt = 0;
   do {
     if (cancel != nullptr && cancel->load()) {
@@ -146,6 +152,7 @@ bool checkIrPresenceAndPosition(const std::string& device_path, const IrDetectFn
     }
     ++attempt;
     last_attempt_mismatch = false;
+    last_attempt_colour = false;
 
     ImageRGB frame;
     if (session && session->isOpen()) {
@@ -173,9 +180,19 @@ bool checkIrPresenceAndPosition(const std::string& device_path, const IrDetectFn
                   frame.width, frame.height);
     last_frame = frame;
 
-    // Reject colour frames when monochrome is required (e.g. shared/same RGB+IR
-    // device where an NV12 node could otherwise deliver colour).
+    // Reject colour frames when monochrome is required. During the leading
+    // settle window before any monochrome frame arrives, allow retries so
+    // dual-stream ISPs switching from RGB to IR can settle without a fixed sleep;
+    // fail closed immediately once settled or if colour ever follows monochrome.
     if (require_monochrome && !isMonochrome(frame)) {
+      if (!saw_monochrome && std::chrono::steady_clock::now() < settle_deadline) {
+        spdlog::debug(
+            "FaceAuth: IR presence check — attempt {} colour transition frame during settle "
+            "window (chroma={:.1f}), retrying",
+            attempt, meanChroma(frame));
+        last_attempt_colour = true;
+        continue;
+      }
       spdlog::warn(
           "FaceAuth: IR presence check FAILED — '{}' delivers colour frames (chroma={:.1f}); "
           "select the camera's IR node as the IR camera",
@@ -187,6 +204,7 @@ bool checkIrPresenceAndPosition(const std::string& device_path, const IrDetectFn
       std::vector<Detection> detections = detect(frame);
 
       if (detections.empty()) {
+        saw_monochrome = true;
         spdlog::debug(
             "FaceAuth: IR presence check — attempt {} no face bounding box detected (device='{}')",
             attempt, device_path);
@@ -210,6 +228,7 @@ bool checkIrPresenceAndPosition(const std::string& device_path, const IrDetectFn
       }
 
       if (matched == nullptr) {
+        saw_monochrome = true;
         spdlog::debug(
             "FaceAuth: IR presence check — attempt {} {} face(s) detected but none at the RGB "
             "face position/size",
@@ -217,6 +236,44 @@ bool checkIrPresenceAndPosition(const std::string& device_path, const IrDetectFn
         last_attempt_mismatch = true;
         continue;
       }
+
+      // Also verify monochrome on the matched face region so a small coloured face
+      // against a neutral/dark background cannot dilute whole-frame chroma below
+      // the threshold. Gate retries on the same settle window before latching
+      // saw_monochrome so RGB->IR transition frames against grey walls can settle.
+      if (require_monochrome) {
+        const ImageRGB face_crop =
+            frame.crop(matched->box.x1, matched->box.y1, matched->box.x2, matched->box.y2);
+        if (!isMonochrome(face_crop)) {
+          if (!saw_monochrome && std::chrono::steady_clock::now() < settle_deadline) {
+            spdlog::debug(
+                "FaceAuth: IR presence check — attempt {} coloured face crop during settle "
+                "window (chroma={:.1f}), retrying",
+                attempt, meanChroma(face_crop));
+            last_attempt_colour = true;
+            continue;
+          }
+          spdlog::warn(
+              "FaceAuth: IR presence check FAILED — '{}' matched face region has colour "
+              "(chroma={:.1f}, luma={:.1f}); select the camera's IR node as the IR camera",
+              device_path, meanChroma(face_crop), meanLuma(face_crop));
+          return false;
+        }
+        // Do not fast-pass before settle_deadline on severely underexposed or
+        // clipped-white face crops: an RGB camera's AE ramp can crush chroma
+        // near 0 or 255 until exposure settles.
+        const double face_luma = meanLuma(face_crop);
+        const double headroom = std::min(face_luma, 255.0 - face_luma);
+        if (headroom < kMinSettledFaceHeadroom &&
+            std::chrono::steady_clock::now() < settle_deadline) {
+          spdlog::debug(
+              "FaceAuth: IR presence check — attempt {} extreme face exposure during settle "
+              "window (luma={:.1f}), retrying",
+              attempt, face_luma);
+          continue;
+        }
+      }
+      saw_monochrome = true;
 
       spdlog::debug(
           "FaceAuth: IR presence check PASSED — attempt {}, {} face(s) detected, matched "
@@ -230,7 +287,12 @@ bool checkIrPresenceAndPosition(const std::string& device_path, const IrDetectFn
     }
   } while (std::chrono::steady_clock::now() < deadline);
 
-  if (last_attempt_mismatch) {
+  if (last_attempt_colour) {
+    spdlog::warn(
+        "FaceAuth: IR presence check FAILED — '{}' delivers colour frames after {} attempt(s); "
+        "select the camera's IR node as the IR camera",
+        device_path, attempt);
+  } else if (last_attempt_mismatch) {
     spdlog::error(
         "FaceAuth: IR presence check FAILED — IR face does not match the RGB face position/size "
         "after {} attempt(s) (device='{}')",
@@ -241,7 +303,7 @@ bool checkIrPresenceAndPosition(const std::string& device_path, const IrDetectFn
         "(device='{}')",
         attempt, device_path);
   }
-  if (debug && !last_frame.empty()) {
+  if (debug && !last_frame.empty() && !last_attempt_colour) {
     saveFailedFace(username, last_frame, last_attempt_mismatch ? "ir_mismatch" : "ir_no_face");
   }
   return false;
