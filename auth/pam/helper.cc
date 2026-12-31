@@ -338,24 +338,30 @@ void replyCapture(std::unique_ptr<biopass::ICameraCaptureSession>& session,
       replyLine("ERR failed to open IR camera for calibration");
       return;
     }
-    ImageRGB ir = ir_session->capture();
-    if (ir.empty() || (direct && !biopass::isMonochrome(ir))) {
+    const biopass::AntiSpoofingConfig ir_defaults;
+    const auto attempt = biopass::calibrateIrFromSession(
+        *ir_session, [detector](const ImageRGB& frame) { return detector->inference(frame); },
+        faces[0].box, img.width, img.height, direct, ir_defaults.ir_warmup_delay_ms,
+        ir_defaults.ir_presence_timeout_ms);
+    if (attempt.status == biopass::IrCalibrationStatus::UnusableImage) {
       replyLine("ERR IR calibration needs a usable monochrome IR image");
       return;
     }
-    auto ir_faces = detector->inference(ir);
-    if (ir_faces.size() != 1) {
+    if (attempt.status == biopass::IrCalibrationStatus::NeedSingleFace) {
       replyLine("ERR IR calibration needs exactly one face in the IR image");
       return;
     }
-    const auto calibration = biopass::calibrateIrBox(faces[0].box, img.width, img.height,
-                                                     ir_faces[0].box, ir.width, ir.height);
-    if (!calibration) {
+    if (attempt.status == biopass::IrCalibrationStatus::DetectionFailed) {
+      replyLine("ERR IR face detection failed during calibration");
+      return;
+    }
+    if (!attempt.calibration) {
       replyLine("ERR IR calibration failed; keep your face still and centred");
       return;
     }
-    header << " " << img.width << " " << img.height << " " << ir.width << " " << ir.height << " "
-           << calibration->area_ratio;
+    const auto& calibration = *attempt.calibration;
+    header << " " << img.width << " " << img.height << " " << calibration.ir_size[0] << " "
+           << calibration.ir_size[1] << " " << calibration.area_ratio;
   }
   replyJpeg(header.str(), jpeg);
 }

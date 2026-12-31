@@ -44,6 +44,10 @@ CaptureOutcome captureBestFrame(Source& source, int discard_count, int samples,
   FrameSampling sampling(samples, kMaxDroppedFrames);
   ImageRGB best;
   double best_mean = 0.0;
+  ImageRGB trailing_mono;
+  double trailing_mono_mean = 0.0;
+  int trailing_mono_count = 0;
+  bool saw_colour = false;
   while (sampling.wantsMore()) {
     typename Source::Frame frame{};
     if (!source.next(frame)) {
@@ -59,11 +63,40 @@ CaptureOutcome captureBestFrame(Source& source, int discard_count, int samples,
       continue;
     }
     sampling.recordGood();
-    const double mean = samples > 1 ? meanLuma(image) : 0.0;
-    if (best.empty() || irFrameScore(mean) > irFrameScore(best_mean)) {
-      best_mean = mean;
-      best = std::move(image);
+    if (samples <= 1) {
+      if (best.empty()) {
+        best = std::move(image);
+      }
+      continue;
     }
+    const double mean = meanLuma(image);
+    // Track the best frame in the current contiguous trailing run of monochrome
+    // frames. A colour frame clears the run so a genuine RGB camera's dark or
+    // dim startup frames can never override subsequent colour frames; once
+    // colour has been seen, require at least two consecutive well-exposed
+    // trailing monochrome frames so a single flicker glitch cannot mask a
+    // colour stream.
+    if (isMonochrome(image)) {
+      ++trailing_mono_count;
+      if (trailing_mono.empty() || irFrameScore(mean) > irFrameScore(trailing_mono_mean)) {
+        trailing_mono_mean = mean;
+        trailing_mono = std::move(image);
+      }
+    } else {
+      saw_colour = true;
+      trailing_mono = ImageRGB{};
+      trailing_mono_mean = 0.0;
+      trailing_mono_count = 0;
+      if (best.empty() || irFrameScore(mean) > irFrameScore(best_mean)) {
+        best_mean = mean;
+        best = std::move(image);
+      }
+    }
+  }
+  if (samples > 1 && !trailing_mono.empty() &&
+      (!saw_colour || (trailing_mono_count >= 2 && irFrameScore(trailing_mono_mean) > 0.0))) {
+    best = std::move(trailing_mono);
+    best_mean = trailing_mono_mean;
   }
   if (!sampling.gotAny() && source.isOpen()) {
     spdlog::error("FaceAuth: No usable frame from '{}' after {} dropped frames", camera_label,
