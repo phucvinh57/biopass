@@ -42,7 +42,9 @@ In the app's face settings, under `Camera Profiles`:
 
 The IR check does not need the AI model. To use the model as well, pick one under `Anti-Spoofing` → `AI Model`.
 
-To use the IR sensor as the main camera too (enrol and sign in on IR), set the profile's `Camera` and `IR Camera` to the same IR node. The app then shows "IR camera is also the main camera: enrol and sign in with IR only." A main camera that delivers colour frames fails the IR check. That check only catches an RGB webcam picked by mistake. An RGB camera filming a greyscale scene can pass it, so use this setup only with a real IR node. If a real IR node is rejected, the debug log shows its `chroma` value. Please report it.
+Every configured IR camera (separate, shared with the RGB camera, or used as the main camera) is checked for monochrome frames during both login and calibration so a colour webcam picked by mistake fails closed. That check only catches an RGB webcam picked by mistake — an RGB camera filming a greyscale scene can still pass it, so configure only a real IR node. If a real IR node is rejected during login, the debug log shows its `chroma` value. Please report it.
+
+To use the IR sensor as the main camera too (enrol and sign in on IR), set the profile's `Camera` and `IR Camera` to the same IR node. The app then shows "IR camera is also the main camera: enrol and sign in with IR only."
 
 ### Shared RGB and IR webcams (Logitech BRIO `046d:085e`, Dell WB7022 `413c:c015`, etc.)
 

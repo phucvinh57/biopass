@@ -375,10 +375,10 @@ void checkSharedIrOpenFailureAbortsAuthentication() {
   std::filesystem::remove_all(dir);
 }
 
-void checkSharedIrColourFrameAbortsAuthentication() {
+void checkIrColourFrameAbortsAuthentication(bool shared_device, const std::string& label) {
   char dir_template[] = "/tmp/biopass-ir-colour-XXXXXX";
   const char* dir = mkdtemp(dir_template);
-  expect(dir != nullptr, "shared IR colour: create isolated user home");
+  expect(dir != nullptr, label + ": create isolated user home");
   if (!dir) {
     return;
   }
@@ -397,7 +397,7 @@ void checkSharedIrColourFrameAbortsAuthentication() {
       biopass::installStoreModel(root, sha256, model) == biopass::StoreWrite::Ok &&
       biopass::applyStoreChange(root, biopass::StoreUser{geteuid(), getegid(), kUser}, change) ==
           biopass::ApplyResult::Ok;
-  expect(ready, "shared IR colour: create the model and user stores");
+  expect(ready, label + ": create the model and user stores");
   if (ready) {
     CameraLog log;
     log.results = {Open::Ok, Open::Ok};
@@ -409,16 +409,30 @@ void checkSharedIrColourFrameAbortsAuthentication() {
     config.anti_spoofing.ir_warmup_delay_ms = 0;
     config.anti_spoofing.ir_presence_timeout_ms = 5000;
     biopass::UserData data = biopass::UserData::load(kUser, root);
-    biopass::FaceAuth face(config, kUser, std::move(data), fakeOpener(log),
-                           [](const auto&, const auto&) { return true; });
+    const biopass::FaceAuth::CameraShareProbe probe =
+        shared_device
+            ? +[](const std::optional<std::string>&, const std::string&) { return true; }
+            : +[](const std::optional<std::string>&, const std::string&) { return false; };
+    biopass::FaceAuth face(config, kUser, std::move(data), fakeOpener(log), probe);
     expect(face.authenticate(kUser, biopass::AuthConfig{}) == biopass::AuthResult::Failure,
-           "shared IR colour: colour frame from shared IR node fails closed");
+           label + ": colour frame from IR node fails closed");
     expect(log.captures == 2 && log.opens == 2,
-           "shared IR colour: fails on the first colour IR frame without retrying");
-    expect(log.live == 0, "shared IR colour: IR session is torn down on failure");
+           label + ": fails on the first colour IR frame without retrying");
+    const int expected_live = shared_device ? 0 : 1;
+    expect(log.live == expected_live, label + ": IR session is torn down on failure");
+    face.endAuthenticationSession();
+    expect(log.live == 0, label + ": session end leaves no camera open");
   }
   g_test_home.clear();
   std::filesystem::remove_all(dir);
+}
+
+void checkSharedIrColourFrameAbortsAuthentication() {
+  checkIrColourFrameAbortsAuthentication(true, "shared IR colour");
+}
+
+void checkSeparateIrColourFrameAbortsAuthentication() {
+  checkIrColourFrameAbortsAuthentication(false, "separate IR colour");
 }
 
 void checkIrIsMainCameraBySymlink() {
@@ -474,6 +488,7 @@ int main() {
   checkSharedCameraClosesRgbBeforeIr(Open::Fail);
   checkSharedIrOpenFailureAbortsAuthentication();
   checkSharedIrColourFrameAbortsAuthentication();
+  checkSeparateIrColourFrameAbortsAuthentication();
   checkIrIsMainCameraBySymlink();
 
   std::printf("%s\n", g_failures == 0 ? "All checks passed" : "Some checks FAILED");

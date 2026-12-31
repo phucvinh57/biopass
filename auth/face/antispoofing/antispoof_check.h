@@ -20,14 +20,14 @@ struct Box;
 // it. A failed load fails the check.
 // The model builds its own crop from the full frame (MiniFASv2 needs context around the
 // face).
-// require_monochrome: the IR check rejects colour frames (used when the IR node
-// is the main camera or shares a device with it and may decode NV12/YUV420).
+// require_monochrome: the IR check rejects colour frames (defaults to true so a
+// misconfigured RGB webcam fails closed whether shared, identical, or separate).
 bool checkAntiSpoof(const FaceMethodConfig& face_config, const std::string& username,
                     const ImageRGB& frame, const Box& face_box, const AuthConfig& config,
                     const UserData& data, SessionEngine<FaceAntiSpoofing>& ai_model,
                     FaceDetection* shared_detector,
                     ICameraCaptureSession* ir_camera_session = nullptr,
-                    const std::atomic<bool>* cancel = nullptr, bool require_monochrome = false,
+                    const std::atomic<bool>* cancel = nullptr, bool require_monochrome = true,
                     const CameraProfile& camera_profile = {});
 
 }  // namespace biopass

@@ -207,16 +207,16 @@ int main() {
   expect(took >= 200 && took < 1000,
          "not cancelled: keeps retrying until its timeout (" + std::to_string(took) + " ms)");
 
-  // The IR camera is the main camera but sends colour: fail at once, before
-  // the (null) detector runs and without retrying.
+  // An IR camera that sends colour fails at once by default (require_monochrome = true),
+  // before the (null) detector runs and without retrying.
   ColourSession colour;
   const auto start = std::chrono::steady_clock::now();
   passed = biopass::checkAntispoofByIRCamera("/dev/fake-rgb", nullptr, "nobody", false, kRgbBox,
-                                             kRgbW, kRgbH, &colour, 0, 10000, &live, true);
+                                             kRgbW, kRgbH, &colour, 0, 10000, &live);
   took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() -
                                                                start)
              .count();
-  expect(!passed, "IR camera is the main camera, colour frames: presence check fails");
+  expect(!passed, "colour frames from IR camera: presence check fails by default");
   expect(colour.captures == 1 && took < 500,
          "colour frames: fails on the first frame, no retries (" + std::to_string(took) + " ms)");
 

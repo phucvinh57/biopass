@@ -339,7 +339,7 @@ void replyCapture(std::unique_ptr<biopass::ICameraCaptureSession>& session,
       return;
     }
     ImageRGB ir = ir_session->capture();
-    if (ir.empty() || (direct && !biopass::isMonochrome(ir))) {
+    if (ir.empty() || !biopass::isMonochrome(ir)) {
       replyLine("ERR IR calibration needs a usable monochrome IR image");
       return;
     }

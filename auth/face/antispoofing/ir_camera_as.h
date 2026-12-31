@@ -41,14 +41,14 @@ std::optional<IrCalibration> calibrateIrBox(const Box& rgb, int rgb_w, int rgb_h
 // degenerate box the check always fails.
 // presence_timeout_ms: retry budget, since a blinking emitter can yield all-white or
 // all-dark frames, and a frame can show no face or one in another place. 0 = single attempt.
-// require_monochrome: reject colour frames at once (prevents an RGB stream from
-// passing when the IR node is shared with or identical to the main camera).
+// require_monochrome: reject colour frames at once (prevents an RGB webcam
+// selected as the IR camera from passing, whether separate, shared, or same node).
 bool checkAntispoofByIRCamera(const std::string& ir_camera_path, FaceDetection* detector,
                               const std::string& username, bool debug, const Box& rgb_box,
                               int rgb_w, int rgb_h, ICameraCaptureSession* session = nullptr,
                               int warmup_delay_ms = 300, int presence_timeout_ms = 1500,
                               const std::atomic<bool>* cancel = nullptr,
-                              bool require_monochrome = false, const CameraProfile& profile = {});
+                              bool require_monochrome = true, const CameraProfile& profile = {});
 
 // Same check with the face detector injected, so tests can fake it.
 using IrDetectFn = std::function<std::vector<Detection>(const ImageRGB&)>;
