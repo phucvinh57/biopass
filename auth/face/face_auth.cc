@@ -368,10 +368,9 @@ AuthResult FaceAuth::attempt(const std::string& username, const AuthConfig& conf
     noteFailReason(FaceFailReason::CameraUnavailable);
     return AuthResult::Failure;
   }
-  const bool require_monochrome = irIsMainCamera() || sequential_ir_;
   const bool anti_spoof_passed = checkAntiSpoof(
       face_config_, username, loginFace, detectedImages[0].box, config, data_, antispoof_model_,
-      detector_.get(), ir_session, cancel_signal, require_monochrome, camera_profile_);
+      detector_.get(), ir_session, cancel_signal, /*require_monochrome=*/true, camera_profile_);
   if (sequential_ir_) {
     // The next recognition attempt may need to reopen RGB on the same device.
     ir_camera_session_.reset();
